@@ -30,6 +30,7 @@ import { DynamicSpacer, PageCanvas, StyledCard } from './_compat/fhirStarter';
 import { HTTP } from '../lib/httpClient';
 import { openDirectoryDialog } from './directoryDialog.mjs';
 import { NUCC_OID } from '../lib/umlsKey.mjs';
+import { readPickerSet, loadPickerSet } from './pickerTerminology';
 
 import SearchIcon from '@mui/icons-material/Search';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
@@ -235,7 +236,7 @@ function MainPage(props){
 
 
   let specialtyValueSet = useTracker(function(){
-    return ValueSets.findOne({id: NUCC_OID});
+    return readPickerSet('ValueSet', NUCC_OID);
   }, [])
 
 
@@ -727,11 +728,16 @@ function MainPage(props){
       openDirectoryDialog({ component: "SearchValueSetsDialog", title: "Search for Clinician Specialty", maxWidth: "md", returnKey: 'MainSearch.practitionerSpecialty' });
     }, 200)
   }  
-  function handleHealthcareServiceDialog(){
+  async function handleHealthcareServiceDialog(){
     // The provider taxonomy set comes from the National Library of Medicine and
     // is not bundled. When it has not been fetched yet, open the NLM dialog
     // (which asks for a UMLS key if there is none) instead of an empty picker.
-    const hasProviderTaxonomy = Boolean(ValueSets.findOne({id: NUCC_OID}));
+    let hasProviderTaxonomy = false;
+    try {
+      hasProviderTaxonomy = Boolean(await loadPickerSet('ValueSet', NUCC_OID));
+    } catch (error) {
+      console.warn('[provider-directory] could not check for the provider taxonomy value set', get(error, 'message'));
+    }
     Session.set('selectedValueSet', NUCC_OID);
     Session.set('lastUpdated', new Date());
     Meteor.setTimeout(function(){

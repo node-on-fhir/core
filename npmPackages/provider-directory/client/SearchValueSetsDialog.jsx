@@ -35,6 +35,7 @@ import { ValueSetDetail } from '/imports/ui-details';
 import { ValueSets } from '/imports/lib/schemas/SimpleSchemas/ValueSets';
 
 import { ValueSetSelection } from './ValueSetSelection';
+import { usePickerSet } from './pickerTerminology';
 
 
 
@@ -45,9 +46,10 @@ export function SearchValueSetsDialog(props){
 
   const [valueSetSearchTerm, setValueSetSearchTerm] = useState("");
 
-  let selectedValueSet = useTracker(function(){
-    return ValueSets.findOne({id: Session.get('selectedValueSet')});
+  let selectedValueSetId = useTracker(function(){
+    return Session.get('selectedValueSet');
   }, []);
+  let selectedValueSet = usePickerSet('ValueSet', selectedValueSetId);
 
   console.log('selectedValueSet', selectedValueSet)
 

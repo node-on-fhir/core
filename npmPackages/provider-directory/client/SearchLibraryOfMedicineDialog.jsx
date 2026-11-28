@@ -26,6 +26,7 @@ import {
 import { getDirectoryDialog, openDirectoryDialog } from './directoryDialog.mjs';
 import { NUCC_OID, isValidOid } from '../lib/umlsKey.mjs';
 import { UmlsKeyGuard } from './UmlsKeyGuard';
+import { loadPickerSet } from './pickerTerminology';
 
 // Fetches one value set from the National Library of Medicine by OID and
 // stores it. Everything here needs a UMLS key, so the whole body sits inside
@@ -47,6 +48,7 @@ export function SearchLibraryOfMedicineDialog(props){
     const returnKey = get(getDirectoryDialog(), 'returnKey');
     try {
       const result = await Meteor.rpc('valueSets.fetchFromNlm', { oid: oid.trim() });
+      await loadPickerSet('ValueSet', get(result, 'id'), { force: true });
       Session.set('selectedValueSet', get(result, 'id'));
       Session.set('lastUpdated', new Date());
       openDirectoryDialog({

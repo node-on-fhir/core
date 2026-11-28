@@ -8,6 +8,7 @@ import {
   PICKER_SETS,
   DISK_HEADROOM,
   isDiskShort,
+  isTerminologyId,
   evaluateReadiness,
   nextSequenceStep
 } from '../lib/directoryReadiness.mjs';
@@ -200,4 +201,13 @@ test('nextSequenceStep stops on any resource error and lists them', function() {
 
 test('nextSequenceStep with no sequence is done', function() {
   assert.deepEqual(nextSequenceStep(null, { active: null, resources: {} }), { step: 'done', errors: [] });
+});
+
+test('isTerminologyId accepts FHIR ids and OIDs and nothing else', function() {
+  for (const good of ['country', 'us-core-usps-state', 'IndividualAndGroupSpecialtiesVS', '2.16.840.1.114222.4.11.1066']) {
+    assert.equal(isTerminologyId(good), true, good);
+  }
+  for (const bad of ['', null, undefined, 7, 'a b', 'a/b', '$where', '{"$ne":1}', 'x'.repeat(65)]) {
+    assert.equal(isTerminologyId(bad), false, String(bad));
+  }
 });

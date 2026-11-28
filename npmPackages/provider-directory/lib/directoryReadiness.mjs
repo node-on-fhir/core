@@ -16,6 +16,11 @@ export const PICKER_SETS = Object.freeze([
   Object.freeze({ collection: 'CodeSystems', id: 'insurance-plan-type' })
 ]);
 
+// A FHIR id as the terminology lookups accept it (letters, digits, dot, dash).
+export function isTerminologyId(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9.-]{1,64}$/.test(value);
+}
+
 // Free space must be at least the download size times this (the rule the
 // download itself enforces in server/methods.directory.js).
 export const DISK_HEADROOM = 1.5;
@@ -33,7 +38,7 @@ export function isDiskShort(freeBytes, neededBytes) {
 
 function enabledItem(facts) {
   if (facts.enabled === true) {
-    return { key: 'enabled', state: 'ready', detail: 'The National Directory import is switched on.', action: null, blocked: false };
+    return { key: 'enabled', state: 'ready', detail: 'Set by settings.private.directory.enabled.', action: null, blocked: false };
   }
   return {
     key: 'enabled',

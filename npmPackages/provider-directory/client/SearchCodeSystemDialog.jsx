@@ -30,6 +30,7 @@ import { FhirUtilities } from '/imports/FhirUtilities';
 import { DynamicSpacer } from '/imports/ui/DynamicSpacer';
 import { CodeSystemDetail } from '/imports/ui-details';
 import { CodeSystems } from '/imports/lib/schemas/SimpleSchemas/CodeSystems';
+import { usePickerSet } from './pickerTerminology';
 
 import { CodeSystemSelection } from './CodeSystemSelection';
 
@@ -40,9 +41,10 @@ export function SearchCodeSystemDialog(props){
 
   const [codeSystemSearchTerm, setCodeSystemSearchTerm] = useState("");
 
-  let selectedCodeSystem = useTracker(function(){
-    return CodeSystems.findOne({id: Session.get('selectedCodeSystem')});
+  let selectedCodeSystemId = useTracker(function(){
+    return Session.get('selectedCodeSystem');
   }, []);
+  let selectedCodeSystem = usePickerSet('CodeSystem', selectedCodeSystemId);
 
   console.log('selectedCodeSystem', selectedCodeSystem)
 

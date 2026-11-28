@@ -15,7 +15,7 @@ import { CodeSystems } from '/imports/lib/schemas/SimpleSchemas/CodeSystems';
 import { ValueSets } from '/imports/lib/schemas/SimpleSchemas/ValueSets';
 
 import { DIRECTORY_RESOURCES } from '../lib/DirectoryCollections.js';
-import { evaluateReadiness, PICKER_SETS } from '../lib/directoryReadiness.mjs';
+import { evaluateReadiness, PICKER_SETS, isTerminologyId } from '../lib/directoryReadiness.mjs';
 import { getDirectoryState, readDirectoryCounts, readTempDirFacts } from './methods.directory.js';
 import { readSearchIndexStatus } from './methods.searchIndex.js';
 import { loadTerminology } from './terminologyLoader.js';
@@ -76,6 +76,30 @@ Meteor.ServerMethods.define('providerDirectory.readiness', {
     progress: state.job,
     tempDir: state.tempDir
   });
+});
+
+const TERMINOLOGY_COLLECTIONS = { ValueSet: ValueSets, CodeSystem: CodeSystems };
+
+Meteor.ServerMethods.define('providerDirectory.terminologySet', {
+  description: 'Return one value set or code system by its FHIR id, for the directory pickers. Published terminology, no patient data.',
+  requireAuth: true,
+  schemaObject: {
+    type: 'object',
+    properties: { resourceType: { type: 'string' }, id: { type: 'string' } },
+    required: ['resourceType', 'id']
+  }
+}, async function (params, context) {
+  const collection = TERMINOLOGY_COLLECTIONS[get(params, 'resourceType')];
+  const id = get(params, 'id');
+  if (!collection) {
+    throw new Meteor.Error('invalid-resource-type', 'resourceType must be ValueSet or CodeSystem.');
+  }
+  if (!isTerminologyId(id)) {
+    throw new Meteor.Error('invalid-id', 'That is not a valid value set or code system id.');
+  }
+  // Terminology resources are identified by their FHIR id.
+  const resource = await collection.findOneAsync({ id: id });
+  return resource || null;
 });
 
 Meteor.ServerMethods.define('providerDirectory.loadTerminology', {
