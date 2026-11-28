@@ -28,11 +28,40 @@ const CLINICAL_INDEXES = [
   { collection: 'ValueSets', keys: { 'identifier.value': 1 } }
 ];
 
+// OAuthClients is looked up by these fields on every token exchange,
+// introspection, and bearer-authenticated request; without indexes each one is
+// a collection scan. Deliberately NOT unique — existing records may hold
+// duplicates or nulls, and a failed unique build would leave no index at all.
+const OAUTH_CLIENT_INDEXES = [
+  { collection: 'OAuthClients', keys: { client_id: 1 } },
+  { collection: 'OAuthClients', keys: { access_token: 1 } },
+  { collection: 'OAuthClients', keys: { refresh_token: 1 } },
+  { collection: 'OAuthClients', keys: { authorization_code: 1 } }
+];
+
 Meteor.startup(async function() {
   let created = 0;
   let skipped = 0;
 
-  for (const spec of CLINICAL_INDEXES) {
+  // The FHIR REST layer reads, updates, and resolves _include references by
+  // the FHIR `id` field (not Mongo `_id`), so every registered collection gets
+  // a plain { id: 1 } index. Non-unique for the same reason as above.
+  const registeredCollections = get(global, 'Collections', {});
+  for (const collectionName of Object.keys(registeredCollections)) {
+    const collection = registeredCollections[collectionName];
+    if (!collection || typeof collection.createIndexAsync !== 'function') {
+      continue;
+    }
+    try {
+      await collection.createIndexAsync({ id: 1 });
+      created++;
+    } catch (error) {
+      log.error('Failed to create id index', { collection: collectionName, error: error.message });
+      skipped++;
+    }
+  }
+
+  for (const spec of CLINICAL_INDEXES.concat(OAUTH_CLIENT_INDEXES)) {
     const collection = get(global, 'Collections.' + spec.collection);
     if (!collection || typeof collection.createIndexAsync !== 'function') {
       log.warn('Collection not registered; index skipped', { collection: spec.collection });
