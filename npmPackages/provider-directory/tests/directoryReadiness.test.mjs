@@ -1,0 +1,203 @@
+// npmPackages/provider-directory/tests/directoryReadiness.test.mjs
+// Run from the repo root: node --test npmPackages/provider-directory/tests/directoryReadiness.test.mjs
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  PICKER_SETS,
+  DISK_HEADROOM,
+  isDiskShort,
+  evaluateReadiness,
+  nextSequenceStep
+} from '../lib/directoryReadiness.mjs';
+
+const RESOURCES = ['Practitioner', 'PractitionerRole', 'Organization', 'OrganizationAffiliation', 'Location', 'Endpoint'];
+
+function readyFacts() {
+  const counts = {};
+  RESOURCES.forEach(function(name) { counts[name] = 10; });
+  return {
+    enabled: true,
+    resourceNames: RESOURCES.slice(),
+    counts: counts,
+    searchIndex: {
+      running: false,
+      collections: [
+        { collection: 'Directory.Organizations', total: 10, missing: 0 },
+        { collection: 'Directory.Practitioners', total: 10, missing: 0 }
+      ]
+    },
+    pickerSets: PICKER_SETS.map(function(set) {
+      return { collection: set.collection, id: set.id, present: true };
+    }),
+    job: { active: null, errors: {} },
+    disk: { freeBytes: 100, neededBytes: null },
+    releaseDate: '2026-05-07',
+    linkage: null
+  };
+}
+
+function item(result, key) {
+  return result.items.find(function(entry) { return entry.key === key; });
+}
+
+test('PICKER_SETS names the six sets the classic pickers read', function() {
+  assert.deepEqual(PICKER_SETS.map(function(set) { return set.collection + '/' + set.id; }), [
+    'ValueSets/us-core-usps-state',
+    'ValueSets/country',
+    'ValueSets/IndividualAndGroupSpecialtiesVS',
+    'CodeSystems/resource-types',
+    'CodeSystems/endpoint-connection-type',
+    'CodeSystems/insurance-plan-type'
+  ]);
+});
+
+test('everything in place is ready, with four items in a fixed order and no actions', function() {
+  const result = evaluateReadiness(readyFacts());
+  assert.equal(result.ready, true);
+  assert.deepEqual(result.items.map(function(entry) { return entry.key; }),
+    ['enabled', 'recordSets', 'searchIndex', 'terminology']);
+  for (const entry of result.items) {
+    assert.equal(entry.state, 'ready');
+    assert.equal(entry.action, null);
+    assert.equal(entry.blocked, false);
+    assert.equal(typeof entry.detail, 'string');
+  }
+});
+
+test('a disabled setting blocks every other item and offers no actions', function() {
+  const facts = readyFacts();
+  facts.enabled = false;
+  facts.counts.Practitioner = 0;
+  const result = evaluateReadiness(facts);
+  assert.equal(result.ready, false);
+  assert.equal(item(result, 'enabled').state, 'missing');
+  assert.equal(item(result, 'enabled').action, null);
+  assert.match(item(result, 'enabled').detail, /settings\.private\.directory\.enabled/);
+  for (const key of ['recordSets', 'searchIndex', 'terminology']) {
+    assert.equal(item(result, key).blocked, true, key);
+    assert.equal(item(result, key).action, null, key);
+  }
+});
+
+test('one empty record set makes recordSets missing and names it', function() {
+  const facts = readyFacts();
+  facts.counts.Location = 0;
+  const result = evaluateReadiness(facts);
+  assert.equal(result.ready, false);
+  assert.equal(item(result, 'recordSets').state, 'missing');
+  assert.equal(item(result, 'recordSets').action, 'fetchAndInstall');
+  assert.match(item(result, 'recordSets').detail, /5 of 6/);
+  assert.match(item(result, 'recordSets').detail, /Location/);
+});
+
+test('a count that is absent is treated as zero', function() {
+  const facts = readyFacts();
+  delete facts.counts.Endpoint;
+  assert.equal(item(evaluateReadiness(facts), 'recordSets').state, 'missing');
+});
+
+test('a running fetch or install shows recordSets in progress with no action', function() {
+  for (const active of ['fetch', 'install']) {
+    const facts = readyFacts();
+    facts.counts.Location = 0;
+    facts.job.active = active;
+    const entry = item(evaluateReadiness(facts), 'recordSets');
+    assert.equal(entry.state, 'inProgress', active);
+    assert.equal(entry.action, null, active);
+  }
+});
+
+test('a failed job returns recordSets to missing and carries the error', function() {
+  const facts = readyFacts();
+  facts.counts.Practitioner = 0;
+  facts.job.errors = { Practitioner: 'Download failed: 503' };
+  const entry = item(evaluateReadiness(facts), 'recordSets');
+  assert.equal(entry.state, 'missing');
+  assert.match(entry.detail, /Download failed: 503/);
+});
+
+test('rows without the search field make searchIndex missing', function() {
+  const facts = readyFacts();
+  facts.searchIndex.collections[1].missing = 250;
+  const result = evaluateReadiness(facts);
+  assert.equal(result.ready, false);
+  assert.equal(item(result, 'searchIndex').state, 'missing');
+  assert.equal(item(result, 'searchIndex').action, 'backfillSearchIndex');
+  assert.match(item(result, 'searchIndex').detail, /Directory\.Practitioners/);
+});
+
+test('a count that timed out (-1) is not ready', function() {
+  const facts = readyFacts();
+  facts.searchIndex.collections[0].missing = -1;
+  assert.equal(item(evaluateReadiness(facts), 'searchIndex').state, 'missing');
+});
+
+test('a running index build shows searchIndex in progress', function() {
+  const facts = readyFacts();
+  facts.searchIndex.collections[0].missing = 5;
+  facts.searchIndex.running = true;
+  const entry = item(evaluateReadiness(facts), 'searchIndex');
+  assert.equal(entry.state, 'inProgress');
+  assert.equal(entry.action, null);
+});
+
+test('one absent picker set makes terminology missing and names it', function() {
+  const facts = readyFacts();
+  facts.pickerSets[1].present = false;
+  const result = evaluateReadiness(facts);
+  assert.equal(result.ready, false);
+  assert.equal(item(result, 'terminology').state, 'missing');
+  assert.equal(item(result, 'terminology').action, 'loadTerminology');
+  assert.match(item(result, 'terminology').detail, /country/);
+});
+
+test('info never changes ready', function() {
+  const facts = readyFacts();
+  facts.disk = { freeBytes: 1, neededBytes: 1000 };
+  facts.releaseDate = null;
+  facts.linkage = { available: true };
+  const result = evaluateReadiness(facts);
+  assert.equal(result.ready, true);
+  assert.equal(result.info.disk.short, true);
+  assert.equal(result.info.releaseDate, null);
+  assert.deepEqual(result.info.linkage, { available: true });
+});
+
+test('isDiskShort applies the 1.5 headroom rule and reports unknown as null', function() {
+  assert.equal(DISK_HEADROOM, 1.5);
+  assert.equal(isDiskShort(149, 100), true);
+  assert.equal(isDiskShort(150, 100), false);
+  assert.equal(isDiskShort(null, 100), null);
+  assert.equal(isDiskShort(100, null), null);
+  assert.equal(isDiskShort(100, 0), null);
+});
+
+test('nextSequenceStep waits while a job is active', function() {
+  assert.deepEqual(nextSequenceStep('fetching', { active: 'fetch', resources: {} }), { step: 'wait', errors: [] });
+  assert.deepEqual(nextSequenceStep('installing', { active: 'install', resources: {} }), { step: 'wait', errors: [] });
+});
+
+test('nextSequenceStep moves from a clean fetch to install, then to done', function() {
+  const downloaded = { active: null, resources: { Practitioner: { phase: 'downloaded' } } };
+  assert.deepEqual(nextSequenceStep('fetching', downloaded), { step: 'install', errors: [] });
+  const installed = { active: null, resources: { Practitioner: { phase: 'installed' } } };
+  assert.deepEqual(nextSequenceStep('installing', installed), { step: 'done', errors: [] });
+});
+
+test('nextSequenceStep stops on any resource error and lists them', function() {
+  const failed = {
+    active: null,
+    resources: {
+      Practitioner: { phase: 'downloaded' },
+      Location: { phase: 'error', error: 'Download failed: 503' }
+    }
+  };
+  assert.deepEqual(nextSequenceStep('fetching', failed),
+    { step: 'failed', errors: ['Location: Download failed: 503'] });
+});
+
+test('nextSequenceStep with no sequence is done', function() {
+  assert.deepEqual(nextSequenceStep(null, { active: null, resources: {} }), { step: 'done', errors: [] });
+});
