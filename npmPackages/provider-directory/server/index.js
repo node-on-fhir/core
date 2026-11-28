@@ -12,6 +12,7 @@ import './methods.directory.js';
 import './methods.omniSearch.js';
 import './methods.searchIndex.js';
 import './methods.linkage.js';
+import './methods.readiness.js';
 import './startup.indexes.js';
 import './https.js';
 import './hooks.js';

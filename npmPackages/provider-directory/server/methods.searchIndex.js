@@ -83,12 +83,8 @@ async function runBackfill() {
   log.info('search-index backfill complete', { collections: summary.length });
 }
 
-Meteor.ServerMethods.define('providerDirectory.searchIndexStatus', {
-  description: 'Per-collection readiness of the nameLower search shadow (total, missing, ready).',
-  requireAuth: false,
-  positionalParams: [],
-  schemaObject: { type: 'object', properties: {} }
-}, async function (params, context) {
+// Shared by the status method below and by server/methods.readiness.js.
+export async function readSearchIndexStatus() {
   const collections = [];
   for (const target of backfillTargets()) {
     if (!target.collection) {
@@ -116,6 +112,15 @@ Meteor.ServerMethods.define('providerDirectory.searchIndexStatus', {
     progress = get(doc, 'data', null);
   }
   return { collections: collections, running: backfillRunning, progress: progress };
+}
+
+Meteor.ServerMethods.define('providerDirectory.searchIndexStatus', {
+  description: 'Per-collection readiness of the nameLower search shadow (total, missing, ready).',
+  requireAuth: false,
+  positionalParams: [],
+  schemaObject: { type: 'object', properties: {} }
+}, async function (params, context) {
+  return await readSearchIndexStatus();
 });
 
 Meteor.ServerMethods.define('providerDirectory.backfillSearchIndex', {

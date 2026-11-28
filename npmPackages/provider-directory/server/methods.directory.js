@@ -341,6 +341,68 @@ async function installResource(resourceName, dir, prog) {
 // ---------------------------------------------------------------------------
 // Methods
 
+// ---------------------------------------------------------------------------
+// Read-only accessors for server/methods.readiness.js.
+
+export function getDirectoryState() {
+  return {
+    enabled: isEnabled(),
+    tempDir: tempDir(),
+    job: { active: activeJob, resources: progress }
+  };
+}
+
+export async function readDirectoryCounts() {
+  const counts = {};
+  for (const entry of DIRECTORY_RESOURCES) {
+    try {
+      counts[entry.resourceName] = await getDirectoryCollection(entry.resourceName)
+        .rawCollection().estimatedDocumentCount();
+    } catch (error) {
+      counts[entry.resourceName] = 0;
+    }
+  }
+  return counts;
+}
+
+// Free space where downloads land, and the release date of the newest
+// downloaded file (file names carry it: Practitioner_2026-05-07_2128.ndjson.zst).
+// Both are best effort: null when they cannot be read.
+const DOWNLOADED_FILE_PATTERN = /^(.+)_(\d{4}-\d{2}-\d{2})_\d{4}\.ndjson\.zst$/;
+
+export function readTempDirFacts() {
+  const dir = tempDir();
+  let probe = dir;
+  while (!fs.existsSync(probe) && path.dirname(probe) !== probe) {
+    probe = path.dirname(probe);
+  }
+
+  let freeBytes = null;
+  if (typeof fs.statfsSync === 'function') {
+    try {
+      const stats = fs.statfsSync(probe);
+      freeBytes = stats.bsize * stats.bavail;
+    } catch (error) {
+      freeBytes = null;
+    }
+  }
+
+  let releaseDate = null;
+  if (fs.existsSync(dir)) {
+    try {
+      fs.readdirSync(dir).forEach(function (name) {
+        const match = name.match(DOWNLOADED_FILE_PATTERN);
+        if (match && KNOWN_RESOURCE_NAMES.indexOf(match[1]) !== -1 && (!releaseDate || match[2] > releaseDate)) {
+          releaseDate = match[2];
+        }
+      });
+    } catch (error) {
+      releaseDate = null;
+    }
+  }
+  return { freeBytes: freeBytes, releaseDate: releaseDate };
+}
+
 // rpc-migration (Loop 1): converted to Meteor.ServerMethods.define (global
 // registry). Names keep the pre-existing `providerDirectory.directory*`
 // namespace (distinct from server/methods.js providerDirectory.sync* and from
@@ -503,16 +565,7 @@ Meteor.ServerMethods.define('providerDirectory.directoryCounts', {
   // guard-less; kept public so status renders without a session.
   requireAuth: false
 }, async function (params, context) {
-  const counts = {};
-  for (const entry of DIRECTORY_RESOURCES) {
-    try {
-      counts[entry.resourceName] = await getDirectoryCollection(entry.resourceName)
-        .rawCollection().estimatedDocumentCount();
-    } catch (error) {
-      counts[entry.resourceName] = 0;
-    }
-  }
-  return counts;
+  return await readDirectoryCounts();
 });
 
 console.log('[provider-directory] National Directory loader methods registered');
