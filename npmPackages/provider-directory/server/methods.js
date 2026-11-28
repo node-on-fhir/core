@@ -322,23 +322,6 @@ const __pdMethods = {
     initValueSets: async function(){
         return await loadValueSets();
     },
-    fetchValueSetFromNlm: async function(options){
-        console.log('fetchValueSetFromNlm', options);
-
-        let valueSetId = "2.16.840.1.114222.4.11.1066";
-        let methodResult = null;
-
-        let nlmApiKey = get(Meteor, 'settings.private.nationalLibraryOfMedicine.apiKey', '')
-
-        const response = await fetch("https://cts.nlm.nih.gov/fhir/ValueSet/" + valueSetId + "/$expand", {
-            headers: {
-                'Authorization': "apikey:" + nlmApiKey
-            }
-        });
-        return await response.json();
-
-        // return methodResult;
-    },
     fetchWellKnownUdap: async function(wellKnownUdapUrl){
         console.log('fetchWellKnownUdap', wellKnownUdapUrl);
 
@@ -585,16 +568,6 @@ Meteor.ServerMethods.define('valueSets.initialize', {
 }, async function(params, context){
   await requireSysadmin(context);
   return await __pdMethods.initValueSets();
-});
-
-Meteor.ServerMethods.define('valueSets.fetchFromNlm', {
-  description: 'Search the NLM Value Set Authority Center for value sets',
-  aliases: aliasIfFree('fetchValueSetFromNlm'),
-  requireAuth: true,
-  positionalParams: ['searchTerm'],
-  schemaObject: { type: 'object', properties: { searchTerm: { type: 'string' } }, required: ['searchTerm'] }
-}, async function(params, context){
-  return await __pdMethods.fetchValueSetFromNlm(get(params, 'searchTerm'));
 });
 
 Meteor.ServerMethods.define('udap.fetchWellKnown', {
