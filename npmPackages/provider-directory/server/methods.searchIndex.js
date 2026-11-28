@@ -17,6 +17,7 @@ import { get } from 'lodash';
 import { getDirectoryCollection } from '../lib/DirectoryCollections.js';
 import { Endpoints as CoreEndpoints } from '/imports/lib/schemas/SimpleSchemas/Endpoints.js';
 import { nameLowerPipeline, backfillFilter } from '../lib/searchShadow.js';
+import { requireSysadmin } from './requireSysadmin.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('provider-directory') : console);
 
@@ -129,6 +130,7 @@ Meteor.ServerMethods.define('providerDirectory.backfillSearchIndex', {
   positionalParams: [],
   schemaObject: { type: 'object', properties: {} }
 }, async function (params, context) {
+  await requireSysadmin(context);
   if (backfillRunning) {
     throw new Meteor.Error('busy', 'A search-index backfill is already running.');
   }

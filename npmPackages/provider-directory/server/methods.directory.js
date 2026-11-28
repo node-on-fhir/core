@@ -41,6 +41,7 @@ import readline from 'readline';
 
 import { DIRECTORY_RESOURCES, getDirectoryCollection } from '../lib/DirectoryCollections.js';
 import { stampNameShadow } from '../lib/searchShadow.js';
+import { requireSysadmin } from './requireSysadmin.js';
 
 const DEFAULT_BASE_URL = 'https://directory.cms.gov';
 const BATCH_SIZE = 2000;
@@ -449,6 +450,7 @@ Meteor.ServerMethods.define('providerDirectory.directoryFetch', {
     required: ['options']
   }
 }, async function (params, context) {
+  await requireSysadmin(context);
   const options = get(params, 'options');
   check(options, Match.ObjectIncluding({ resourceNames: [String] }));
   ensureEnabled();
@@ -516,6 +518,7 @@ Meteor.ServerMethods.define('providerDirectory.directoryInstall', {
     required: ['options']
   }
 }, async function (params, context) {
+  await requireSysadmin(context);
   const options = get(params, 'options');
   check(options, Match.ObjectIncluding({ resourceNames: [String] }));
   ensureEnabled();

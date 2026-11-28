@@ -49,6 +49,7 @@ import {
   loadSearchParameters,
   loadStructureDefinitions
 } from './terminologyLoader.js';
+import { requireSysadmin } from './requireSysadmin.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('methods') : console);
 
@@ -477,9 +478,9 @@ const __pdMethods = {
 // working via the alias + the shim's positional adapter; new callers use
 // Meteor.rpc(name, {named params}).
 //
-// requireAuth notes: these methods historically had NO auth guard. The
-// init/sync/config methods are treated as latent bugs -> requireAuth: true
-// (they mutate server data; called from signed-in admin pages).
+// Auth notes: the init/sync/config methods mutate server data. They require a
+// signed-in user (requireAuth: true) and the sysadmin role
+// (requireSysadmin, server/requireSysadmin.js).
 // udap.signJwt stays requireAuth: false: it is invoked server-side by the
 // PUBLIC UDAP registration endpoints (server/RestEndpoints.js,
 // provider-directory/server/https.js) with no user context — flagged for a
@@ -501,6 +502,7 @@ Meteor.ServerMethods.define('usCore.initialize', {
   aliases: aliasIfFree('initUsCore'),
   requireAuth: true
 }, async function(params, context){
+  await requireSysadmin(context);
   return await __pdMethods.initUsCore();
 });
 
@@ -527,6 +529,7 @@ Meteor.ServerMethods.define('providerDirectory.syncLantern', {
   aliases: aliasIfFree('syncLantern'),
   requireAuth: true
 }, async function(params, context){
+  await requireSysadmin(context);
   return await __pdMethods.syncLantern();
 });
 
@@ -535,6 +538,7 @@ Meteor.ServerMethods.define('providerDirectory.sync', {
   aliases: aliasIfFree('syncProviderDirectory'),
   requireAuth: true
 }, async function(params, context){
+  await requireSysadmin(context);
   return await __pdMethods.syncProviderDirectory();
 });
 
@@ -543,6 +547,7 @@ Meteor.ServerMethods.define('providerDirectory.syncUpstream', {
   aliases: aliasIfFree('syncUpstreamDirectory'),
   requireAuth: true
 }, async function(params, context){
+  await requireSysadmin(context);
   return await __pdMethods.syncUpstreamDirectory(params);
 });
 
@@ -551,6 +556,7 @@ Meteor.ServerMethods.define('codeSystems.initialize', {
   aliases: aliasIfFree('initCodeSystems'),
   requireAuth: true
 }, async function(params, context){
+  await requireSysadmin(context);
   return await __pdMethods.initCodeSystems();
 });
 
@@ -559,6 +565,7 @@ Meteor.ServerMethods.define('searchParameters.initialize', {
   aliases: aliasIfFree('initSearchParameters'),
   requireAuth: true
 }, async function(params, context){
+  await requireSysadmin(context);
   return await __pdMethods.initSearchParameters();
 });
 
@@ -567,6 +574,7 @@ Meteor.ServerMethods.define('structureDefinitions.initialize', {
   aliases: aliasIfFree('initStructureDefinitions'),
   requireAuth: true
 }, async function(params, context){
+  await requireSysadmin(context);
   return await __pdMethods.initStructureDefinitions();
 });
 
@@ -575,6 +583,7 @@ Meteor.ServerMethods.define('valueSets.initialize', {
   aliases: aliasIfFree('initValueSets'),
   requireAuth: true
 }, async function(params, context){
+  await requireSysadmin(context);
   return await __pdMethods.initValueSets();
 });
 

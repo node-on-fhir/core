@@ -35,6 +35,7 @@ import {
   matchOrgTier1,
   passesLocalityGuard
 } from '../lib/OrgEndpointLinkage.js';
+import { requireSysadmin } from './requireSysadmin.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('provider-directory') : console);
 
@@ -220,6 +221,7 @@ Meteor.ServerMethods.define('providerDirectory.linkEndpoints', {
     }
   }
 }, async function (params, context) {
+  await requireSysadmin(context);
   if (linking) {
     throw new Meteor.Error('busy', 'A linkage run is already in progress.');
   }
@@ -268,6 +270,7 @@ Meteor.ServerMethods.define('providerDirectory.clearLinkage', {
   positionalParams: [],
   schemaObject: { type: 'object', properties: {} }
 }, async function (params, context) {
+  await requireSysadmin(context);
   const Organizations = getDirectoryCollection('Organization');
   const result = await Organizations.rawCollection().updateMany(
     { _linkage: { $exists: true } },
