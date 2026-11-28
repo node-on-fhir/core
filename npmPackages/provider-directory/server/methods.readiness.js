@@ -61,7 +61,9 @@ Meteor.ServerMethods.define('providerDirectory.readiness', {
     searchIndex: await readSearchIndexStatus(),
     pickerSets: await readPickerSets(),
     job: { active: state.job.active, errors: jobErrors(state.job.resources) },
-    disk: { freeBytes: tempFacts.freeBytes, neededBytes: null },
+    // While a job runs the files on disk are still being written or read.
+    downloaded: state.job.active ? [] : tempFacts.downloaded,
+    disk: { freeBytes: tempFacts.freeBytes, totalBytes: tempFacts.totalBytes, neededBytes: null },
     releaseDate: tempFacts.releaseDate,
     linkage: (typeof Package !== 'undefined' && Package['@orbital/lantern']) ? { available: true } : null
   });

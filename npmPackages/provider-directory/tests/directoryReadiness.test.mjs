@@ -176,18 +176,33 @@ test('isDiskShort applies the 1.5 headroom rule and reports unknown as null', fu
 });
 
 test('nextSequenceStep waits while a job is active', function() {
-  assert.deepEqual(nextSequenceStep('fetching', { active: 'fetch', resources: {} }), { step: 'wait', errors: [] });
-  assert.deepEqual(nextSequenceStep('installing', { active: 'install', resources: {} }), { step: 'wait', errors: [] });
+  assert.deepEqual(nextSequenceStep('fetching', { active: 'fetch', resources: {} }, ['Practitioner']), { step: 'wait', errors: [] });
+  assert.deepEqual(nextSequenceStep('installing', { active: 'install', resources: {} }, ['Practitioner']), { step: 'wait', errors: [] });
 });
 
-test('nextSequenceStep moves from a clean fetch to install, then to done', function() {
-  const downloaded = { active: null, resources: { Practitioner: { phase: 'downloaded' } } };
-  assert.deepEqual(nextSequenceStep('fetching', downloaded), { step: 'install', errors: [] });
-  const installed = { active: null, resources: { Practitioner: { phase: 'installed' } } };
-  assert.deepEqual(nextSequenceStep('installing', installed), { step: 'done', errors: [] });
+test('nextSequenceStep does not act on progress from before the job was seen to start', function() {
+  // This is what the page holds right after starting a download: the last
+  // readiness it read, from before the click. Nothing is active and nothing
+  // has an error, but nothing has been downloaded either.
+  assert.deepEqual(nextSequenceStep('fetching', { active: null, resources: {} }, ['Practitioner', 'Location']), { step: 'wait', errors: [] });
+  // Same for the second half: 'downloaded' is not 'installed'.
+  const downloaded = { active: null, resources: { Practitioner: { phase: 'downloaded' }, Location: { phase: 'downloaded' } } };
+  assert.deepEqual(nextSequenceStep('installing', downloaded, ['Practitioner', 'Location']), { step: 'wait', errors: [] });
 });
 
-test('nextSequenceStep stops on any resource error and lists them', function() {
+test('nextSequenceStep waits until every requested record set is downloaded', function() {
+  const partial = { active: null, resources: { Practitioner: { phase: 'downloaded' } } };
+  assert.deepEqual(nextSequenceStep('fetching', partial, ['Practitioner', 'Location']), { step: 'wait', errors: [] });
+});
+
+test('nextSequenceStep moves from a finished fetch to install, then to done', function() {
+  const downloaded = { active: null, resources: { Practitioner: { phase: 'downloaded' }, Location: { phase: 'downloaded' } } };
+  assert.deepEqual(nextSequenceStep('fetching', downloaded, ['Practitioner', 'Location']), { step: 'install', errors: [] });
+  const installed = { active: null, resources: { Practitioner: { phase: 'installed' }, Location: { phase: 'installed' } } };
+  assert.deepEqual(nextSequenceStep('installing', installed, ['Practitioner', 'Location']), { step: 'done', errors: [] });
+});
+
+test('nextSequenceStep stops on an error in a requested record set and lists it', function() {
   const failed = {
     active: null,
     resources: {
@@ -195,12 +210,49 @@ test('nextSequenceStep stops on any resource error and lists them', function() {
       Location: { phase: 'error', error: 'Download failed: 503' }
     }
   };
-  assert.deepEqual(nextSequenceStep('fetching', failed),
+  assert.deepEqual(nextSequenceStep('fetching', failed, ['Practitioner', 'Location']),
     { step: 'failed', errors: ['Location: Download failed: 503'] });
 });
 
+test('nextSequenceStep ignores a stale error on a record set that was not requested', function() {
+  const progress = {
+    active: null,
+    resources: { Practitioner: { phase: 'installed' }, Endpoint: { phase: 'error', error: 'old failure' } }
+  };
+  assert.deepEqual(nextSequenceStep('installing', progress, ['Practitioner']), { step: 'done', errors: [] });
+});
+
 test('nextSequenceStep with no sequence is done', function() {
-  assert.deepEqual(nextSequenceStep(null, { active: null, resources: {} }), { step: 'done', errors: [] });
+  assert.deepEqual(nextSequenceStep(null, { active: null, resources: {} }, ['Practitioner']), { step: 'done', errors: [] });
+});
+
+test('record sets that are already downloaded offer install, not another download', function() {
+  const facts = readyFacts();
+  facts.counts.Location = 0;
+  facts.counts.Endpoint = 0;
+  facts.downloaded = ['Location', 'Endpoint', 'Practitioner'];
+  const entry = item(evaluateReadiness(facts), 'recordSets');
+  assert.equal(entry.state, 'missing');
+  assert.equal(entry.action, 'install');
+  assert.deepEqual(entry.resourceNames, ['Location', 'Endpoint']);
+  assert.match(entry.detail, /already downloaded/);
+});
+
+test('a record set that is missing and not downloaded still needs the download', function() {
+  const facts = readyFacts();
+  facts.counts.Location = 0;
+  facts.counts.Endpoint = 0;
+  facts.downloaded = ['Location'];
+  const entry = item(evaluateReadiness(facts), 'recordSets');
+  assert.equal(entry.action, 'fetchAndInstall');
+  assert.deepEqual(entry.resourceNames, RESOURCES);
+});
+
+test('disk info carries the total size when it is known', function() {
+  const facts = readyFacts();
+  facts.disk = { freeBytes: 40, totalBytes: 100, neededBytes: null };
+  assert.equal(evaluateReadiness(facts).info.disk.totalBytes, 100);
+  assert.equal(evaluateReadiness(readyFacts()).info.disk.totalBytes, null);
 });
 
 test('isTerminologyId accepts FHIR ids and OIDs and nothing else', function() {

@@ -48,6 +48,7 @@ const ITEM_LABELS = {
 
 const ACTION_LABELS = {
   fetchAndInstall: 'Download and install',
+  install: 'Install downloaded files',
   backfillSearchIndex: 'Build search index',
   loadTerminology: 'Load value sets'
 };
@@ -128,6 +129,8 @@ export function DirectorySetupPage(props) {
 
   // 'fetching' | 'installing' | null — which half of download-then-install we are waiting on.
   const [sequence, setSequence] = useState(null);
+  // The record sets the running download-then-install was started for.
+  const [sequenceNames, setSequenceNames] = useState([]);
   const [busyAction, setBusyAction] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [manifest, setManifest] = useState(null);
@@ -166,18 +169,24 @@ export function DirectorySetupPage(props) {
     return function() { cancelled = true; };
   }, [needsDownload, manifest, manifestError]);
 
-  const resourceNames = get(manifest, 'files', []).map(function(file) { return get(file, 'resource_name'); });
-  const resourceNamesKey = resourceNames.join(',');
+  const manifestNames = get(manifest, 'files', []).map(function(file) { return get(file, 'resource_name'); });
+  const manifestNamesKey = manifestNames.join(',');
   const neededBytes = get(manifest, 'totals.compressed_bytes', null);
   const freeBytes = get(info, 'disk.freeBytes', null);
+  const totalBytes = get(info, 'disk.totalBytes', null);
   const diskShort = isDiskShort(freeBytes, neededBytes);
+  const sequenceNamesKey = sequenceNames.join(',');
 
-  // Move from "download finished" to "install", and from "install finished" to done.
+  // Move from "download finished" to "install", and from "install finished" to
+  // done. nextSequenceStep only answers from progress that shows the requested
+  // record sets at the end of the current half, so the readiness this page was
+  // holding before a job started can never advance the sequence.
   useEffect(function() {
     if (!sequence || advancing.current) {
       return;
     }
-    const next = nextSequenceStep(sequence, progress);
+    const names = sequenceNamesKey ? sequenceNamesKey.split(',') : [];
+    const next = nextSequenceStep(sequence, progress, names);
     if (next.step === 'wait') {
       return;
     }
@@ -192,24 +201,39 @@ export function DirectorySetupPage(props) {
       return;
     }
     advancing.current = true;
-    Meteor.rpc('providerDirectory.directoryInstall', { options: { resourceNames: resourceNamesKey.split(',') } }).then(function() {
-      setSequence('installing');
-      onRefresh();
+    Meteor.rpc('providerDirectory.directoryInstall', { options: { resourceNames: names } }).then(function() {
+      // Read the server's state after the install job has started, and only
+      // then start waiting on it.
+      return Promise.resolve(onRefresh()).then(function() {
+        setSequence('installing');
+      });
     }).catch(function(rpcError) {
       setSequence(null);
       setActionError(errorText(rpcError));
     }).finally(function() {
       advancing.current = false;
     });
-  }, [sequence, progress, resourceNamesKey, onRefresh]);
+  }, [sequence, progress, sequenceNamesKey, onRefresh]);
 
-  const runAction = useCallback(async function(action) {
+  const runAction = useCallback(async function(item) {
+    const action = item.action;
     setBusyAction(action);
     setActionError(null);
     try {
       if (action === 'fetchAndInstall') {
-        await Meteor.rpc('providerDirectory.directoryFetch', { options: { resourceNames: resourceNamesKey.split(',') } });
+        const names = manifestNamesKey.split(',');
+        await Meteor.rpc('providerDirectory.directoryFetch', { options: { resourceNames: names } });
+        // Read the server's state after the download job has started, and
+        // only then start waiting on it.
+        await onRefresh();
+        setSequenceNames(names);
         setSequence('fetching');
+      } else if (action === 'install') {
+        const names = get(item, 'resourceNames', []);
+        await Meteor.rpc('providerDirectory.directoryInstall', { options: { resourceNames: names } });
+        await onRefresh();
+        setSequenceNames(names);
+        setSequence('installing');
       } else if (action === 'backfillSearchIndex') {
         await Meteor.rpc('providerDirectory.backfillSearchIndex', {});
       } else if (action === 'loadTerminology') {
@@ -221,7 +245,7 @@ export function DirectorySetupPage(props) {
       setBusyAction(null);
       onRefresh();
     }
-  }, [resourceNamesKey, onRefresh]);
+  }, [manifestNamesKey, onRefresh]);
 
   async function handleFetchNucc() {
     setNlmBusy(true);
@@ -236,12 +260,19 @@ export function DirectorySetupPage(props) {
     }
   }
 
+  const usedPercent = (typeof freeBytes === 'number' && typeof totalBytes === 'number' && totalBytes > 0)
+    ? Math.min(100, Math.max(0, Math.round(((totalBytes - freeBytes) / totalBytes) * 100)))
+    : null;
+
   function actionDisabled(item) {
     if (busyAction || sequence) {
       return true;
     }
     if (item.action === 'fetchAndInstall') {
-      return resourceNames.length === 0 || diskShort === true;
+      return manifestNames.length === 0 || diskShort === true;
+    }
+    if (item.action === 'install') {
+      return get(item, 'resourceNames', []).length === 0;
     }
     return false;
   }
@@ -312,7 +343,7 @@ export function DirectorySetupPage(props) {
                         variant="contained"
                         size="small"
                         disabled={actionDisabled(item)}
-                        onClick={function() { runAction(item.action); }}
+                        onClick={function() { runAction(item); }}
                         sx={{ flexShrink: 0, alignSelf: { xs: 'stretch', sm: 'center' } }}
                       >
                         {busyAction === item.action ? 'Starting…' : ACTION_LABELS[item.action]}
@@ -327,29 +358,35 @@ export function DirectorySetupPage(props) {
 
             <Divider />
 
-            <Box id="directorySetupInfo" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-              <Typography variant="subtitle2" color="text.primary">Also worth knowing</Typography>
+            <Box id="directorySetupInfo" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              <Typography variant="subtitle2" color="text.primary">Storage and Disk Space</Typography>
+              {usedPercent !== null ? (
+                <LinearProgress
+                  id="directorySetupDiskBar"
+                  variant="determinate"
+                  value={usedPercent}
+                  color={diskShort === true ? 'warning' : 'inherit'}
+                  aria-label="Disk space used"
+                  sx={{ height: 8, borderRadius: 1, color: 'text.secondary' }}
+                />
+              ) : null}
               <Typography variant="body2" color="text.secondary" id="directorySetupDisk">
-                Disk space: {formatBytes(freeBytes)} free in {get(readiness, 'tempDir', 'the download folder')}
-                {neededBytes ? '. The download is ' + formatBytes(neededBytes) + ' and needs ' + formatBytes(neededBytes * 1.5) + ' free.' : '.'}
+                {formatBytes(freeBytes)} free{totalBytes ? ' of ' + formatBytes(totalBytes) : ''}
+                {neededBytes ? ' · download ' + formatBytes(neededBytes) + ', needs ' + formatBytes(neededBytes * 1.5) + ' free' : ''}
+                {get(info, 'releaseDate') ? ' · release ' + get(info, 'releaseDate') : ''}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" id="directorySetupTempDir" sx={{ wordBreak: 'break-all' }}>
+                {get(readiness, 'tempDir', '')}
               </Typography>
               {diskShort === true ? (
                 <Alert severity="warning" id="directorySetupDiskShort">
-                  There is not enough free disk space for the download. Free some space, then reload this page.
+                  Not enough free disk space for the download. Free some space, then check again.
                 </Alert>
               ) : null}
               {manifestError ? (
                 <Alert severity="warning" id="directorySetupManifestError">
                   The release list could not be read from the national directory, so the download cannot start. {manifestError}
                 </Alert>
-              ) : null}
-              <Typography variant="body2" color="text.secondary" id="directorySetupReleaseDate">
-                Data release: {get(info, 'releaseDate') || 'not known (no downloaded files found)'}
-              </Typography>
-              {get(info, 'linkage.available') ? (
-                <Typography variant="body2" color="text.secondary" id="directorySetupLinkage">
-                  Endpoint linking is available. It is run from the Provider Directory tab of Server Configuration.
-                </Typography>
               ) : null}
             </Box>
 
@@ -358,11 +395,7 @@ export function DirectorySetupPage(props) {
                 <Divider />
                 <Box id="directorySetupNlm" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                   <Typography variant="subtitle2" color="text.primary">NLM terminology (optional)</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    The Healthcare Service picker uses the provider taxonomy as published by the
-                    National Library of Medicine. Everything else works without it.
-                  </Typography>
-                  <UmlsKeyGuard>
+                  <UmlsKeyGuard lead="The Healthcare Service picker uses the provider taxonomy published by the National Library of Medicine; everything else works without it.">
                     {function(status) {
                       if (!get(status, 'canFetch')) {
                         return (
