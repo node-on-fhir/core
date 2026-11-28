@@ -131,7 +131,7 @@ function JobProgress(props) {
 }
 
 export function DirectorySetupPage(props) {
-  const { readiness, error, onRefresh } = props;
+  const { readiness, error, onRefresh, ready, onOpen } = props;
 
   const canFix = get(readiness, 'canFix') === true;
   const items = get(readiness, 'items', []);
@@ -302,7 +302,9 @@ export function DirectorySetupPage(props) {
         <Card sx={{ maxWidth: 880, mx: 'auto', bgcolor: 'background.paper', color: 'text.primary' }}>
           <CardHeader
             title="Provider Directory setup"
-            subheader="The directory opens once every item below is in place."
+            subheader={ready
+              ? 'Everything is in place.'
+              : 'The directory can be opened once every item below is in place.'}
           />
           <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
 
@@ -440,8 +442,19 @@ export function DirectorySetupPage(props) {
               </>
             ) : null}
 
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Divider />
+
+            <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, justifyContent: 'flex-end', alignItems: { sm: 'center' } }}>
               <Button id="directorySetupRefresh" color="inherit" sx={{ color: 'text.primary' }} onClick={function() { onRefresh(); }}>Check again</Button>
+              <Button
+                id="directorySetupOpen"
+                variant="contained"
+                color={ready ? 'success' : 'primary'}
+                disabled={!ready}
+                onClick={function() { if (typeof onOpen === 'function') { onOpen(); } }}
+              >
+                Open Provider Directory
+              </Button>
             </Box>
           </CardContent>
         </Card>
