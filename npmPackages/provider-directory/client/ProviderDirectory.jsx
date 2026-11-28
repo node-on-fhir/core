@@ -29,6 +29,7 @@ import { useNavigate } from 'react-router-dom';
 import { DynamicSpacer, PageCanvas, StyledCard } from './_compat/fhirStarter';
 import { HTTP } from '../lib/httpClient';
 import { openDirectoryDialog } from './directoryDialog.mjs';
+import { NUCC_OID } from '../lib/umlsKey.mjs';
 
 import SearchIcon from '@mui/icons-material/Search';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
@@ -234,7 +235,7 @@ function MainPage(props){
 
 
   let specialtyValueSet = useTracker(function(){
-    return ValueSets.findOne({id: '2.16.840.1.114222.4.11.1066'});
+    return ValueSets.findOne({id: NUCC_OID});
   }, [])
 
 
@@ -727,10 +728,19 @@ function MainPage(props){
     }, 200)
   }  
   function handleHealthcareServiceDialog(){
-    Session.set('selectedValueSet', '2.16.840.1.114222.4.11.1066');
+    // The provider taxonomy set comes from the National Library of Medicine and
+    // is not bundled. When it has not been fetched yet, open the NLM dialog
+    // (which asks for a UMLS key if there is none) instead of an empty picker.
+    const hasProviderTaxonomy = Boolean(ValueSets.findOne({id: NUCC_OID}));
+    Session.set('selectedValueSet', NUCC_OID);
     Session.set('lastUpdated', new Date());
     Meteor.setTimeout(function(){
-      openDirectoryDialog({ component: "SearchValueSetsDialog", title: "Search Healthcare Service", maxWidth: "md", returnKey: 'MainSearch.healthcareService' });
+      if(hasProviderTaxonomy){
+        openDirectoryDialog({ component: "SearchValueSetsDialog", title: "Search Healthcare Service", maxWidth: "md", returnKey: 'MainSearch.healthcareService' });
+      } else {
+        console.log('[provider-directory] provider taxonomy value set not loaded; opening the NLM dialog');
+        openDirectoryDialog({ component: "SearchLibraryOfMedicineDialog", title: "Fetch the provider taxonomy", maxWidth: "sm", returnKey: 'MainSearch.healthcareService' });
+      }
     }, 200)
   }  
   function handleInsurancePlanDialog(){

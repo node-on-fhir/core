@@ -341,7 +341,7 @@ let DialogComponents = [{
   actions: <AddCertificateDialogActions />
 }, {
   name: "SearchLibraryOfMedicineDialog",
-  component: <DialogContent><SearchLibraryOfMedicineDialog /></DialogContent>,
+  component: <SearchLibraryOfMedicineDialog />,
   actions: <AddCertificateDialogActions />
 }];
 
