@@ -35,6 +35,7 @@ import { ValueSetDetail } from '/imports/ui-details';
 import { ValueSets } from '/imports/lib/schemas/SimpleSchemas/ValueSets';
 
 import { ValueSetSelection } from './ValueSetSelection';
+import { usePickerSet } from './pickerTerminology';
 
 
 
@@ -45,9 +46,7 @@ export function SearchStatesDialog(props){
 
   const [valueSetSearchTerm, setValueSetSearchTerm] = useState("");
 
-  let usStateCodes = useTracker(function(){
-    return ValueSets.findOne({id: 'us-core-usps-state'});
-  }, []);
+  let usStateCodes = usePickerSet('ValueSet', 'us-core-usps-state');
   console.log('usStateCodes', usStateCodes)
 
   let { 

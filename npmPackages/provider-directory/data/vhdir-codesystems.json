@@ -1,0 +1,1789 @@
+[
+ {
+  "resourceType": "CodeSystem",
+  "id": "accessibility",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Accessibility Code System</h2><div><p>This code system contains codes for documenting the attributes of accessibility</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/accessibility defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">cultcomp<a name=\"accessibility-cultcomp\"> </a></td><td>Cultural competence</td><td>Provides services that meet the social, cultural, and linguistic needs of persons.</td></tr><tr><td style=\"white-space:nowrap\">handiaccess<a name=\"accessibility-handiaccess\"> </a></td><td>handicap accessible</td><td>Provides access to persons with disabilities.</td></tr><tr><td style=\"white-space:nowrap\">adacomp<a name=\"accessibility-adacomp\"> </a></td><td>ADA compliant</td><td>Provides access which complies with the Americans with Disabilities Act and/or amendments.</td></tr><tr><td style=\"white-space:nowrap\">pubtrans<a name=\"accessibility-pubtrans\"> </a></td><td>public transit options</td><td>Provides access using public transportation modes.</td></tr><tr><td style=\"white-space:nowrap\">anssrvc<a name=\"accessibility-anssrvc\"> </a></td><td>answering service</td><td>Provides capability to communicate when intended recipient is not immediately available.</td></tr><tr><td style=\"white-space:nowrap\">vision<a name=\"accessibility-vision\"> </a></td><td>vision</td><td>Provides services for visually impaired persons.</td></tr><tr><td style=\"white-space:nowrap\">cognitive<a name=\"accessibility-cognitive\"> </a></td><td>cognitive</td><td>Provides services for cognitively impaired persons.</td></tr><tr><td style=\"white-space:nowrap\">mobility<a name=\"accessibility-mobility\"> </a></td><td>mobility</td><td>Provides services for mobility impaired persons.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/accessibility",
+  "version": "0.2.0",
+  "name": "VhDirAccessibility",
+  "title": "VhDir Accessibility Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting the attributes of accessibility",
+  "caseSensitive": true,
+  "valueSet": "http://hl7.org/fhir/uv/vhdir/ValueSet/accessibility",
+  "content": "complete",
+  "concept": [
+   {
+    "code": "cultcomp",
+    "display": "Cultural competence",
+    "definition": "Provides services that meet the social, cultural, and linguistic needs of persons."
+   },
+   {
+    "code": "handiaccess",
+    "display": "handicap accessible",
+    "definition": "Provides access to persons with disabilities."
+   },
+   {
+    "code": "adacomp",
+    "display": "ADA compliant",
+    "definition": "Provides access which complies with the Americans with Disabilities Act and/or amendments."
+   },
+   {
+    "code": "pubtrans",
+    "display": "public transit options",
+    "definition": "Provides access using public transportation modes."
+   },
+   {
+    "code": "anssrvc",
+    "display": "answering service",
+    "definition": "Provides capability to communicate when intended recipient is not immediately available."
+   },
+   {
+    "code": "vision",
+    "display": "vision",
+    "definition": "Provides services for visually impaired persons."
+   },
+   {
+    "code": "cognitive",
+    "display": "cognitive",
+    "definition": "Provides services for cognitively impaired persons."
+   },
+   {
+    "code": "mobility",
+    "display": "mobility",
+    "definition": "Provides services for mobility impaired persons."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "consent",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Consent Code System</h2><div><p>Codes for use in defining access levels for sharing subsets of constrained content (as an example)</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/consent defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">protect<a name=\"consent-protect\"> </a></td><td>Protect</td><td>The data (or subset of data) provided should be only made available to the people, or types of people explicitly declared in the consent</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/consent",
+  "version": "0.2.0",
+  "name": "VhDirConsent",
+  "title": "VhDir Consent Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "Codes for use in defining access levels for sharing subsets of constrained content (as an example)",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "protect",
+    "display": "Protect",
+    "definition": "The data (or subset of data) provided should be only made available to the people, or types of people explicitly declared in the consent"
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "credentialstatus",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Credential Status Code System</h2><div><p>This code system contains codes for indicating the status of a credential, such as an identifier or qualification.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/credentialstatus defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">active<a name=\"credentialstatus-active\"> </a></td><td>active</td><td>The credential may be considered valid for use.</td></tr><tr><td style=\"white-space:nowrap\">inactive<a name=\"credentialstatus-inactive\"> </a></td><td>inactive</td><td>The credential may not be considered valid for use.</td></tr><tr><td style=\"white-space:nowrap\">issued-in-error<a name=\"credentialstatus-issued-in-error\"> </a></td><td>issued in error</td><td>The credential was mistakenly assigned and should not be considered valid for use.</td></tr><tr><td style=\"white-space:nowrap\">revoked<a name=\"credentialstatus-revoked\"> </a></td><td>revoked</td><td>The credential was revoked by the issuing organization and should not be considered valid for use.</td></tr><tr><td style=\"white-space:nowrap\">pending<a name=\"credentialstatus-pending\"> </a></td><td>pending</td><td>The credential has not been officially assigned. It may or may not be considered valid for use.</td></tr><tr><td style=\"white-space:nowrap\">unknown<a name=\"credentialstatus-unknown\"> </a></td><td>unknown</td><td>The status of this credential is unknown. It may or may not be considered valid for use.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/credentialstatus",
+  "version": "0.2.0",
+  "name": "VhDirCredentialStatus",
+  "title": "VhDir Credential Status Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for indicating the status of a credential, such as an identifier or qualification.",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "active",
+    "display": "active",
+    "definition": "The credential may be considered valid for use."
+   },
+   {
+    "code": "inactive",
+    "display": "inactive",
+    "definition": "The credential may not be considered valid for use."
+   },
+   {
+    "code": "issued-in-error",
+    "display": "issued in error",
+    "definition": "The credential was mistakenly assigned and should not be considered valid for use."
+   },
+   {
+    "code": "revoked",
+    "display": "revoked",
+    "definition": "The credential was revoked by the issuing organization and should not be considered valid for use."
+   },
+   {
+    "code": "pending",
+    "display": "pending",
+    "definition": "The credential has not been officially assigned. It may or may not be considered valid for use."
+   },
+   {
+    "code": "unknown",
+    "display": "unknown",
+    "definition": "The status of this credential is unknown. It may or may not be considered valid for use."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "digitalcertificate",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Digital Certificate Code System</h2><div><p>Public key infrastructure (PKI) refers to the architecture, organizations, techniques, practices, and procedures that collectively support the implementation and operation of a certificate-based public key cryptographic system. A certificate is a set of data that uniquely identifies a key pair and an owner that is authorized to use the key pair. The certificate contains the owner’s public key and other information, and is digitally signed by a Certification Authority (i.e., a trusted party), thereby binding the public key to the owner. This code system includes terms describing various aspects of a certificate-based public key cryptographic system, such as applicable standards, types of certificates, uses of certificates, and associated trust frameworks.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/digitalcertificate defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">TLS/SSL<a name=\"digitalcertificate-TLS.47SSL\"> </a></td><td>TLS/SSL</td><td>A certificate for a device such as a server or router, used to authenticate the device and establish secure communications between the device and a client.</td></tr><tr><td style=\"white-space:nowrap\">device<a name=\"digitalcertificate-device\"> </a></td><td>Device</td><td>A certificate used to verify the identity of a device.</td></tr><tr><td style=\"white-space:nowrap\">grp<a name=\"digitalcertificate-grp\"> </a></td><td>Group</td><td>A certificate for a collection of individual subscribers acting in a shared capacity, such as an organization.</td></tr><tr><td style=\"white-space:nowrap\">ind<a name=\"digitalcertificate-ind\"> </a></td><td>Individual</td><td>A certificate for a single person.</td></tr><tr><td style=\"white-space:nowrap\">role<a name=\"digitalcertificate-role\"> </a></td><td>Role based</td><td>A certificate for a specific role on behalf of which a subscriber is authorized to act, such as a Chief Information Officer.</td></tr><tr><td style=\"white-space:nowrap\">signing<a name=\"digitalcertificate-signing\"> </a></td><td>Signing</td><td>A certificate issued for the purpose of digitally signing information to confirm the author and guarantee that the content has not been altered or corrupted since it was signed by use of a cryptographic hash.</td></tr><tr><td style=\"white-space:nowrap\">encrypt<a name=\"digitalcertificate-encrypt\"> </a></td><td>Encryption</td><td>A certificate containing a public key that can encrypt or decrypt electronic messages, files, documents, or data transmissions, or establish or exchange a session key for these same purposes.</td></tr><tr><td style=\"white-space:nowrap\">auth<a name=\"digitalcertificate-auth\"> </a></td><td>Authentication</td><td>A certificate which can be used to obtain assurance of the accuracy of the claimed identity of an entity.</td></tr><tr><td style=\"white-space:nowrap\">x.509v3<a name=\"digitalcertificate-x.46509v3\"> </a></td><td>x.509v3</td><td>A standard published by the International Telecommunication Union’s Telecommunication Standardization Sector (ITU-T) that defines a framework for public-key certificates, including specification of data objects used to represent the certificates themselves.</td></tr><tr><td style=\"white-space:nowrap\">direct<a name=\"digitalcertificate-direct\"> </a></td><td>DirectTrust</td><td>DirectTrust is a non-profit health care industry alliance that has established and maintains rules, standards, and policies associated with the operation of the security and trust-in-identity layer for Direct exchange.</td></tr><tr><td style=\"white-space:nowrap\">FPKI<a name=\"digitalcertificate-FPKI\"> </a></td><td>Federal Public Key Infrastructure (FPKI)/Federal Trust Framework</td><td>The Federal Public Key Infrastructure (FPKI) Program provides the government with a trust framework and infrastructure to administer digital certificates and public-private key pairs. FPKI consists of a network of Certification Authorities (CAs) that issue Personal Identity Verification (PIV) credentials and person identity certificates, PIV-interoperable credentials and person identity certificates, other person identity certificates, and enterprise device identity certificates.</td></tr><tr><td style=\"white-space:nowrap\">SAFEBioP<a name=\"digitalcertificate-SAFEBioP\"> </a></td><td>SAFE-BioPharma</td><td>The SAFE-BioPharma Association develops and maintains policies and practices used by identity credential issuers. SAFE-BioPharma examines and certifies that the identity proofing, credential issuance, and credential management policies and practices of electronic identity credential issuers are comparable to Federal Identity, Credential, and Access Management (FICAM) requirements.</td></tr><tr><td style=\"white-space:nowrap\">ONCTEF<a name=\"digitalcertificate-ONCTEF\"> </a></td><td>ONC Trusted Exchange Framework (TEF)</td><td>The TEF outlines a common set of principles for trusted exchange and minimum terms and conditions for trusted exchange to bridge the gap between providers’ and patients’ information systems and enable interoperability across disparate health information networks (HINs).</td></tr><tr><td style=\"white-space:nowrap\">NATE<a name=\"digitalcertificate-NATE\"> </a></td><td>National Association for Trusted Exchange (NATE)</td><td>NATE Blue Button for Consumers (NBB4C) Trust Bundle contains trust anchors of consumer-facing applications (CFAs) that utilize Direct to securely move data from one application to another. Participation in the NBB4C Trust Bundle facilitates secure exchange of health information from provider-controlled applications to consumer-controlled applications such as personal health records (PHRs) using Direct secure messaging protocols.</td></tr><tr><td style=\"white-space:nowrap\">other<a name=\"digitalcertificate-other\"> </a></td><td>other</td><td>A trust framework other than DirectTrust, FPKI/Federal Trust Framework, SAFE-BioPharma, NATE Blue Button for Consumers Trust Bundle, or ONC Trusted Exchange Framework.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/digitalcertificate",
+  "version": "0.2.0",
+  "name": "VhDirDigitalCertificate",
+  "title": "VhDir Digital Certificate Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "Public key infrastructure (PKI) refers to the architecture, organizations, techniques, practices, and procedures that collectively support the implementation and operation of a certificate-based public key cryptographic system. A certificate is a set of data that uniquely identifies a key pair and an owner that is authorized to use the key pair. The certificate contains the owner’s public key and other information, and is digitally signed by a Certification Authority (i.e., a trusted party), thereby binding the public key to the owner. This code system includes terms describing various aspects of a certificate-based public key cryptographic system, such as applicable standards, types of certificates, uses of certificates, and associated trust frameworks.",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "TLS/SSL",
+    "display": "TLS/SSL",
+    "definition": "A certificate for a device such as a server or router, used to authenticate the device and establish secure communications between the device and a client."
+   },
+   {
+    "code": "device",
+    "display": "Device",
+    "definition": "A certificate used to verify the identity of a device."
+   },
+   {
+    "code": "grp",
+    "display": "Group",
+    "definition": "A certificate for a collection of individual subscribers acting in a shared capacity, such as an organization."
+   },
+   {
+    "code": "ind",
+    "display": "Individual",
+    "definition": "A certificate for a single person."
+   },
+   {
+    "code": "role",
+    "display": "Role based",
+    "definition": "A certificate for a specific role on behalf of which a subscriber is authorized to act, such as a Chief Information Officer."
+   },
+   {
+    "code": "signing",
+    "display": "Signing",
+    "definition": "A certificate issued for the purpose of digitally signing information to confirm the author and guarantee that the content has not been altered or corrupted since it was signed by use of a cryptographic hash."
+   },
+   {
+    "code": "encrypt",
+    "display": "Encryption",
+    "definition": "A certificate containing a public key that can encrypt or decrypt electronic messages, files, documents, or data transmissions, or establish or exchange a session key for these same purposes."
+   },
+   {
+    "code": "auth",
+    "display": "Authentication",
+    "definition": "A certificate which can be used to obtain assurance of the accuracy of the claimed identity of an entity."
+   },
+   {
+    "code": "x.509v3",
+    "display": "x.509v3",
+    "definition": "A standard published by the International Telecommunication Union’s Telecommunication Standardization Sector (ITU-T) that defines a framework for public-key certificates, including specification of data objects used to represent the certificates themselves."
+   },
+   {
+    "code": "direct",
+    "display": "DirectTrust",
+    "definition": "DirectTrust is a non-profit health care industry alliance that has established and maintains rules, standards, and policies associated with the operation of the security and trust-in-identity layer for Direct exchange."
+   },
+   {
+    "code": "FPKI",
+    "display": "Federal Public Key Infrastructure (FPKI)/Federal Trust Framework",
+    "definition": "The Federal Public Key Infrastructure (FPKI) Program provides the government with a trust framework and infrastructure to administer digital certificates and public-private key pairs. FPKI consists of a network of Certification Authorities (CAs) that issue Personal Identity Verification (PIV) credentials and person identity certificates, PIV-interoperable credentials and person identity certificates, other person identity certificates, and enterprise device identity certificates."
+   },
+   {
+    "code": "SAFEBioP",
+    "display": "SAFE-BioPharma",
+    "definition": "The SAFE-BioPharma Association develops and maintains policies and practices used by identity credential issuers. SAFE-BioPharma examines and certifies that the identity proofing, credential issuance, and credential management policies and practices of electronic identity credential issuers are comparable to Federal Identity, Credential, and Access Management (FICAM) requirements."
+   },
+   {
+    "code": "ONCTEF",
+    "display": "ONC Trusted Exchange Framework (TEF)",
+    "definition": "The TEF outlines a common set of principles for trusted exchange and minimum terms and conditions for trusted exchange to bridge the gap between providers’ and patients’ information systems and enable interoperability across disparate health information networks (HINs)."
+   },
+   {
+    "code": "NATE",
+    "display": "National Association for Trusted Exchange (NATE)",
+    "definition": "NATE Blue Button for Consumers (NBB4C) Trust Bundle contains trust anchors of consumer-facing applications (CFAs) that utilize Direct to securely move data from one application to another. Participation in the NBB4C Trust Bundle facilitates secure exchange of health information from provider-controlled applications to consumer-controlled applications such as personal health records (PHRs) using Direct secure messaging protocols."
+   },
+   {
+    "code": "other",
+    "display": "other",
+    "definition": "A trust framework other than DirectTrust, FPKI/Federal Trust Framework, SAFE-BioPharma, NATE Blue Button for Consumers Trust Bundle, or ONC Trusted Exchange Framework."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "ehrcharacteristics",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Ehr Characteristics Code System</h2><div><p>This code system contains codes for describing attributes of an electronic health record (EHR) product.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/ehrcharacteristics defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">2011<a name=\"ehrcharacteristics-2011\"> </a></td><td>ONC 2011 Certification</td><td>The ONC 2011 Certification Edition</td></tr><tr><td style=\"white-space:nowrap\">2014<a name=\"ehrcharacteristics-2014\"> </a></td><td>ONC 2014 Certification</td><td>The ONC 2014 Certification Edition</td></tr><tr><td style=\"white-space:nowrap\">2015<a name=\"ehrcharacteristics-2015\"> </a></td><td>ONC 2015 Certification</td><td>The ONC 2015 Certification Edition</td></tr><tr><td style=\"white-space:nowrap\">portal<a name=\"ehrcharacteristics-portal\"> </a></td><td>patient portal</td><td>A patient portal is a secure online website that gives patients convenient, 24-hour access to personal health information from anywhere with an Internet connection</td></tr><tr><td style=\"white-space:nowrap\">messaging<a name=\"ehrcharacteristics-messaging\"> </a></td><td>secure messaging</td><td>EHR functionality that enables a user to send messages to, and receive messages from, a patient in a secure manner</td></tr><tr><td style=\"white-space:nowrap\">VDT<a name=\"ehrcharacteristics-VDT\"> </a></td><td>view/download/transmit (VDT)</td><td>EHR functionality that enables patients (and their authorized representatives) to use internet-based technology to view, download, and transmit their health information to a 3rd party.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/ehrcharacteristics",
+  "version": "0.2.0",
+  "name": "VhDirEHRCharacteristics",
+  "title": "VhDir Ehr Characteristics Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for describing attributes of an electronic health record (EHR) product.",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "2011",
+    "display": "ONC 2011 Certification",
+    "definition": "The ONC 2011 Certification Edition"
+   },
+   {
+    "code": "2014",
+    "display": "ONC 2014 Certification",
+    "definition": "The ONC 2014 Certification Edition"
+   },
+   {
+    "code": "2015",
+    "display": "ONC 2015 Certification",
+    "definition": "The ONC 2015 Certification Edition"
+   },
+   {
+    "code": "portal",
+    "display": "patient portal",
+    "definition": "A patient portal is a secure online website that gives patients convenient, 24-hour access to personal health information from anywhere with an Internet connection"
+   },
+   {
+    "code": "messaging",
+    "display": "secure messaging",
+    "definition": "EHR functionality that enables a user to send messages to, and receive messages from, a patient in a secure manner"
+   },
+   {
+    "code": "VDT",
+    "display": "view/download/transmit (VDT)",
+    "definition": "EHR functionality that enables patients (and their authorized representatives) to use internet-based technology to view, download, and transmit their health information to a 3rd party."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "healthcareservice-characteristic",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Healthcare Service Characteristic</h2><div><p>This code system contains codes for documenting the attributes of a health care services.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/healthcareservice-characteristic defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">limitedhrs<a name=\"healthcareservice-characteristic-limitedhrs\"> </a></td><td>Limited Hours</td><td>The hours of this service may be limited and subject to frequent variation. Please be sure to contact this location for current information.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/healthcareservice-characteristic",
+  "version": "0.2.0",
+  "name": "VhDir_cs_healthcareservice_characteristic",
+  "title": "VhDir Healthcare Service Characteristic",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting the attributes of a health care services.",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "limitedhrs",
+    "display": "Limited Hours",
+    "definition": "The hours of this service may be limited and subject to frequent variation. Please be sure to contact this location for current information."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "healthcareservice-eligibility",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Healthcare Service Eligibility</h2><div><p>This code system contains codes for documenting the attributes of eligibility for health care services.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/healthcareservice-eligibility defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">adult<a name=\"healthcareservice-eligibility-adult\"> </a></td><td>Adult</td><td>Eligibility for this service requires the patient to be of legal age.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/healthcareservice-eligibility",
+  "version": "0.2.0",
+  "name": "VhDir_cs_healthcareservice_eligibility",
+  "title": "VhDir Healthcare Service Eligibility",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting the attributes of eligibility for health care services.",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "adult",
+    "display": "Adult",
+    "definition": "Eligibility for this service requires the patient to be of legal age."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "insuranceplan",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Insurance Plan Code System</h2><div><p>This code system contains codes for documenting the various attributes of an Insurance Plan</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/insuranceplan defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">premium<a name=\"insuranceplan-premium\"> </a></td><td>Premium</td><td>Premium</td></tr><tr><td style=\"white-space:nowrap\">deductible<a name=\"insuranceplan-deductible\"> </a></td><td>Deductible</td><td>Deductible</td></tr><tr><td style=\"white-space:nowrap\">cap<a name=\"insuranceplan-cap\"> </a></td><td>Cap</td><td>Cap</td></tr><tr><td style=\"white-space:nowrap\">self<a name=\"insuranceplan-self\"> </a></td><td>Self</td><td>Self</td></tr><tr><td style=\"white-space:nowrap\">selfplusone<a name=\"insuranceplan-selfplusone\"> </a></td><td>Self plus one</td><td>Self plus one</td></tr><tr><td style=\"white-space:nowrap\">selfandfamily<a name=\"insuranceplan-selfandfamily\"> </a></td><td>Self and family</td><td>Self and family</td></tr><tr><td style=\"white-space:nowrap\">medical<a name=\"insuranceplan-medical\"> </a></td><td>Medical</td><td>Nedical</td></tr><tr><td style=\"white-space:nowrap\">dental<a name=\"insuranceplan-dental\"> </a></td><td>Dental</td><td>Dental</td></tr><tr><td style=\"white-space:nowrap\">vision<a name=\"insuranceplan-vision\"> </a></td><td>Vision</td><td>Vision</td></tr><tr><td style=\"white-space:nowrap\">drug<a name=\"insuranceplan-drug\"> </a></td><td>Drug</td><td>Drug</td></tr><tr><td style=\"white-space:nowrap\">mentalhealth<a name=\"insuranceplan-mentalhealth\"> </a></td><td>Mental health</td><td>Mental health</td></tr><tr><td style=\"white-space:nowrap\">substanceabuse<a name=\"insuranceplan-substanceabuse\"> </a></td><td>Substance abuse</td><td>Substance abuse</td></tr><tr><td style=\"white-space:nowrap\">hospicehomehealth<a name=\"insuranceplan-hospicehomehealth\"> </a></td><td>Hospice and home health</td><td>Hospice and home health</td></tr><tr><td style=\"white-space:nowrap\">preventative<a name=\"insuranceplan-preventative\"> </a></td><td>Preventative</td><td>Preventative</td></tr><tr><td style=\"white-space:nowrap\">primarycareov<a name=\"insuranceplan-primarycareov\"> </a></td><td>Primary care office visit</td><td>Primary care office visit</td></tr><tr><td style=\"white-space:nowrap\">specialityov<a name=\"insuranceplan-specialityov\"> </a></td><td>Speciality care office visit</td><td>Speciality care office visit</td></tr><tr><td style=\"white-space:nowrap\">hospitalization<a name=\"insuranceplan-hospitalization\"> </a></td><td>Hospitalization</td><td>Hospitalization</td></tr><tr><td style=\"white-space:nowrap\">emergencyroom<a name=\"insuranceplan-emergencyroom\"> </a></td><td>Emergency room</td><td>Emergency room</td></tr><tr><td style=\"white-space:nowrap\">urgentcare<a name=\"insuranceplan-urgentcare\"> </a></td><td>Urgent care</td><td>Urgent care</td></tr><tr><td style=\"white-space:nowrap\">copay<a name=\"insuranceplan-copay\"> </a></td><td>Copay</td><td>Copay</td></tr><tr><td style=\"white-space:nowrap\">individualcap<a name=\"insuranceplan-individualcap\"> </a></td><td>Individual cap</td><td>Individual cap</td></tr><tr><td style=\"white-space:nowrap\">familycap<a name=\"insuranceplan-familycap\"> </a></td><td>Family cap</td><td>Family cap</td></tr><tr><td style=\"white-space:nowrap\">coinsurance<a name=\"insuranceplan-coinsurance\"> </a></td><td>Coinsurance</td><td>Coinsurance</td></tr><tr><td style=\"white-space:nowrap\">in-network<a name=\"insuranceplan-in-network\"> </a></td><td>In-network</td><td>In-network</td></tr><tr><td style=\"white-space:nowrap\">out-of-network<a name=\"insuranceplan-out-of-network\"> </a></td><td>Out-of-network</td><td>Out-of-network</td></tr><tr><td style=\"white-space:nowrap\">other<a name=\"insuranceplan-other\"> </a></td><td>Other</td><td>Other</td></tr><tr><td style=\"white-space:nowrap\">q1<a name=\"insuranceplan-q1\"> </a></td><td>Cost Qualification</td><td>This is a sample cost qualification.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/insuranceplan",
+  "version": "0.2.0",
+  "name": "VhDirinsuranceplan",
+  "title": "VhDir Insurance Plan Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting the various attributes of an Insurance Plan",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "premium",
+    "display": "Premium",
+    "definition": "Premium"
+   },
+   {
+    "code": "deductible",
+    "display": "Deductible",
+    "definition": "Deductible"
+   },
+   {
+    "code": "cap",
+    "display": "Cap",
+    "definition": "Cap"
+   },
+   {
+    "code": "self",
+    "display": "Self",
+    "definition": "Self"
+   },
+   {
+    "code": "selfplusone",
+    "display": "Self plus one",
+    "definition": "Self plus one"
+   },
+   {
+    "code": "selfandfamily",
+    "display": "Self and family",
+    "definition": "Self and family"
+   },
+   {
+    "code": "medical",
+    "display": "Medical",
+    "definition": "Nedical"
+   },
+   {
+    "code": "dental",
+    "display": "Dental",
+    "definition": "Dental"
+   },
+   {
+    "code": "vision",
+    "display": "Vision",
+    "definition": "Vision"
+   },
+   {
+    "code": "drug",
+    "display": "Drug",
+    "definition": "Drug"
+   },
+   {
+    "code": "mentalhealth",
+    "display": "Mental health",
+    "definition": "Mental health"
+   },
+   {
+    "code": "substanceabuse",
+    "display": "Substance abuse",
+    "definition": "Substance abuse"
+   },
+   {
+    "code": "hospicehomehealth",
+    "display": "Hospice and home health",
+    "definition": "Hospice and home health"
+   },
+   {
+    "code": "preventative",
+    "display": "Preventative",
+    "definition": "Preventative"
+   },
+   {
+    "code": "primarycareov",
+    "display": "Primary care office visit",
+    "definition": "Primary care office visit"
+   },
+   {
+    "code": "specialityov",
+    "display": "Speciality care office visit",
+    "definition": "Speciality care office visit"
+   },
+   {
+    "code": "hospitalization",
+    "display": "Hospitalization",
+    "definition": "Hospitalization"
+   },
+   {
+    "code": "emergencyroom",
+    "display": "Emergency room",
+    "definition": "Emergency room"
+   },
+   {
+    "code": "urgentcare",
+    "display": "Urgent care",
+    "definition": "Urgent care"
+   },
+   {
+    "code": "copay",
+    "display": "Copay",
+    "definition": "Copay"
+   },
+   {
+    "code": "individualcap",
+    "display": "Individual cap",
+    "definition": "Individual cap"
+   },
+   {
+    "code": "familycap",
+    "display": "Family cap",
+    "definition": "Family cap"
+   },
+   {
+    "code": "coinsurance",
+    "display": "Coinsurance",
+    "definition": "Coinsurance"
+   },
+   {
+    "code": "in-network",
+    "display": "In-network",
+    "definition": "In-network"
+   },
+   {
+    "code": "out-of-network",
+    "display": "Out-of-network",
+    "definition": "Out-of-network"
+   },
+   {
+    "code": "other",
+    "display": "Other",
+    "definition": "Other"
+   },
+   {
+    "code": "q1",
+    "display": "Cost Qualification",
+    "definition": "This is a sample cost qualification."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "languageproficiency",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Spoken Language Proficiency Code System</h2><div><p>This code system contains codes for documenting the attributes of spoken language proficiency</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/languageproficiency defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">00<a name=\"languageproficiency-00\"> </a></td><td>No proficiency</td><td>Unable to function in the spoken language.</td></tr><tr><td style=\"white-space:nowrap\">06<a name=\"languageproficiency-06\"> </a></td><td>Memorized proficiency</td><td>Able to satisfy immediate needs using rehearsed utterances. Shows little real autonomy of expression, flexibility or spontaneity.</td></tr><tr><td style=\"white-space:nowrap\">10<a name=\"languageproficiency-10\"> </a></td><td>Elementary proficiency</td><td>Able to satisfy minimum courtesy requirements and maintain very simple face-to-face conversations on familiar topics. A native speaker must often use slowed speech, repetition, paraphrase, or a combination of these to be understood by this individual.</td></tr><tr><td style=\"white-space:nowrap\">16<a name=\"languageproficiency-16\"> </a></td><td>Elementary proficiency, plus</td><td>Can initiate and maintain predictable face-to-face conversations and satisfy limited social demands.</td></tr><tr><td style=\"white-space:nowrap\">20<a name=\"languageproficiency-20\"> </a></td><td>Limited working proficiency</td><td>Able to satisfy routine social demands and limited work requirements.</td></tr><tr><td style=\"white-space:nowrap\">26<a name=\"languageproficiency-26\"> </a></td><td>Limited working proficiency, plus</td><td>Able to satisfy most work requirements with language usage that is often, but not always, acceptable and effective.</td></tr><tr><td style=\"white-space:nowrap\">30<a name=\"languageproficiency-30\"> </a></td><td>General professional proficiency</td><td>Able to speak the language with sufficient structural accuracy and vocabulary to participate effectively in most formal and informal conversations in practical, social and professional topics.</td></tr><tr><td style=\"white-space:nowrap\">36<a name=\"languageproficiency-36\"> </a></td><td>General professional proficiency, plus</td><td>Is often able to use the language to satisfy professional needs in a wide range of sophisticated and demanding tasks.</td></tr><tr><td style=\"white-space:nowrap\">40<a name=\"languageproficiency-40\"> </a></td><td>Advanced professional proficiency</td><td>Able to use the language fluently and accurately on all levels normally pertinent to professional needs.</td></tr><tr><td style=\"white-space:nowrap\">46<a name=\"languageproficiency-46\"> </a></td><td>Advanced professional proficiency, plus</td><td>Speaking proficiency is regularly superior in all respects, usually equivalent to that of a well educated, highly articulate native speaker.</td></tr><tr><td style=\"white-space:nowrap\">50<a name=\"languageproficiency-50\"> </a></td><td>Functional native proficiency</td><td>Speaking proficiency is functionally equivalent to that of a highly articulate well-educated native speaker and reflects the cultural standards of the country where the language is natively spoken.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/languageproficiency",
+  "version": "0.2.0",
+  "name": "VhDirSpokenLanguageProficiency",
+  "title": "VhDir Spoken Language Proficiency Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting the attributes of spoken language proficiency",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "00",
+    "display": "No proficiency",
+    "definition": "Unable to function in the spoken language."
+   },
+   {
+    "code": "06",
+    "display": "Memorized proficiency",
+    "definition": "Able to satisfy immediate needs using rehearsed utterances. Shows little real autonomy of expression, flexibility or spontaneity."
+   },
+   {
+    "code": "10",
+    "display": "Elementary proficiency",
+    "definition": "Able to satisfy minimum courtesy requirements and maintain very simple face-to-face conversations on familiar topics. A native speaker must often use slowed speech, repetition, paraphrase, or a combination of these to be understood by this individual."
+   },
+   {
+    "code": "16",
+    "display": "Elementary proficiency, plus",
+    "definition": "Can initiate and maintain predictable face-to-face conversations and satisfy limited social demands."
+   },
+   {
+    "code": "20",
+    "display": "Limited working proficiency",
+    "definition": "Able to satisfy routine social demands and limited work requirements."
+   },
+   {
+    "code": "26",
+    "display": "Limited working proficiency, plus",
+    "definition": "Able to satisfy most work requirements with language usage that is often, but not always, acceptable and effective."
+   },
+   {
+    "code": "30",
+    "display": "General professional proficiency",
+    "definition": "Able to speak the language with sufficient structural accuracy and vocabulary to participate effectively in most formal and informal conversations in practical, social and professional topics."
+   },
+   {
+    "code": "36",
+    "display": "General professional proficiency, plus",
+    "definition": "Is often able to use the language to satisfy professional needs in a wide range of sophisticated and demanding tasks."
+   },
+   {
+    "code": "40",
+    "display": "Advanced professional proficiency",
+    "definition": "Able to use the language fluently and accurately on all levels normally pertinent to professional needs."
+   },
+   {
+    "code": "46",
+    "display": "Advanced professional proficiency, plus",
+    "definition": "Speaking proficiency is regularly superior in all respects, usually equivalent to that of a well educated, highly articulate native speaker."
+   },
+   {
+    "code": "50",
+    "display": "Functional native proficiency",
+    "definition": "Speaking proficiency is functionally equivalent to that of a highly articulate well-educated native speaker and reflects the cultural standards of the country where the language is natively spoken."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "network-type",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Network Type Code System</h2><div><p>This code system contains codes for documenting network.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/network-type defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">ppo<a name=\"network-type-ppo\"> </a></td><td>PPO</td><td>A Preferred Provider Organization (PPO) is a type of health plan that contracts with medical providers, such as hospitals and doctors, to create a network of participating providers. You pay less if you use providers that belong to the plan’s network. You can use doctors, hospitals, and providers outside of the network for an additional cost.</td></tr><tr><td style=\"white-space:nowrap\">hmo<a name=\"network-type-hmo\"> </a></td><td>HMO</td><td>A Health Maintenance Organization (HMO) is a type of health insurance plan that usually limits coverage to care from doctors who work for or contract with the HMO. It generally won't cover out-of-network care except in an emergency. HMOs often provide integrated care and focus on prevention and wellness.</td></tr><tr><td style=\"white-space:nowrap\">aco<a name=\"network-type-aco\"> </a></td><td>ACO</td><td>An Accountable Care Organization (ACO) is a group of health care providers who give coordinated care, chronic disease management, and thereby improve the quality of care patients get. The organization's payment is tied to achieving health care quality goals and outcomes that result in cost savings.</td></tr><tr><td style=\"white-space:nowrap\">specialty<a name=\"network-type-specialty\"> </a></td><td>Specialty</td><td>Focuses on a specific area of medicine, such as endocrinology or rheumatology.</td></tr><tr><td style=\"white-space:nowrap\">dental<a name=\"network-type-dental\"> </a></td><td>Dental</td><td>Benefits that help pay for the cost of visits to a dentist for basic or preventive services, like teeth cleaning, X-rays, and fillings.</td></tr><tr><td style=\"white-space:nowrap\">vision<a name=\"network-type-vision\"> </a></td><td>Vision</td><td>A health benefit that at least partially covers vision care, like eye exams and glasses.</td></tr><tr><td style=\"white-space:nowrap\">pharmacy<a name=\"network-type-pharmacy\"> </a></td><td>Pharmacy</td><td>Health insurance or plan that helps pay for prescription drugs and medications.</td></tr><tr><td style=\"white-space:nowrap\">national<a name=\"network-type-national\"> </a></td><td>National</td><td>In-network providers may be found nationally.</td></tr><tr><td style=\"white-space:nowrap\">regional<a name=\"network-type-regional\"> </a></td><td>Regional</td><td>In-network providers are confined to a specific region.</td></tr><tr><td style=\"white-space:nowrap\">state<a name=\"network-type-state\"> </a></td><td>State</td><td>In-network providers are confined to a specific state.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/network-type",
+  "version": "0.2.0",
+  "name": "VhDirNetworkType",
+  "title": "VhDir Network Type Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting network.",
+  "caseSensitive": true,
+  "valueSet": "http://hl7.org/fhir/uv/vhdir/ValueSet/network-type",
+  "content": "complete",
+  "concept": [
+   {
+    "code": "ppo",
+    "display": "PPO",
+    "definition": "A Preferred Provider Organization (PPO) is a type of health plan that contracts with medical providers, such as hospitals and doctors, to create a network of participating providers. You pay less if you use providers that belong to the plan’s network. You can use doctors, hospitals, and providers outside of the network for an additional cost."
+   },
+   {
+    "code": "hmo",
+    "display": "HMO",
+    "definition": "A Health Maintenance Organization (HMO) is a type of health insurance plan that usually limits coverage to care from doctors who work for or contract with the HMO. It generally won't cover out-of-network care except in an emergency. HMOs often provide integrated care and focus on prevention and wellness."
+   },
+   {
+    "code": "aco",
+    "display": "ACO",
+    "definition": "An Accountable Care Organization (ACO) is a group of health care providers who give coordinated care, chronic disease management, and thereby improve the quality of care patients get. The organization's payment is tied to achieving health care quality goals and outcomes that result in cost savings."
+   },
+   {
+    "code": "specialty",
+    "display": "Specialty",
+    "definition": "Focuses on a specific area of medicine, such as endocrinology or rheumatology."
+   },
+   {
+    "code": "dental",
+    "display": "Dental",
+    "definition": "Benefits that help pay for the cost of visits to a dentist for basic or preventive services, like teeth cleaning, X-rays, and fillings."
+   },
+   {
+    "code": "vision",
+    "display": "Vision",
+    "definition": "A health benefit that at least partially covers vision care, like eye exams and glasses."
+   },
+   {
+    "code": "pharmacy",
+    "display": "Pharmacy",
+    "definition": "Health insurance or plan that helps pay for prescription drugs and medications."
+   },
+   {
+    "code": "national",
+    "display": "National",
+    "definition": "In-network providers may be found nationally."
+   },
+   {
+    "code": "regional",
+    "display": "Regional",
+    "definition": "In-network providers are confined to a specific region."
+   },
+   {
+    "code": "state",
+    "display": "State",
+    "definition": "In-network providers are confined to a specific state."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "organizationdemographics",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Organization Demographics Code System</h2><div><p>This code system contains codes for documenting the attributes of an Organization.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/organizationdemographics defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">legalalternative<a name=\"organizationdemographics-legalalternative\"> </a></td><td>legal alternative</td><td>A pseudonym used by an organization to perform their business under a name that differs from the registered, legal name of the business, also known as a trade name, business name, or 'doing business as' (d.b.a.).</td></tr><tr><td style=\"white-space:nowrap\">historical<a name=\"organizationdemographics-historical\"> </a></td><td>Historical</td><td>Any previously used legal or trade names used by an organization since the creation of the business. Could include names used by independent organizations before a merger or other reorganization.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/organizationdemographics",
+  "version": "0.2.0",
+  "name": "VhDirOrganizationDemographics",
+  "title": "VhDir Organization Demographics Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting the attributes of an Organization.",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "legalalternative",
+    "display": "legal alternative",
+    "definition": "A pseudonym used by an organization to perform their business under a name that differs from the registered, legal name of the business, also known as a trade name, business name, or 'doing business as' (d.b.a.)."
+   },
+   {
+    "code": "historical",
+    "display": "Historical",
+    "definition": "Any previously used legal or trade names used by an organization since the creation of the business. Could include names used by independent organizations before a merger or other reorganization."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "payercharacteristics",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Payer Characteristics Code System</h2><div><p>This code system contains codes for documenting attributes of a Payor related resources.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/payercharacteristics defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">medical<a name=\"payercharacteristics-medical\"> </a></td><td>Medical</td><td>Medical insurance coverage.</td></tr><tr><td style=\"white-space:nowrap\">dental<a name=\"payercharacteristics-dental\"> </a></td><td>Dental</td><td>Dental insurance coverage.</td></tr><tr><td style=\"white-space:nowrap\">menthlth<a name=\"payercharacteristics-menthlth\"> </a></td><td>Mental Health</td><td>Mental health insurance coverage.</td></tr><tr><td style=\"white-space:nowrap\">substanceabuse<a name=\"payercharacteristics-substanceabuse\"> </a></td><td>Substance Abuse</td><td>Substance abuse services insurance coverage.</td></tr><tr><td style=\"white-space:nowrap\">vision<a name=\"payercharacteristics-vision\"> </a></td><td>Vision</td><td>Vision insurance coverage.</td></tr><tr><td style=\"white-space:nowrap\">drug<a name=\"payercharacteristics-drug\"> </a></td><td>Drug</td><td>Prescription drug coverage.</td></tr><tr><td style=\"white-space:nowrap\">stc<a name=\"payercharacteristics-stc\"> </a></td><td>Short Term Care</td><td>Short term care.</td></tr><tr><td style=\"white-space:nowrap\">ltc<a name=\"payercharacteristics-ltc\"> </a></td><td>Long Term Care</td><td>Long term care.</td></tr><tr><td style=\"white-space:nowrap\">hospice<a name=\"payercharacteristics-hospice\"> </a></td><td>Hospice</td><td>Hospice insurance coverage.</td></tr><tr><td style=\"white-space:nowrap\">homehealth<a name=\"payercharacteristics-homehealth\"> </a></td><td>Home Health</td><td>Home health services insurance coverage.</td></tr><tr><td style=\"white-space:nowrap\">dmepos<a name=\"payercharacteristics-dmepos\"> </a></td><td>DMEPOS</td><td>Durable Medical Equipment, Prosthetics/Orthotics and Supplies.</td></tr><tr><td style=\"white-space:nowrap\">imagingadv<a name=\"payercharacteristics-imagingadv\"> </a></td><td>Advanced Imaging (CT/PET Scans, MRIs)</td><td>Advances imaging techniques services (CT/PET Scans, MRIs) coverage.</td></tr><tr><td style=\"white-space:nowrap\">rehab<a name=\"payercharacteristics-rehab\"> </a></td><td>Rehabilitation</td><td>Rehabilitation.</td></tr><tr><td style=\"white-space:nowrap\">pcpov<a name=\"payercharacteristics-pcpov\"> </a></td><td>Primary Care Visit to Treat an Injury or Illness</td><td>Benefit plan covers services rendered by a primary care physician during an office visit with the purpose to treat injury or illness, except for preventive care services.</td></tr><tr><td style=\"white-space:nowrap\">specialistov<a name=\"payercharacteristics-specialistov\"> </a></td><td>Specialist Office Visit</td><td>Covered healthcare service rendered to a patient by a specialty provider.</td></tr><tr><td style=\"white-space:nowrap\">mlpov<a name=\"payercharacteristics-mlpov\"> </a></td><td>Other Practitioner Office Visit (Nurse, Physician Assistant) - Mid Level Professional</td><td>Benefit plan covers covered health related services rendered by a practioner other than MD or DO and referred to as other practitioner.</td></tr><tr><td style=\"white-space:nowrap\">outpatient<a name=\"payercharacteristics-outpatient\"> </a></td><td>Outpatient Facility Fee (e.g.,  Ambulatory Surgery Center)</td><td>Benefit plan covers health related services rendered to patient at an outpatient facility, outside of a facility that requires a patient admission.</td></tr><tr><td style=\"white-space:nowrap\">outpatstx<a name=\"payercharacteristics-outpatstx\"> </a></td><td>Outpatient Surgery Physician/Surgical Services</td><td>Benefit plan covers surgical services rendered to patient outside of a facility admission, referred to as outpatient.</td></tr><tr><td style=\"white-space:nowrap\">hospserv<a name=\"payercharacteristics-hospserv\"> </a></td><td>Hospice Services</td><td>Benefit plan covers hospice services.</td></tr><tr><td style=\"white-space:nowrap\">routinedental<a name=\"payercharacteristics-routinedental\"> </a></td><td>Routine Dental Services (Adult)</td><td>Benefit plan covers routine dental services.</td></tr><tr><td style=\"white-space:nowrap\">infertilitytx<a name=\"payercharacteristics-infertilitytx\"> </a></td><td>Infertility Treatment</td><td>Benefit plan covers eligible infertility treatment services.</td></tr><tr><td style=\"white-space:nowrap\">ltnhc<a name=\"payercharacteristics-ltnhc\"> </a></td><td>Long-Term/Custodial Nursing Home Care</td><td>Long-Term/Custodial Nursing Home Care.</td></tr><tr><td style=\"white-space:nowrap\">privatenurse<a name=\"payercharacteristics-privatenurse\"> </a></td><td>Private-Duty Nursing</td><td>Private-Duty Nursing.</td></tr><tr><td style=\"white-space:nowrap\">routineeye<a name=\"payercharacteristics-routineeye\"> </a></td><td>Routine Eye Exam (Adult)</td><td>Routine Eye Exam (Adult).</td></tr><tr><td style=\"white-space:nowrap\">ucservice<a name=\"payercharacteristics-ucservice\"> </a></td><td>Urgent Care Centers or Facilities</td><td>Urgent Care Centers or Facilities.</td></tr><tr><td style=\"white-space:nowrap\">erservice<a name=\"payercharacteristics-erservice\"> </a></td><td>Emergency Room Services</td><td>Emergency Room Services.</td></tr><tr><td style=\"white-space:nowrap\">ambulance<a name=\"payercharacteristics-ambulance\"> </a></td><td>Emergency Room Services</td><td>Emergency Room Services.</td></tr><tr><td style=\"white-space:nowrap\">inpatienthospital<a name=\"payercharacteristics-inpatienthospital\"> </a></td><td>Inpatient Hospital Services (e.g., Hospital Stay)</td><td>A person who is hospitalized for at least one night to receive treatment or participate in a study.</td></tr><tr><td style=\"white-space:nowrap\">inpatientprovider<a name=\"payercharacteristics-inpatientprovider\"> </a></td><td>Inpatient Physician and Surgical Services</td><td>A healthcare provider who is delivering healthcare services in a hospital environment.</td></tr><tr><td style=\"white-space:nowrap\">bariatricsurg<a name=\"payercharacteristics-bariatricsurg\"> </a></td><td>Bariatric Surgery</td><td>Bariatric surgery service Skilled nursing service (qualifier value).</td></tr><tr><td style=\"white-space:nowrap\">cosmeticsurg<a name=\"payercharacteristics-cosmeticsurg\"> </a></td><td>Cosmetic Surgery</td><td>Cosmetic surgery service  Skilled nursing service (qualifier value).</td></tr><tr><td style=\"white-space:nowrap\">skillednursing<a name=\"payercharacteristics-skillednursing\"> </a></td><td>Skilled Nursing Facility</td><td>Skilled nursing service (qualifier value).</td></tr><tr><td style=\"white-space:nowrap\">ppnatalcare<a name=\"payercharacteristics-ppnatalcare\"> </a></td><td>Prenatal and Postnatal Care</td><td>Prenatal and Postnatal services.</td></tr><tr><td style=\"white-space:nowrap\">maternitycare<a name=\"payercharacteristics-maternitycare\"> </a></td><td>Delivery and All Inpatient Services for Maternity Care</td><td>All maternity care services.</td></tr><tr><td style=\"white-space:nowrap\">menthlthoutp<a name=\"payercharacteristics-menthlthoutp\"> </a></td><td>Mental/Behavioral Health Outpatient Services</td><td>Mental health service delivered in an outpatient setting.</td></tr><tr><td style=\"white-space:nowrap\">menthlthinp<a name=\"payercharacteristics-menthlthinp\"> </a></td><td>Mental/Behavioral Health Inpatient Services</td><td>Mental health service delivered in an hospital or inpatient facility setting.</td></tr><tr><td style=\"white-space:nowrap\">sadoutp<a name=\"payercharacteristics-sadoutp\"> </a></td><td>Substance Abuse Disorder Outpatient Services</td><td>Substance abuse related services delivered in a outpatient setting.</td></tr><tr><td style=\"white-space:nowrap\">sadinp<a name=\"payercharacteristics-sadinp\"> </a></td><td>Substance Abuse Disorder Inpatient Services</td><td>Substance abuse related services delivered in a inpatient setting.</td></tr><tr><td style=\"white-space:nowrap\">drggenric<a name=\"payercharacteristics-drggenric\"> </a></td><td>Generic Drugs</td><td>Generic drugs eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">drgbrand<a name=\"payercharacteristics-drgbrand\"> </a></td><td>Preferred Brand Drugs</td><td>Preferred brand drugs eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">drgnonpreferred<a name=\"payercharacteristics-drgnonpreferred\"> </a></td><td>Non-Preferred Brand Drugs</td><td>Non-Preferred drugs brands eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">drgspecialty<a name=\"payercharacteristics-drgspecialty\"> </a></td><td>Specialty Drugs</td><td>Benefit plan covers specialty drugs.</td></tr><tr><td style=\"white-space:nowrap\">rehaboutp<a name=\"payercharacteristics-rehaboutp\"> </a></td><td>Outpatient Rehabilitation Services</td><td>Benefit plan covers outpatient rehabilitation services.</td></tr><tr><td style=\"white-space:nowrap\">servicehablitation<a name=\"payercharacteristics-servicehablitation\"> </a></td><td>Habilitation Services</td><td>Habilitation Services.</td></tr><tr><td style=\"white-space:nowrap\">chiro<a name=\"payercharacteristics-chiro\"> </a></td><td>Chiropractic Care</td><td>Benefit plan covers chiropractor eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">dme<a name=\"payercharacteristics-dme\"> </a></td><td>Durable Medical Equipment</td><td>Benefit plan covers Durable medical equipment eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">hearingaids<a name=\"payercharacteristics-hearingaids\"> </a></td><td>Hearing Aids</td><td>Benefit plan covers hearing aids.</td></tr><tr><td style=\"white-space:nowrap\">imgctpetmri<a name=\"payercharacteristics-imgctpetmri\"> </a></td><td>Imaging (CT/PET Scans, MRIs)</td><td>Benefit plan covers advances imaging techniques services (CT/PET Scans, MRIs) eligible services.</td></tr><tr><td style=\"white-space:nowrap\">prev<a name=\"payercharacteristics-prev\"> </a></td><td>Preventive Care/Screening/Immunization</td><td>Routine healthcare services to prevent health related problems eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">rtnpod<a name=\"payercharacteristics-rtnpod\"> </a></td><td>Routine Foot Care</td><td>Routine Foot Care.</td></tr><tr><td style=\"white-space:nowrap\">acupuncture<a name=\"payercharacteristics-acupuncture\"> </a></td><td>Acupuncture</td><td>Benefit plan covers acupuncture treatment.</td></tr><tr><td style=\"white-space:nowrap\">weightloss<a name=\"payercharacteristics-weightloss\"> </a></td><td>Weight Loss Programs</td><td>Benefit plan covers weight loss services eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">rtneyechld<a name=\"payercharacteristics-rtneyechld\"> </a></td><td>Routine Eye Exam for Children</td><td>Routine eye exam for children eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">glasseschld<a name=\"payercharacteristics-glasseschld\"> </a></td><td>Eye Glasses for Children</td><td>Eye glasses children eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">rtndntlchld<a name=\"payercharacteristics-rtndntlchld\"> </a></td><td>Dental Check-Up for Children</td><td>Dental Check-Up for Children.</td></tr><tr><td style=\"white-space:nowrap\">speachthpy<a name=\"payercharacteristics-speachthpy\"> </a></td><td>Rehabilitative Speech Therapy</td><td>Benefit plan covers rehabilitative speech therapy eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">rehaboccandpt<a name=\"payercharacteristics-rehaboccandpt\"> </a></td><td>Rehabilitative Occupational and Rehabilitative Physical Therapy</td><td>Benefit plan covers rehabilitative occupational and rehabilitative physical  eligible benefits.</td></tr><tr><td style=\"white-space:nowrap\">wellbaby<a name=\"payercharacteristics-wellbaby\"> </a></td><td>Well Baby Visits and Care</td><td>Regularly scheduled, preventive care services, including immunizations, provided to children up to an age as specified by a health insurance company or mandated by a government agency.</td></tr><tr><td style=\"white-space:nowrap\">laboutp<a name=\"payercharacteristics-laboutp\"> </a></td><td>Laboratory Outpatient and Professional Services</td><td>Benefit plan covers laboratory testing and related professional services received as outpatient.</td></tr><tr><td style=\"white-space:nowrap\">imagingdx<a name=\"payercharacteristics-imagingdx\"> </a></td><td>X-rays and Diagnostic Imaging</td><td>Benefit plan covers diagnostic imaging procedures that produce images of internal structures of the human body and uses radiation to diagnose and treat diseases.</td></tr><tr><td style=\"white-space:nowrap\">dntlbaschld<a name=\"payercharacteristics-dntlbaschld\"> </a></td><td>Basic Dental Care – Child</td><td>Benefit plan covers diagnostic basic dental care.</td></tr><tr><td style=\"white-space:nowrap\">orthochld<a name=\"payercharacteristics-orthochld\"> </a></td><td>Orthodontia – Child</td><td>Benefit plan covers orthodontia for children.</td></tr><tr><td style=\"white-space:nowrap\">dntlmajchld<a name=\"payercharacteristics-dntlmajchld\"> </a></td><td>Major Dental Care – Child</td><td>Benefit plan covers major dental care for children.</td></tr><tr><td style=\"white-space:nowrap\">dntlbasadlt<a name=\"payercharacteristics-dntlbasadlt\"> </a></td><td>Basic Dental Care – Adult</td><td>Benefit plan covers basic dental care for adults.</td></tr><tr><td style=\"white-space:nowrap\">orthodadlt<a name=\"payercharacteristics-orthodadlt\"> </a></td><td>Orthodontia – Adult</td><td>Benefits plan covers services provided that are required for orthodontic purposes for an adult.</td></tr><tr><td style=\"white-space:nowrap\">dntlmajadlt<a name=\"payercharacteristics-dntlmajadlt\"> </a></td><td>Major Dental Care – Adult</td><td>Benefit plan covers major dental care for adult.</td></tr><tr><td style=\"white-space:nowrap\">abortion<a name=\"payercharacteristics-abortion\"> </a></td><td>Abortion for Which Public Funding is Prohibited</td><td>Benefit plan covers services for abortion for which public funding is prohibited.</td></tr><tr><td style=\"white-space:nowrap\">transplant<a name=\"payercharacteristics-transplant\"> </a></td><td>Transplant</td><td>Benefit plan covers transplant related services.</td></tr><tr><td style=\"white-space:nowrap\">accdntl<a name=\"payercharacteristics-accdntl\"> </a></td><td>Accidental Dental</td><td>Benefit plan covers dental care services related to an accident.</td></tr><tr><td style=\"white-space:nowrap\">dialysis<a name=\"payercharacteristics-dialysis\"> </a></td><td>Dialysis</td><td>The plan benefit  covers services used to treat end stage renal disease.</td></tr><tr><td style=\"white-space:nowrap\">testallrgy<a name=\"payercharacteristics-testallrgy\"> </a></td><td>Allergy Testing</td><td>The plan benefits covers services for diagnostic procedures ordered or performed to evaluate whether a sensitivity to a substance is present. This test may be associated with specimen collection and/or substance administration challenge activities.</td></tr><tr><td style=\"white-space:nowrap\">chemotherapy<a name=\"payercharacteristics-chemotherapy\"> </a></td><td>Chemotherapy</td><td>The plan benefits cover services the use of drugs and approved chemicals to treat disease.</td></tr><tr><td style=\"white-space:nowrap\">radiation<a name=\"payercharacteristics-radiation\"> </a></td><td>Radiation</td><td>The plan benefits cover services the use radiation to treat disease.</td></tr><tr><td style=\"white-space:nowrap\">edudiab<a name=\"payercharacteristics-edudiab\"> </a></td><td>Diabetes Education</td><td>The plan benefits cover services related to instruction or training that encourages behaviors most likely to optimize health potentials through information about diabetes; facilitates the prevention of diabetes.</td></tr><tr><td style=\"white-space:nowrap\">prosthetic<a name=\"payercharacteristics-prosthetic\"> </a></td><td>Prosthetic Devices</td><td>Plan benefit covers services related to  prosthesis devices.</td></tr><tr><td style=\"white-space:nowrap\">infusiontx<a name=\"payercharacteristics-infusiontx\"> </a></td><td>Infusion Therapy</td><td>Plan benefit covers services related to infusion therapy.</td></tr><tr><td style=\"white-space:nowrap\">tmjtx<a name=\"payercharacteristics-tmjtx\"> </a></td><td>Treatment for Temporomandibular Joint Disorders</td><td>Plan benefit covers services related to treatment of Temporomandibular Joint disorder.</td></tr><tr><td style=\"white-space:nowrap\">nutrition<a name=\"payercharacteristics-nutrition\"> </a></td><td>Nutritional Counseling</td><td>Nutritional Counseling.</td></tr><tr><td style=\"white-space:nowrap\">reconsurg<a name=\"payercharacteristics-reconsurg\"> </a></td><td>Reconstructive Surgery</td><td>Plan benefit covers services related to reconstructive surgery.</td></tr><tr><td style=\"white-space:nowrap\">days<a name=\"payercharacteristics-days\"> </a></td><td>Days</td><td>Measure of service covered by the plan benefit  expressed in a definite number of days.</td></tr><tr><td style=\"white-space:nowrap\">visit<a name=\"payercharacteristics-visit\"> </a></td><td>Visits</td><td>Measure of service covered by the plan benefit  expressed in a definite number of visits.</td></tr><tr><td style=\"white-space:nowrap\">procedure<a name=\"payercharacteristics-procedure\"> </a></td><td>Procedures</td><td>Measure of service covered by the plan benefit  expressed  in a set of actions covered.</td></tr><tr><td style=\"white-space:nowrap\">admission<a name=\"payercharacteristics-admission\"> </a></td><td>Admissions</td><td>Measure of services covered by the benefit plan  expressed in relation to patient's acceptance for medical and nursing care in a hospital or other health care institution.</td></tr><tr><td style=\"white-space:nowrap\">visithrs<a name=\"payercharacteristics-visithrs\"> </a></td><td>Hours per visit</td><td>Measure expresses how many hours per visit are covered by the insurance benefit plan.</td></tr><tr><td style=\"white-space:nowrap\">weekhrs<a name=\"payercharacteristics-weekhrs\"> </a></td><td>Hours per week</td><td>Measure expresses how many hours per week are covered by the insurance benefit plan.</td></tr><tr><td style=\"white-space:nowrap\">mthhrs<a name=\"payercharacteristics-mthhrs\"> </a></td><td>Hours per month</td><td>Measure expressed how many hours per month are covered by the insurance benefit plan.</td></tr><tr><td style=\"white-space:nowrap\">yrhrs<a name=\"payercharacteristics-yrhrs\"> </a></td><td>Hours per year</td><td>Measure expreses how many hours per year are covered by the insurance benfit plan.</td></tr><tr><td style=\"white-space:nowrap\">daysperwk<a name=\"payercharacteristics-daysperwk\"> </a></td><td>Days per week</td><td>Measure of service covered by the plan benefit expressed in a how many days are covered in a week.</td></tr><tr><td style=\"white-space:nowrap\">dayspermth<a name=\"payercharacteristics-dayspermth\"> </a></td><td>Days per month</td><td>Measure of service covered by the plan benefit expressed in a how many days are covered in a month.</td></tr><tr><td style=\"white-space:nowrap\">daysperyr<a name=\"payercharacteristics-daysperyr\"> </a></td><td>Days per year</td><td>Measure of service covered by the plan benefit expressed in a how many days are covered in a year.</td></tr><tr><td style=\"white-space:nowrap\">mthsperyr<a name=\"payercharacteristics-mthsperyr\"> </a></td><td>Months per year</td><td>Measure of service covered by the plan benefit expressed in a how many month are covered in a year.</td></tr><tr><td style=\"white-space:nowrap\">visitsperday<a name=\"payercharacteristics-visitsperday\"> </a></td><td>Visits per day</td><td>Measure of service covered by the plan benefit expressed in a definite number of visits covered per day.</td></tr><tr><td style=\"white-space:nowrap\">visitsperweek<a name=\"payercharacteristics-visitsperweek\"> </a></td><td>Visits per week</td><td>Measure of service covered by the plan benefit expressed in a definite number of visits covered per week.</td></tr><tr><td style=\"white-space:nowrap\">visitspermth<a name=\"payercharacteristics-visitspermth\"> </a></td><td>Visits per month</td><td>Measure of service covered by the plan benefit expressed in a definite number of visits covered per month.</td></tr><tr><td style=\"white-space:nowrap\">visitsperyr<a name=\"payercharacteristics-visitsperyr\"> </a></td><td>Visits per year</td><td>Measure of service covered by the plan benefit expressed in a definite number of visits covered per year.</td></tr><tr><td style=\"white-space:nowrap\">lifetimevisits<a name=\"payercharacteristics-lifetimevisits\"> </a></td><td>Lifetime visits</td><td>Measure of service covered by the plan benefit expressed in a definite number of visits covered through lifetime.</td></tr><tr><td style=\"white-space:nowrap\">txperweek<a name=\"payercharacteristics-txperweek\"> </a></td><td>Treatments per week</td><td>Measure of service covered by the plan benefit expressed in a definite number of treatment actions covered in a week.</td></tr><tr><td style=\"white-space:nowrap\">txpermnth<a name=\"payercharacteristics-txpermnth\"> </a></td><td>Treatments per month</td><td>Measure of service covered by the plan benefit expressed in a definite number of treatment actions covered in a month.</td></tr><tr><td style=\"white-space:nowrap\">txlifetime<a name=\"payercharacteristics-txlifetime\"> </a></td><td>Lifetime treatments</td><td>Measure of service covered by the plan benefit expressed in a definite number of treatment actions covered in a lifetime.</td></tr><tr><td style=\"white-space:nowrap\">admitslifetime<a name=\"payercharacteristics-admitslifetime\"> </a></td><td>Lifetime admissions</td><td>Measure of service covered by the plan benefit expressed in a definite number admission actions covered through lifetime.</td></tr><tr><td style=\"white-space:nowrap\">procperwk<a name=\"payercharacteristics-procperwk\"> </a></td><td>Procedures per week</td><td>Measure of service covered by the plan benefit expressed in a definite number procedure covered per week.</td></tr><tr><td style=\"white-space:nowrap\">procpermnth<a name=\"payercharacteristics-procpermnth\"> </a></td><td>Procedures per month</td><td>Measure of service covered by the plan benefit expressed in a definite number procedure covered per month.</td></tr><tr><td style=\"white-space:nowrap\">procperyr<a name=\"payercharacteristics-procperyr\"> </a></td><td>Procedures per year</td><td>Measure of service covered by the plan benefit expressed in a definite number procedure covered per year.</td></tr><tr><td style=\"white-space:nowrap\">proclifetime<a name=\"payercharacteristics-proclifetime\"> </a></td><td>Lifetime procedures</td><td>Measure of service covered by the plan benefit expressed in a definite number procedure covered per lifetime.</td></tr><tr><td style=\"white-space:nowrap\">daysperadmission<a name=\"payercharacteristics-daysperadmission\"> </a></td><td>Days per admission</td><td>Measure of service covered by the plan benefit expressed in a definite number of days covered for each individual admission.</td></tr><tr><td style=\"white-space:nowrap\">procperepi<a name=\"payercharacteristics-procperepi\"> </a></td><td>Procedures per episode</td><td>Measure of service covered by the plan benefit expressed in a definite number of procedures  covered for each individual treatment episode.</td></tr><tr><td style=\"white-space:nowrap\">cat<a name=\"payercharacteristics-cat\"> </a></td><td>Catastrophic</td><td>'Catastrophic' health insurance plans have low monthly premiums and very high deductibles. They may cover worst-case scenarios, like getting seriously sick or injured. Patient pays most routine medical expenses.</td></tr><tr><td style=\"white-space:nowrap\">bronze<a name=\"payercharacteristics-bronze\"> </a></td><td>Bronze</td><td>'Bronze' type plan defines the estimated split costs of the plan, where patient is responsible for 40% of their healthcare cost while 60% is covered by the plan.</td></tr><tr><td style=\"white-space:nowrap\">bronzeexp<a name=\"payercharacteristics-bronzeexp\"> </a></td><td>Expanded Bronze</td><td>The 'extended bronze' plan is an addition to the bronze metal level which establishes the de minimis variation range for the actuarial value (AV) level of coverage to allow variation in the AV to -4/+2 percentage points.</td></tr><tr><td style=\"white-space:nowrap\">silver<a name=\"payercharacteristics-silver\"> </a></td><td>Silver</td><td>'Silver' type plan defines the estimated split costs of the plan, where patient is responsible for 30% of their healthcare cost while 70% is covered by the plan.</td></tr><tr><td style=\"white-space:nowrap\">gold<a name=\"payercharacteristics-gold\"> </a></td><td>Gold</td><td>'Gold' type plan defines the estimated split costs of the plan, where patient is responsible for 20% of their healthcare cost while 80% is covered by the plan.</td></tr><tr><td style=\"white-space:nowrap\">platinum<a name=\"payercharacteristics-platinum\"> </a></td><td>Platinum</td><td>'Platinum' type plan defines the estimated  split costs of the plan, where patient is responsible for 10% of their healthcare cost while 90% is covered by the plan.</td></tr><tr><td style=\"white-space:nowrap\">lowded<a name=\"payercharacteristics-lowded\"> </a></td><td>Low deductible</td><td>A health insurance plan with higher premiums and lower out of pocket cost than a traditional health plan.</td></tr><tr><td style=\"white-space:nowrap\">highded<a name=\"payercharacteristics-highded\"> </a></td><td>High deductible</td><td>A health insurance plan with lower premiums and higher out of pocket cost than a traditional health plan.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/payercharacteristics",
+  "version": "0.2.0",
+  "name": "VhDirPayerCharacteristics",
+  "title": "VhDir Payer Characteristics Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting attributes of a Payor related resources.",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "medical",
+    "display": "Medical",
+    "definition": "Medical insurance coverage."
+   },
+   {
+    "code": "dental",
+    "display": "Dental",
+    "definition": "Dental insurance coverage."
+   },
+   {
+    "code": "menthlth",
+    "display": "Mental Health",
+    "definition": "Mental health insurance coverage."
+   },
+   {
+    "code": "substanceabuse",
+    "display": "Substance Abuse",
+    "definition": "Substance abuse services insurance coverage."
+   },
+   {
+    "code": "vision",
+    "display": "Vision",
+    "definition": "Vision insurance coverage."
+   },
+   {
+    "code": "drug",
+    "display": "Drug",
+    "definition": "Prescription drug coverage."
+   },
+   {
+    "code": "stc",
+    "display": "Short Term Care",
+    "definition": "Short term care."
+   },
+   {
+    "code": "ltc",
+    "display": "Long Term Care",
+    "definition": "Long term care."
+   },
+   {
+    "code": "hospice",
+    "display": "Hospice",
+    "definition": "Hospice insurance coverage."
+   },
+   {
+    "code": "homehealth",
+    "display": "Home Health",
+    "definition": "Home health services insurance coverage."
+   },
+   {
+    "code": "dmepos",
+    "display": "DMEPOS",
+    "definition": "Durable Medical Equipment, Prosthetics/Orthotics and Supplies."
+   },
+   {
+    "code": "imagingadv",
+    "display": "Advanced Imaging (CT/PET Scans, MRIs)",
+    "definition": "Advances imaging techniques services (CT/PET Scans, MRIs) coverage."
+   },
+   {
+    "code": "rehab",
+    "display": "Rehabilitation",
+    "definition": "Rehabilitation."
+   },
+   {
+    "code": "pcpov",
+    "display": "Primary Care Visit to Treat an Injury or Illness",
+    "definition": "Benefit plan covers services rendered by a primary care physician during an office visit with the purpose to treat injury or illness, except for preventive care services."
+   },
+   {
+    "code": "specialistov",
+    "display": "Specialist Office Visit",
+    "definition": "Covered healthcare service rendered to a patient by a specialty provider."
+   },
+   {
+    "code": "mlpov",
+    "display": "Other Practitioner Office Visit (Nurse, Physician Assistant) - Mid Level Professional",
+    "definition": "Benefit plan covers covered health related services rendered by a practioner other than MD or DO and referred to as other practitioner."
+   },
+   {
+    "code": "outpatient",
+    "display": "Outpatient Facility Fee (e.g.,  Ambulatory Surgery Center)",
+    "definition": "Benefit plan covers health related services rendered to patient at an outpatient facility, outside of a facility that requires a patient admission."
+   },
+   {
+    "code": "outpatstx",
+    "display": "Outpatient Surgery Physician/Surgical Services",
+    "definition": "Benefit plan covers surgical services rendered to patient outside of a facility admission, referred to as outpatient."
+   },
+   {
+    "code": "hospserv",
+    "display": "Hospice Services",
+    "definition": "Benefit plan covers hospice services."
+   },
+   {
+    "code": "routinedental",
+    "display": "Routine Dental Services (Adult)",
+    "definition": "Benefit plan covers routine dental services."
+   },
+   {
+    "code": "infertilitytx",
+    "display": "Infertility Treatment",
+    "definition": "Benefit plan covers eligible infertility treatment services."
+   },
+   {
+    "code": "ltnhc",
+    "display": "Long-Term/Custodial Nursing Home Care",
+    "definition": "Long-Term/Custodial Nursing Home Care."
+   },
+   {
+    "code": "privatenurse",
+    "display": "Private-Duty Nursing",
+    "definition": "Private-Duty Nursing."
+   },
+   {
+    "code": "routineeye",
+    "display": "Routine Eye Exam (Adult)",
+    "definition": "Routine Eye Exam (Adult)."
+   },
+   {
+    "code": "ucservice",
+    "display": "Urgent Care Centers or Facilities",
+    "definition": "Urgent Care Centers or Facilities."
+   },
+   {
+    "code": "erservice",
+    "display": "Emergency Room Services",
+    "definition": "Emergency Room Services."
+   },
+   {
+    "code": "ambulance",
+    "display": "Emergency Room Services",
+    "definition": "Emergency Room Services."
+   },
+   {
+    "code": "inpatienthospital",
+    "display": "Inpatient Hospital Services (e.g., Hospital Stay)",
+    "definition": "A person who is hospitalized for at least one night to receive treatment or participate in a study."
+   },
+   {
+    "code": "inpatientprovider",
+    "display": "Inpatient Physician and Surgical Services",
+    "definition": "A healthcare provider who is delivering healthcare services in a hospital environment."
+   },
+   {
+    "code": "bariatricsurg",
+    "display": "Bariatric Surgery",
+    "definition": "Bariatric surgery service Skilled nursing service (qualifier value)."
+   },
+   {
+    "code": "cosmeticsurg",
+    "display": "Cosmetic Surgery",
+    "definition": "Cosmetic surgery service  Skilled nursing service (qualifier value)."
+   },
+   {
+    "code": "skillednursing",
+    "display": "Skilled Nursing Facility",
+    "definition": "Skilled nursing service (qualifier value)."
+   },
+   {
+    "code": "ppnatalcare",
+    "display": "Prenatal and Postnatal Care",
+    "definition": "Prenatal and Postnatal services."
+   },
+   {
+    "code": "maternitycare",
+    "display": "Delivery and All Inpatient Services for Maternity Care",
+    "definition": "All maternity care services."
+   },
+   {
+    "code": "menthlthoutp",
+    "display": "Mental/Behavioral Health Outpatient Services",
+    "definition": "Mental health service delivered in an outpatient setting."
+   },
+   {
+    "code": "menthlthinp",
+    "display": "Mental/Behavioral Health Inpatient Services",
+    "definition": "Mental health service delivered in an hospital or inpatient facility setting."
+   },
+   {
+    "code": "sadoutp",
+    "display": "Substance Abuse Disorder Outpatient Services",
+    "definition": "Substance abuse related services delivered in a outpatient setting."
+   },
+   {
+    "code": "sadinp",
+    "display": "Substance Abuse Disorder Inpatient Services",
+    "definition": "Substance abuse related services delivered in a inpatient setting."
+   },
+   {
+    "code": "drggenric",
+    "display": "Generic Drugs",
+    "definition": "Generic drugs eligible benefits."
+   },
+   {
+    "code": "drgbrand",
+    "display": "Preferred Brand Drugs",
+    "definition": "Preferred brand drugs eligible benefits."
+   },
+   {
+    "code": "drgnonpreferred",
+    "display": "Non-Preferred Brand Drugs",
+    "definition": "Non-Preferred drugs brands eligible benefits."
+   },
+   {
+    "code": "drgspecialty",
+    "display": "Specialty Drugs",
+    "definition": "Benefit plan covers specialty drugs."
+   },
+   {
+    "code": "rehaboutp",
+    "display": "Outpatient Rehabilitation Services",
+    "definition": "Benefit plan covers outpatient rehabilitation services."
+   },
+   {
+    "code": "servicehablitation",
+    "display": "Habilitation Services",
+    "definition": "Habilitation Services."
+   },
+   {
+    "code": "chiro",
+    "display": "Chiropractic Care",
+    "definition": "Benefit plan covers chiropractor eligible benefits."
+   },
+   {
+    "code": "dme",
+    "display": "Durable Medical Equipment",
+    "definition": "Benefit plan covers Durable medical equipment eligible benefits."
+   },
+   {
+    "code": "hearingaids",
+    "display": "Hearing Aids",
+    "definition": "Benefit plan covers hearing aids."
+   },
+   {
+    "code": "imgctpetmri",
+    "display": "Imaging (CT/PET Scans, MRIs)",
+    "definition": "Benefit plan covers advances imaging techniques services (CT/PET Scans, MRIs) eligible services."
+   },
+   {
+    "code": "prev",
+    "display": "Preventive Care/Screening/Immunization",
+    "definition": "Routine healthcare services to prevent health related problems eligible benefits."
+   },
+   {
+    "code": "rtnpod",
+    "display": "Routine Foot Care",
+    "definition": "Routine Foot Care."
+   },
+   {
+    "code": "acupuncture",
+    "display": "Acupuncture",
+    "definition": "Benefit plan covers acupuncture treatment."
+   },
+   {
+    "code": "weightloss",
+    "display": "Weight Loss Programs",
+    "definition": "Benefit plan covers weight loss services eligible benefits."
+   },
+   {
+    "code": "rtneyechld",
+    "display": "Routine Eye Exam for Children",
+    "definition": "Routine eye exam for children eligible benefits."
+   },
+   {
+    "code": "glasseschld",
+    "display": "Eye Glasses for Children",
+    "definition": "Eye glasses children eligible benefits."
+   },
+   {
+    "code": "rtndntlchld",
+    "display": "Dental Check-Up for Children",
+    "definition": "Dental Check-Up for Children."
+   },
+   {
+    "code": "speachthpy",
+    "display": "Rehabilitative Speech Therapy",
+    "definition": "Benefit plan covers rehabilitative speech therapy eligible benefits."
+   },
+   {
+    "code": "rehaboccandpt",
+    "display": "Rehabilitative Occupational and Rehabilitative Physical Therapy",
+    "definition": "Benefit plan covers rehabilitative occupational and rehabilitative physical  eligible benefits."
+   },
+   {
+    "code": "wellbaby",
+    "display": "Well Baby Visits and Care",
+    "definition": "Regularly scheduled, preventive care services, including immunizations, provided to children up to an age as specified by a health insurance company or mandated by a government agency."
+   },
+   {
+    "code": "laboutp",
+    "display": "Laboratory Outpatient and Professional Services",
+    "definition": "Benefit plan covers laboratory testing and related professional services received as outpatient."
+   },
+   {
+    "code": "imagingdx",
+    "display": "X-rays and Diagnostic Imaging",
+    "definition": "Benefit plan covers diagnostic imaging procedures that produce images of internal structures of the human body and uses radiation to diagnose and treat diseases."
+   },
+   {
+    "code": "dntlbaschld",
+    "display": "Basic Dental Care – Child",
+    "definition": "Benefit plan covers diagnostic basic dental care."
+   },
+   {
+    "code": "orthochld",
+    "display": "Orthodontia – Child",
+    "definition": "Benefit plan covers orthodontia for children."
+   },
+   {
+    "code": "dntlmajchld",
+    "display": "Major Dental Care – Child",
+    "definition": "Benefit plan covers major dental care for children."
+   },
+   {
+    "code": "dntlbasadlt",
+    "display": "Basic Dental Care – Adult",
+    "definition": "Benefit plan covers basic dental care for adults."
+   },
+   {
+    "code": "orthodadlt",
+    "display": "Orthodontia – Adult",
+    "definition": "Benefits plan covers services provided that are required for orthodontic purposes for an adult."
+   },
+   {
+    "code": "dntlmajadlt",
+    "display": "Major Dental Care – Adult",
+    "definition": "Benefit plan covers major dental care for adult."
+   },
+   {
+    "code": "abortion",
+    "display": "Abortion for Which Public Funding is Prohibited",
+    "definition": "Benefit plan covers services for abortion for which public funding is prohibited."
+   },
+   {
+    "code": "transplant",
+    "display": "Transplant",
+    "definition": "Benefit plan covers transplant related services."
+   },
+   {
+    "code": "accdntl",
+    "display": "Accidental Dental",
+    "definition": "Benefit plan covers dental care services related to an accident."
+   },
+   {
+    "code": "dialysis",
+    "display": "Dialysis",
+    "definition": "The plan benefit  covers services used to treat end stage renal disease."
+   },
+   {
+    "code": "testallrgy",
+    "display": "Allergy Testing",
+    "definition": "The plan benefits covers services for diagnostic procedures ordered or performed to evaluate whether a sensitivity to a substance is present. This test may be associated with specimen collection and/or substance administration challenge activities."
+   },
+   {
+    "code": "chemotherapy",
+    "display": "Chemotherapy",
+    "definition": "The plan benefits cover services the use of drugs and approved chemicals to treat disease."
+   },
+   {
+    "code": "radiation",
+    "display": "Radiation",
+    "definition": "The plan benefits cover services the use radiation to treat disease."
+   },
+   {
+    "code": "edudiab",
+    "display": "Diabetes Education",
+    "definition": "The plan benefits cover services related to instruction or training that encourages behaviors most likely to optimize health potentials through information about diabetes; facilitates the prevention of diabetes."
+   },
+   {
+    "code": "prosthetic",
+    "display": "Prosthetic Devices",
+    "definition": "Plan benefit covers services related to  prosthesis devices."
+   },
+   {
+    "code": "infusiontx",
+    "display": "Infusion Therapy",
+    "definition": "Plan benefit covers services related to infusion therapy."
+   },
+   {
+    "code": "tmjtx",
+    "display": "Treatment for Temporomandibular Joint Disorders",
+    "definition": "Plan benefit covers services related to treatment of Temporomandibular Joint disorder."
+   },
+   {
+    "code": "nutrition",
+    "display": "Nutritional Counseling",
+    "definition": "Nutritional Counseling."
+   },
+   {
+    "code": "reconsurg",
+    "display": "Reconstructive Surgery",
+    "definition": "Plan benefit covers services related to reconstructive surgery."
+   },
+   {
+    "code": "days",
+    "display": "Days",
+    "definition": "Measure of service covered by the plan benefit  expressed in a definite number of days."
+   },
+   {
+    "code": "visit",
+    "display": "Visits",
+    "definition": "Measure of service covered by the plan benefit  expressed in a definite number of visits."
+   },
+   {
+    "code": "procedure",
+    "display": "Procedures",
+    "definition": "Measure of service covered by the plan benefit  expressed  in a set of actions covered."
+   },
+   {
+    "code": "admission",
+    "display": "Admissions",
+    "definition": "Measure of services covered by the benefit plan  expressed in relation to patient's acceptance for medical and nursing care in a hospital or other health care institution."
+   },
+   {
+    "code": "visithrs",
+    "display": "Hours per visit",
+    "definition": "Measure expresses how many hours per visit are covered by the insurance benefit plan."
+   },
+   {
+    "code": "weekhrs",
+    "display": "Hours per week",
+    "definition": "Measure expresses how many hours per week are covered by the insurance benefit plan."
+   },
+   {
+    "code": "mthhrs",
+    "display": "Hours per month",
+    "definition": "Measure expressed how many hours per month are covered by the insurance benefit plan."
+   },
+   {
+    "code": "yrhrs",
+    "display": "Hours per year",
+    "definition": "Measure expreses how many hours per year are covered by the insurance benfit plan."
+   },
+   {
+    "code": "daysperwk",
+    "display": "Days per week",
+    "definition": "Measure of service covered by the plan benefit expressed in a how many days are covered in a week."
+   },
+   {
+    "code": "dayspermth",
+    "display": "Days per month",
+    "definition": "Measure of service covered by the plan benefit expressed in a how many days are covered in a month."
+   },
+   {
+    "code": "daysperyr",
+    "display": "Days per year",
+    "definition": "Measure of service covered by the plan benefit expressed in a how many days are covered in a year."
+   },
+   {
+    "code": "mthsperyr",
+    "display": "Months per year",
+    "definition": "Measure of service covered by the plan benefit expressed in a how many month are covered in a year."
+   },
+   {
+    "code": "visitsperday",
+    "display": "Visits per day",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of visits covered per day."
+   },
+   {
+    "code": "visitsperweek",
+    "display": "Visits per week",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of visits covered per week."
+   },
+   {
+    "code": "visitspermth",
+    "display": "Visits per month",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of visits covered per month."
+   },
+   {
+    "code": "visitsperyr",
+    "display": "Visits per year",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of visits covered per year."
+   },
+   {
+    "code": "lifetimevisits",
+    "display": "Lifetime visits",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of visits covered through lifetime."
+   },
+   {
+    "code": "txperweek",
+    "display": "Treatments per week",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of treatment actions covered in a week."
+   },
+   {
+    "code": "txpermnth",
+    "display": "Treatments per month",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of treatment actions covered in a month."
+   },
+   {
+    "code": "txlifetime",
+    "display": "Lifetime treatments",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of treatment actions covered in a lifetime."
+   },
+   {
+    "code": "admitslifetime",
+    "display": "Lifetime admissions",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number admission actions covered through lifetime."
+   },
+   {
+    "code": "procperwk",
+    "display": "Procedures per week",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number procedure covered per week."
+   },
+   {
+    "code": "procpermnth",
+    "display": "Procedures per month",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number procedure covered per month."
+   },
+   {
+    "code": "procperyr",
+    "display": "Procedures per year",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number procedure covered per year."
+   },
+   {
+    "code": "proclifetime",
+    "display": "Lifetime procedures",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number procedure covered per lifetime."
+   },
+   {
+    "code": "daysperadmission",
+    "display": "Days per admission",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of days covered for each individual admission."
+   },
+   {
+    "code": "procperepi",
+    "display": "Procedures per episode",
+    "definition": "Measure of service covered by the plan benefit expressed in a definite number of procedures  covered for each individual treatment episode."
+   },
+   {
+    "code": "cat",
+    "display": "Catastrophic",
+    "definition": "'Catastrophic' health insurance plans have low monthly premiums and very high deductibles. They may cover worst-case scenarios, like getting seriously sick or injured. Patient pays most routine medical expenses."
+   },
+   {
+    "code": "bronze",
+    "display": "Bronze",
+    "definition": "'Bronze' type plan defines the estimated split costs of the plan, where patient is responsible for 40% of their healthcare cost while 60% is covered by the plan."
+   },
+   {
+    "code": "bronzeexp",
+    "display": "Expanded Bronze",
+    "definition": "The 'extended bronze' plan is an addition to the bronze metal level which establishes the de minimis variation range for the actuarial value (AV) level of coverage to allow variation in the AV to -4/+2 percentage points."
+   },
+   {
+    "code": "silver",
+    "display": "Silver",
+    "definition": "'Silver' type plan defines the estimated split costs of the plan, where patient is responsible for 30% of their healthcare cost while 70% is covered by the plan."
+   },
+   {
+    "code": "gold",
+    "display": "Gold",
+    "definition": "'Gold' type plan defines the estimated split costs of the plan, where patient is responsible for 20% of their healthcare cost while 80% is covered by the plan."
+   },
+   {
+    "code": "platinum",
+    "display": "Platinum",
+    "definition": "'Platinum' type plan defines the estimated  split costs of the plan, where patient is responsible for 10% of their healthcare cost while 90% is covered by the plan."
+   },
+   {
+    "code": "lowded",
+    "display": "Low deductible",
+    "definition": "A health insurance plan with higher premiums and lower out of pocket cost than a traditional health plan."
+   },
+   {
+    "code": "highded",
+    "display": "High deductible",
+    "definition": "A health insurance plan with lower premiums and higher out of pocket cost than a traditional health plan."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "primarysource",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Primary Source Code System</h2><div><p>This code system contains codes for documenting the attributes related to the business process of primary source validation durign the maintenance of a Healthcare Directory.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/primarysource defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">licenseboard<a name=\"primarysource-licenseboard\"> </a></td><td>License Board</td><td>License Board</td></tr><tr><td style=\"white-space:nowrap\">primaryeducation<a name=\"primarysource-primaryeducation\"> </a></td><td>Primary Education</td><td>Primary Education</td></tr><tr><td style=\"white-space:nowrap\">continuingeducation<a name=\"primarysource-continuingeducation\"> </a></td><td>Continuing Education</td><td>Continuing Education</td></tr><tr><td style=\"white-space:nowrap\">postalservice<a name=\"primarysource-postalservice\"> </a></td><td>Postal Service</td><td>Postal Service</td></tr><tr><td style=\"white-space:nowrap\">relationshipowner<a name=\"primarysource-relationshipowner\"> </a></td><td>Relationship owner</td><td>Relationship owner</td></tr><tr><td style=\"white-space:nowrap\">registrationauthority<a name=\"primarysource-registrationauthority\"> </a></td><td>Registration Authority</td><td>Registration Authority</td></tr><tr><td style=\"white-space:nowrap\">legalsource<a name=\"primarysource-legalsource\"> </a></td><td>legal source</td><td>legal source</td></tr><tr><td style=\"white-space:nowrap\">issuingsource<a name=\"primarysource-issuingsource\"> </a></td><td>issuing source</td><td>issuing source</td></tr><tr><td style=\"white-space:nowrap\">authoritativesource<a name=\"primarysource-authoritativesource\"> </a></td><td>authoritative source</td><td>authoritative source</td></tr><tr><td style=\"white-space:nowrap\">attester<a name=\"primarysource-attester\"> </a></td><td>attester</td><td>attester</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/primarysource",
+  "version": "0.2.0",
+  "name": "VhDirPrimarySource",
+  "title": "VhDir Primary Source Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting the attributes related to the business process of primary source validation durign the maintenance of a Healthcare Directory.",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "licenseboard",
+    "display": "License Board",
+    "definition": "License Board"
+   },
+   {
+    "code": "primaryeducation",
+    "display": "Primary Education",
+    "definition": "Primary Education"
+   },
+   {
+    "code": "continuingeducation",
+    "display": "Continuing Education",
+    "definition": "Continuing Education"
+   },
+   {
+    "code": "postalservice",
+    "display": "Postal Service",
+    "definition": "Postal Service"
+   },
+   {
+    "code": "relationshipowner",
+    "display": "Relationship owner",
+    "definition": "Relationship owner"
+   },
+   {
+    "code": "registrationauthority",
+    "display": "Registration Authority",
+    "definition": "Registration Authority"
+   },
+   {
+    "code": "legalsource",
+    "display": "legal source",
+    "definition": "legal source"
+   },
+   {
+    "code": "issuingsource",
+    "display": "issuing source",
+    "definition": "issuing source"
+   },
+   {
+    "code": "authoritativesource",
+    "display": "authoritative source",
+    "definition": "authoritative source"
+   },
+   {
+    "code": "attester",
+    "display": "attester",
+    "definition": "attester"
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "usecase",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Use Case Code System</h2><div><p>This code system contains codes for documenting the various attributes of a Use Case</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/usecase defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">treatment<a name=\"usecase-treatment\"> </a></td><td>treatment</td><td>Use cases related to the provision, coordination, or management of health care and related services by one or more health care providers, including the coordination or management of health care by a health care provider with a third party; consultation between health care providers relating to a patient; or the referral of a patient for health care from one health care provider to another.</td></tr><tr><td style=\"white-space:nowrap\">payment<a name=\"usecase-payment\"> </a></td><td>payment</td><td>Use cases related to any of the following activities:   (1) A health plan to obtain premiums or to determine or fulfill its responsibility for coverage and provision of benefits under the health plan; or   (2) A health care provider or health plan to obtain or provide reimbursement for the provision of health care; and   (3) Activities related to the individual to whom health care is provided and include, but are not limited to:    (i) Determinations of eligibility or coverage, and adjudication or subrogation of health benefit claims;    (ii) Risk adjusting amounts due based on enrollee health status and demographic characteristics;    (iii) Billing, claims management, collection activities, obtaining payment under a contract for reinsurance, and related health care data processing;    (iv) Review of health care services with respect to medical necessity, coverage under a health plan, appropriateness of care, or justification of charges;    (v) Utilization review activities, including precertification and preauthorization of services, concurrent and retrospective review of services; and    (vi) Disclosure to consumer reporting agencies of protected health information relating to collection of premiums or reimbursement.</td></tr><tr><td style=\"white-space:nowrap\">operations<a name=\"usecase-operations\"> </a></td><td>operations</td><td>Use cases related to any of the following activities:   (1) Conducting quality assessment and improvement activities, including outcomes evaluation and development of clinical guidelines; patient safety activities; population-based activities relating to improving health or reducing health care costs, protocol development, case management and care coordination, contacting of health care providers and patients with information about treatment alternatives; and related functions that do not include treatment;   (2) Reviewing the competence or qualifications of health care professionals, evaluating practitioner and provider performance, health plan performance, conducting training programs in which students, trainees, or practitioners in areas of health care learn under supervision to practice or improve their skills as health care providers, training of non-health care professionals, accreditation, certification, licensing, or credentialing activities;   (3) Underwriting, enrollment, premium rating, and other activities related to the creation, renewal, or replacement of a contract of health insurance or health benefits, and ceding, securing, or placing a contract for reinsurance of risk relating to claims for health care;   (4) Conducting or arranging for medical review, legal services, and auditing functions, including fraud and abuse detection and compliance programs;   (5) Business planning and development, such as conducting cost-management and planning-related analyses related to management and operations, including formulary development and administration, development or improvement of methods of payment or coverage policies; and   (6) Business management and general administrative activities, including, but not limited to customer service and data analyses.</td></tr><tr><td style=\"white-space:nowrap\">publichealth<a name=\"usecase-publichealth\"> </a></td><td>public health</td><td>Use cases related to the purpose of preventing or controlling disease, injury, or disability. This would include, for example, the reporting of a disease or injury; reporting vital events, such as births or deaths; and conducting public health surveillance, investigations, or interventions. This may include HIPAA covered or non-covered entities.</td></tr><tr><td style=\"white-space:nowrap\">benefitsdetermination<a name=\"usecase-benefitsdetermination\"> </a></td><td>benefits determination</td><td>Use cases related to benefits determination, defined as a determination made by any federal or state agency that an individual qualifies for federal or state benefits for any purpose other than health care (e.g., Social Security disability benefits).</td></tr><tr><td style=\"white-space:nowrap\">individualaction<a name=\"usecase-individualaction\"> </a></td><td>individual action</td><td>Use cases related to an individual’s right to access and obtain a copy of ePHI pursuant to all applicable law including the right of an individual to direct that a copy of ePHI in one or more designated record sets be transmitted to another person designated by the individual. Individual includes a personal representative of the individual in question to the extent permitted under applicable law.</td></tr><tr><td style=\"white-space:nowrap\">research<a name=\"usecase-research\"> </a></td><td>research</td><td>Use cases related to the systematic investigation, including research development, testing, and evaluation, designed to develop or contribute to generalizable knowledge.</td></tr><tr><td style=\"white-space:nowrap\">EMS<a name=\"usecase-EMS\"> </a></td><td>EMS</td><td>Use cases related to the Emergency Medical Services such as those documented by National Emergency Medical Services Information System (NEMSIS) based systems.</td></tr><tr><td style=\"white-space:nowrap\">emergencyresponse<a name=\"usecase-emergencyresponse\"> </a></td><td>emergency response</td><td>Use cases related to the support or documentation of services related to chemical, biological, radiological and nuclear defense (CBRNE) events that require a response. These may include use cases used during any phase of preparedness including the preparation, monitoring, investigation, intervention, recovery, or management of events.</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/usecase",
+  "version": "0.2.0",
+  "name": "VhDirUseCase",
+  "title": "VhDir Use Case Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting the various attributes of a Use Case",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "treatment",
+    "display": "treatment",
+    "definition": "Use cases related to the provision, coordination, or management of health care and related services by one or more health care providers, including the coordination or management of health care by a health care provider with a third party; consultation between health care providers relating to a patient; or the referral of a patient for health care from one health care provider to another."
+   },
+   {
+    "code": "payment",
+    "display": "payment",
+    "definition": "Use cases related to any of the following activities:   (1) A health plan to obtain premiums or to determine or fulfill its responsibility for coverage and provision of benefits under the health plan; or   (2) A health care provider or health plan to obtain or provide reimbursement for the provision of health care; and   (3) Activities related to the individual to whom health care is provided and include, but are not limited to:    (i) Determinations of eligibility or coverage, and adjudication or subrogation of health benefit claims;    (ii) Risk adjusting amounts due based on enrollee health status and demographic characteristics;    (iii) Billing, claims management, collection activities, obtaining payment under a contract for reinsurance, and related health care data processing;    (iv) Review of health care services with respect to medical necessity, coverage under a health plan, appropriateness of care, or justification of charges;    (v) Utilization review activities, including precertification and preauthorization of services, concurrent and retrospective review of services; and    (vi) Disclosure to consumer reporting agencies of protected health information relating to collection of premiums or reimbursement."
+   },
+   {
+    "code": "operations",
+    "display": "operations",
+    "definition": "Use cases related to any of the following activities:   (1) Conducting quality assessment and improvement activities, including outcomes evaluation and development of clinical guidelines; patient safety activities; population-based activities relating to improving health or reducing health care costs, protocol development, case management and care coordination, contacting of health care providers and patients with information about treatment alternatives; and related functions that do not include treatment;   (2) Reviewing the competence or qualifications of health care professionals, evaluating practitioner and provider performance, health plan performance, conducting training programs in which students, trainees, or practitioners in areas of health care learn under supervision to practice or improve their skills as health care providers, training of non-health care professionals, accreditation, certification, licensing, or credentialing activities;   (3) Underwriting, enrollment, premium rating, and other activities related to the creation, renewal, or replacement of a contract of health insurance or health benefits, and ceding, securing, or placing a contract for reinsurance of risk relating to claims for health care;   (4) Conducting or arranging for medical review, legal services, and auditing functions, including fraud and abuse detection and compliance programs;   (5) Business planning and development, such as conducting cost-management and planning-related analyses related to management and operations, including formulary development and administration, development or improvement of methods of payment or coverage policies; and   (6) Business management and general administrative activities, including, but not limited to customer service and data analyses."
+   },
+   {
+    "code": "publichealth",
+    "display": "public health",
+    "definition": "Use cases related to the purpose of preventing or controlling disease, injury, or disability. This would include, for example, the reporting of a disease or injury; reporting vital events, such as births or deaths; and conducting public health surveillance, investigations, or interventions. This may include HIPAA covered or non-covered entities."
+   },
+   {
+    "code": "benefitsdetermination",
+    "display": "benefits determination",
+    "definition": "Use cases related to benefits determination, defined as a determination made by any federal or state agency that an individual qualifies for federal or state benefits for any purpose other than health care (e.g., Social Security disability benefits)."
+   },
+   {
+    "code": "individualaction",
+    "display": "individual action",
+    "definition": "Use cases related to an individual’s right to access and obtain a copy of ePHI pursuant to all applicable law including the right of an individual to direct that a copy of ePHI in one or more designated record sets be transmitted to another person designated by the individual. Individual includes a personal representative of the individual in question to the extent permitted under applicable law."
+   },
+   {
+    "code": "research",
+    "display": "research",
+    "definition": "Use cases related to the systematic investigation, including research development, testing, and evaluation, designed to develop or contribute to generalizable knowledge."
+   },
+   {
+    "code": "EMS",
+    "display": "EMS",
+    "definition": "Use cases related to the Emergency Medical Services such as those documented by National Emergency Medical Services Information System (NEMSIS) based systems."
+   },
+   {
+    "code": "emergencyresponse",
+    "display": "emergency response",
+    "definition": "Use cases related to the support or documentation of services related to chemical, biological, radiological and nuclear defense (CBRNE) events that require a response. These may include use cases used during any phase of preparedness including the preparation, monitoring, investigation, intervention, recovery, or management of events."
+   }
+  ]
+ },
+ {
+  "resourceType": "CodeSystem",
+  "id": "validation",
+  "text": {
+   "status": "generated",
+   "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><h2>VhDir Validation Type Code System</h2><div><p>This code system contains codes for documenting the attributes of the FHIR resource Validation to reflect the business process of validating information in a Healthcare Directory.</p>\n</div><p>This code system http://hl7.org/fhir/uv/vhdir/CodeSystem/validation defines the following codes:</p><table class=\"codes\"><tr><td style=\"white-space:nowrap\"><b>Code</b></td><td><b>Display</b></td><td><b>Definition</b></td></tr><tr><td style=\"white-space:nowrap\">noneneeded<a name=\"validation-noneneeded\"> </a></td><td>None needed</td><td>No validation needed/planned for this resource or element.</td></tr><tr><td style=\"white-space:nowrap\">initial<a name=\"validation-initial\"> </a></td><td>Initial</td><td>Validation is only needed after initial attestation. For elements that typically do not change such as 'medical school attended and graduation date'.</td></tr><tr><td style=\"white-space:nowrap\">periodic<a name=\"validation-periodic\"> </a></td><td>Periodic</td><td>Validation is needed after initial attestation and on a periodic basis. E.g. elements that expire or may change such as licensure.</td></tr><tr><td style=\"white-space:nowrap\">attested<a name=\"validation-attested\"> </a></td><td>Attested</td><td>Indicates the element or resource has only been attested.</td></tr><tr><td style=\"white-space:nowrap\">validated<a name=\"validation-validated\"> </a></td><td>Validated</td><td>Indicates the element or resource has been successfully validated.</td></tr><tr><td style=\"white-space:nowrap\">inprocess<a name=\"validation-inprocess\"> </a></td><td>Inprocess</td><td>Indicates the element or resource is currently being validated.</td></tr><tr><td style=\"white-space:nowrap\">reqreval<a name=\"validation-reqreval\"> </a></td><td>Required revalidation</td><td>Indicates the element or resource has passed an expiration date and requires revalidation.</td></tr><tr><td style=\"white-space:nowrap\">valfailed<a name=\"validation-valfailed\"> </a></td><td>Valiation failed</td><td>Indicates validation was attepted on an element or resource and that validation failed.</td></tr><tr><td style=\"white-space:nowrap\">nothing<a name=\"validation-nothing\"> </a></td><td>Nothing</td><td>No external validation is required.</td></tr><tr><td style=\"white-space:nowrap\">single<a name=\"validation-single\"> </a></td><td>Single</td><td>Indicates the element or resource is validated against a single source.</td></tr><tr><td style=\"white-space:nowrap\">multiple<a name=\"validation-multiple\"> </a></td><td>Multiple</td><td>Indicates the element or resource may require validation against multiple sources, e.g. a practitioner participating in an insurance network.</td></tr><tr><td style=\"white-space:nowrap\">editcheck<a name=\"validation-editcheck\"> </a></td><td>Edit check</td><td>Indicates the element or resource is validated for format, range, presence, or other similar properties.</td></tr><tr><td style=\"white-space:nowrap\">valueset<a name=\"validation-valueset\"> </a></td><td>Valueset</td><td>Indicates the element or resource is validated against a value set.</td></tr><tr><td style=\"white-space:nowrap\">extsource<a name=\"validation-extsource\"> </a></td><td>External source</td><td>Indicates the element or resource is validated against an external source.</td></tr><tr><td style=\"white-space:nowrap\">standalone<a name=\"validation-standalone\"> </a></td><td>Stand alone</td><td>Indicates the element or resource is validated by itself and is unrelated to other elements or resources.</td></tr><tr><td style=\"white-space:nowrap\">incontext<a name=\"validation-incontext\"> </a></td><td>In context</td><td>Indicates the element or resource is validated by the existence or value of another related element or resource.</td></tr><tr><td style=\"white-space:nowrap\">fatal<a name=\"validation-fatal\"> </a></td><td>Fatal</td><td>A failure that is likely relevant to local workflow environments, considered sufficient to suspend the resource/element and one or more action has been taken.</td></tr><tr><td style=\"white-space:nowrap\">warning<a name=\"validation-warning\"> </a></td><td>Warning</td><td>A failure that  may be relevant to some local workflow environments, but in and of itself is not consider sufficient to suspend the resource/element. E.g. validating membership in an organization.</td></tr><tr><td style=\"white-space:nowrap\">recordonly<a name=\"validation-recordonly\"> </a></td><td>Record only</td><td>A failure that may be relevant to some local workflow environments and will be documented but not result in notification or publication of the error.</td></tr><tr><td style=\"white-space:nowrap\">noaction<a name=\"validation-noaction\"> </a></td><td>No action</td><td>A failure that is unlikely to be relevant to any local workflow environment.</td></tr><tr><td style=\"white-space:nowrap\">manual<a name=\"validation-manual\"> </a></td><td>Manual</td><td>The resource or element is validated manually.</td></tr><tr><td style=\"white-space:nowrap\">portal<a name=\"validation-portal\"> </a></td><td>Portal</td><td>The resource or element is validated via a portal into a source of valid data.</td></tr><tr><td style=\"white-space:nowrap\">push<a name=\"validation-push\"> </a></td><td>Push</td><td>Data is sent (i.e. pushed) from a source of valid data to the Healthcare Directory</td></tr><tr><td style=\"white-space:nowrap\">pull<a name=\"validation-pull\"> </a></td><td>Pull</td><td>Data is retrieved (i.e. pulled) from a source of valid data into the Healthcare Directory</td></tr><tr><td style=\"white-space:nowrap\">successful<a name=\"validation-successful\"> </a></td><td>Successful</td><td>The validation process is complete and a determination made that the the attested data is true and accurate.</td></tr><tr><td style=\"white-space:nowrap\">failed<a name=\"validation-failed\"> </a></td><td>Failed</td><td>The validation process is complete and a determination made that the the attested data is not true or accurate.</td></tr><tr><td style=\"white-space:nowrap\">undetermined<a name=\"validation-undetermined\"> </a></td><td>Undetermined</td><td>The validation process is complete and a determination could not be made that the the attested data is, or is not, true and accurate.</td></tr><tr><td style=\"white-space:nowrap\">pushyes<a name=\"validation-pushyes\"> </a></td><td>Yes</td><td>The primary source validation can be achieved via a push of data from the source of that information.</td></tr><tr><td style=\"white-space:nowrap\">pushno<a name=\"validation-pushno\"> </a></td><td>No</td><td>The primary source validation cannot be achieved via a push of data from the source of that information.</td></tr><tr><td style=\"white-space:nowrap\">pushundetermined<a name=\"validation-pushundetermined\"> </a></td><td>Undetermined</td><td>It is if undetermined if primary source validation can be achieved via a push of data from the source of that information.</td></tr><tr><td style=\"white-space:nowrap\">specific<a name=\"validation-specific\"> </a></td><td>Specific requested changes</td><td>The sender will send specific changes to the healthcare directory as determined by agreement.</td></tr><tr><td style=\"white-space:nowrap\">any<a name=\"validation-any\"> </a></td><td>Any changes</td><td>The sender will send all changes to the healthcare directory.</td></tr><tr><td style=\"white-space:nowrap\">sourcedef<a name=\"validation-sourcedef\"> </a></td><td>As defined by the source/sender</td><td>The sender will only send changes they have determined to be significant.</td></tr><tr><td style=\"white-space:nowrap\">owner<a name=\"validation-owner\"> </a></td><td>Owner</td><td>Indicates the element or resource was attested to by the individual who owned the data.</td></tr><tr><td style=\"white-space:nowrap\">authrep<a name=\"validation-authrep\"> </a></td><td>Authorized representative</td><td>Indicates the element or resource was attested to by an individual who was designated to attest by the owner of the data.</td></tr><tr><td style=\"white-space:nowrap\">authint<a name=\"validation-authint\"> </a></td><td>Authorized intermediary</td><td>Indicates the element or resource was attested to by a system (intermediary) that was designated to attest by the owner of the data.</td></tr><tr><td style=\"white-space:nowrap\">non-auth-src<a name=\"validation-non-auth-src\"> </a></td><td>Non-authorized source</td><td>Indicates the element or resource was attested to by an individual or system that was not designated to attest by the owner of the data.</td></tr><tr><td style=\"white-space:nowrap\">licenseboard<a name=\"validation-licenseboard\"> </a></td><td>License Board</td><td>License Board</td></tr><tr><td style=\"white-space:nowrap\">primaryed<a name=\"validation-primaryed\"> </a></td><td>Primary Education</td><td>Primary Education</td></tr><tr><td style=\"white-space:nowrap\">continuinged<a name=\"validation-continuinged\"> </a></td><td>Continuing Education</td><td>Continuing Education</td></tr><tr><td style=\"white-space:nowrap\">postalservice<a name=\"validation-postalservice\"> </a></td><td>Postal Service</td><td>Postal Service</td></tr><tr><td style=\"white-space:nowrap\">relowner<a name=\"validation-relowner\"> </a></td><td>Relationship owner</td><td>Relationship owner</td></tr><tr><td style=\"white-space:nowrap\">regauth<a name=\"validation-regauth\"> </a></td><td>Registration Authority</td><td>Registration Authority</td></tr><tr><td style=\"white-space:nowrap\">legalsource<a name=\"validation-legalsource\"> </a></td><td>Legal source</td><td>Legal source</td></tr><tr><td style=\"white-space:nowrap\">issuingsource<a name=\"validation-issuingsource\"> </a></td><td>Issuing source</td><td>Issuing source</td></tr><tr><td style=\"white-space:nowrap\">attester<a name=\"validation-attester\"> </a></td><td>Attester</td><td>Attester</td></tr></table></div>"
+  },
+  "url": "http://hl7.org/fhir/uv/vhdir/CodeSystem/validation",
+  "version": "0.2.0",
+  "name": "VhDirValidationType",
+  "title": "VhDir Validation Type Code System",
+  "status": "active",
+  "date": "2018-02-21T00:00:00+00:00",
+  "publisher": "HL7 International",
+  "contact": [
+   {
+    "telecom": [
+     {
+      "system": "other",
+      "value": "http://hl7.org/fhir"
+     }
+    ]
+   }
+  ],
+  "description": "This code system contains codes for documenting the attributes of the FHIR resource Validation to reflect the business process of validating information in a Healthcare Directory.",
+  "caseSensitive": true,
+  "content": "complete",
+  "concept": [
+   {
+    "code": "noneneeded",
+    "display": "None needed",
+    "definition": "No validation needed/planned for this resource or element."
+   },
+   {
+    "code": "initial",
+    "display": "Initial",
+    "definition": "Validation is only needed after initial attestation. For elements that typically do not change such as 'medical school attended and graduation date'."
+   },
+   {
+    "code": "periodic",
+    "display": "Periodic",
+    "definition": "Validation is needed after initial attestation and on a periodic basis. E.g. elements that expire or may change such as licensure."
+   },
+   {
+    "code": "attested",
+    "display": "Attested",
+    "definition": "Indicates the element or resource has only been attested."
+   },
+   {
+    "code": "validated",
+    "display": "Validated",
+    "definition": "Indicates the element or resource has been successfully validated."
+   },
+   {
+    "code": "inprocess",
+    "display": "Inprocess",
+    "definition": "Indicates the element or resource is currently being validated."
+   },
+   {
+    "code": "reqreval",
+    "display": "Required revalidation",
+    "definition": "Indicates the element or resource has passed an expiration date and requires revalidation."
+   },
+   {
+    "code": "valfailed",
+    "display": "Valiation failed",
+    "definition": "Indicates validation was attepted on an element or resource and that validation failed."
+   },
+   {
+    "code": "nothing",
+    "display": "Nothing",
+    "definition": "No external validation is required."
+   },
+   {
+    "code": "single",
+    "display": "Single",
+    "definition": "Indicates the element or resource is validated against a single source."
+   },
+   {
+    "code": "multiple",
+    "display": "Multiple",
+    "definition": "Indicates the element or resource may require validation against multiple sources, e.g. a practitioner participating in an insurance network."
+   },
+   {
+    "code": "editcheck",
+    "display": "Edit check",
+    "definition": "Indicates the element or resource is validated for format, range, presence, or other similar properties."
+   },
+   {
+    "code": "valueset",
+    "display": "Valueset",
+    "definition": "Indicates the element or resource is validated against a value set."
+   },
+   {
+    "code": "extsource",
+    "display": "External source",
+    "definition": "Indicates the element or resource is validated against an external source."
+   },
+   {
+    "code": "standalone",
+    "display": "Stand alone",
+    "definition": "Indicates the element or resource is validated by itself and is unrelated to other elements or resources."
+   },
+   {
+    "code": "incontext",
+    "display": "In context",
+    "definition": "Indicates the element or resource is validated by the existence or value of another related element or resource."
+   },
+   {
+    "code": "fatal",
+    "display": "Fatal",
+    "definition": "A failure that is likely relevant to local workflow environments, considered sufficient to suspend the resource/element and one or more action has been taken."
+   },
+   {
+    "code": "warning",
+    "display": "Warning",
+    "definition": "A failure that  may be relevant to some local workflow environments, but in and of itself is not consider sufficient to suspend the resource/element. E.g. validating membership in an organization."
+   },
+   {
+    "code": "recordonly",
+    "display": "Record only",
+    "definition": "A failure that may be relevant to some local workflow environments and will be documented but not result in notification or publication of the error."
+   },
+   {
+    "code": "noaction",
+    "display": "No action",
+    "definition": "A failure that is unlikely to be relevant to any local workflow environment."
+   },
+   {
+    "code": "manual",
+    "display": "Manual",
+    "definition": "The resource or element is validated manually."
+   },
+   {
+    "code": "portal",
+    "display": "Portal",
+    "definition": "The resource or element is validated via a portal into a source of valid data."
+   },
+   {
+    "code": "push",
+    "display": "Push",
+    "definition": "Data is sent (i.e. pushed) from a source of valid data to the Healthcare Directory"
+   },
+   {
+    "code": "pull",
+    "display": "Pull",
+    "definition": "Data is retrieved (i.e. pulled) from a source of valid data into the Healthcare Directory"
+   },
+   {
+    "code": "successful",
+    "display": "Successful",
+    "definition": "The validation process is complete and a determination made that the the attested data is true and accurate."
+   },
+   {
+    "code": "failed",
+    "display": "Failed",
+    "definition": "The validation process is complete and a determination made that the the attested data is not true or accurate."
+   },
+   {
+    "code": "undetermined",
+    "display": "Undetermined",
+    "definition": "The validation process is complete and a determination could not be made that the the attested data is, or is not, true and accurate."
+   },
+   {
+    "code": "pushyes",
+    "display": "Yes",
+    "definition": "The primary source validation can be achieved via a push of data from the source of that information."
+   },
+   {
+    "code": "pushno",
+    "display": "No",
+    "definition": "The primary source validation cannot be achieved via a push of data from the source of that information."
+   },
+   {
+    "code": "pushundetermined",
+    "display": "Undetermined",
+    "definition": "It is if undetermined if primary source validation can be achieved via a push of data from the source of that information."
+   },
+   {
+    "code": "specific",
+    "display": "Specific requested changes",
+    "definition": "The sender will send specific changes to the healthcare directory as determined by agreement."
+   },
+   {
+    "code": "any",
+    "display": "Any changes",
+    "definition": "The sender will send all changes to the healthcare directory."
+   },
+   {
+    "code": "sourcedef",
+    "display": "As defined by the source/sender",
+    "definition": "The sender will only send changes they have determined to be significant."
+   },
+   {
+    "code": "owner",
+    "display": "Owner",
+    "definition": "Indicates the element or resource was attested to by the individual who owned the data."
+   },
+   {
+    "code": "authrep",
+    "display": "Authorized representative",
+    "definition": "Indicates the element or resource was attested to by an individual who was designated to attest by the owner of the data."
+   },
+   {
+    "code": "authint",
+    "display": "Authorized intermediary",
+    "definition": "Indicates the element or resource was attested to by a system (intermediary) that was designated to attest by the owner of the data."
+   },
+   {
+    "code": "non-auth-src",
+    "display": "Non-authorized source",
+    "definition": "Indicates the element or resource was attested to by an individual or system that was not designated to attest by the owner of the data."
+   },
+   {
+    "code": "licenseboard",
+    "display": "License Board",
+    "definition": "License Board"
+   },
+   {
+    "code": "primaryed",
+    "display": "Primary Education",
+    "definition": "Primary Education"
+   },
+   {
+    "code": "continuinged",
+    "display": "Continuing Education",
+    "definition": "Continuing Education"
+   },
+   {
+    "code": "postalservice",
+    "display": "Postal Service",
+    "definition": "Postal Service"
+   },
+   {
+    "code": "relowner",
+    "display": "Relationship owner",
+    "definition": "Relationship owner"
+   },
+   {
+    "code": "regauth",
+    "display": "Registration Authority",
+    "definition": "Registration Authority"
+   },
+   {
+    "code": "legalsource",
+    "display": "Legal source",
+    "definition": "Legal source"
+   },
+   {
+    "code": "issuingsource",
+    "display": "Issuing source",
+    "definition": "Issuing source"
+   },
+   {
+    "code": "attester",
+    "display": "Attester",
+    "definition": "Attester"
+   }
+  ]
+ }
+]

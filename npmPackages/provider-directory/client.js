@@ -38,6 +38,10 @@ import ServerConfiguration from './client/components/ServerConfiguration';
 // host). See client/directoryDialog.mjs for the store + ownership rules.
 import DirectoryDialogHost from './client/DirectoryDialogHost';
 
+// Configuration guard: both directory routes show the setup checklist until
+// every requirement is met. See client/DirectoryConfigurationGuard.jsx.
+import DirectoryConfigurationGuard from './client/DirectoryConfigurationGuard';
+
 import {
   CardContent,
   DialogContent
@@ -100,13 +104,13 @@ function withFooterDialogHost(element){
 let DynamicRoutes = [{
   name: 'ProviderDirectory',
   path: '/provider-directory',
-  element: <DirectoryConsole />,
+  element: <DirectoryConfigurationGuard><DirectoryConsole /></DirectoryConfigurationGuard>,
   requireAuth: true,
   enableAmbiance: true
 }, {
   name: 'ProviderDirectoryClassic',
   path: '/provider-directory-classic',
-  element: withDialogHost(<MainPage />),
+  element: <DirectoryConfigurationGuard>{withDialogHost(<MainPage />)}</DirectoryConfigurationGuard>,
   requireAuth: true
 }]
 
@@ -337,7 +341,7 @@ let DialogComponents = [{
   actions: <AddCertificateDialogActions />
 }, {
   name: "SearchLibraryOfMedicineDialog",
-  component: <DialogContent><SearchLibraryOfMedicineDialog /></DialogContent>,
+  component: <SearchLibraryOfMedicineDialog />,
   actions: <AddCertificateDialogActions />
 }];
 

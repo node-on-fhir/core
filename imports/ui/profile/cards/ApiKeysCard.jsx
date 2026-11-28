@@ -33,6 +33,7 @@ export const KNOWN_PROVIDERS = [
   { id: 'openai', label: 'OpenAI (ChatGPT)', placeholder: 'sk-...' },
   { id: 'google', label: 'Google (Gemini)', placeholder: 'AIza...' },
   { id: 'xai', label: 'xAI (Grok)', placeholder: 'xai-...' },
+  { id: 'umls', label: 'NLM UMLS / VSAC', placeholder: 'UMLS API key' },
   { id: 'custom', label: 'Other service…', placeholder: '' }
 ];
 

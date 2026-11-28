@@ -5,8 +5,10 @@
 // The site publishes a manifest at GET {baseUrl}/downloads/manifest.json (the
 // path is declared in the site's /assets/runtime-config.json as
 // dataDownloadsManifestUrl). The manifest's `files` is an OBJECT keyed by
-// uncompressed filename (e.g. "Practitioner_2026-05-07_2128.ndjson") with only
-// byte counts; resource name + release date are parsed from the filename. Each
+// uncompressed filename with only byte counts. CMS has used two name forms,
+// "Practitioner_2026-05-07_2128.ndjson" (dated) and, since late 2026,
+// "06-Practitioner.ndjson" (numbered, release date in the manifest's
+// generated_at). Both are read by lib/directoryManifest.mjs. Each
 // file downloads at {baseUrl}/downloads/{filename}.zst. Both the manifest and
 // the file URLs 302-redirect to pre-signed S3 URLs (1-hour expiry) — fetch
 // follows redirects, and every download re-hits the redirect endpoint so it
@@ -41,6 +43,8 @@ import readline from 'readline';
 
 import { DIRECTORY_RESOURCES, getDirectoryCollection } from '../lib/DirectoryCollections.js';
 import { stampNameShadow } from '../lib/searchShadow.js';
+import { parseManifestFileName, isDownloadedFileFor } from '../lib/directoryManifest.mjs';
+import { requireSysadmin } from './requireSysadmin.js';
 
 const DEFAULT_BASE_URL = 'https://directory.cms.gov';
 const BATCH_SIZE = 2000;
@@ -108,8 +112,9 @@ function assertFreeSpace(dir, neededBytes) {
 // ---------------------------------------------------------------------------
 // Manifest
 
-// e.g. "Practitioner_2026-05-07_2128.ndjson" -> resourceName + release date
-const FILENAME_PATTERN = /^(.+)_(\d{4}-\d{2}-\d{2})_\d{4}\.ndjson$/;
+// Written next to the downloads so the release they came from is known later
+// (the numbered file names carry no date).
+const RELEASE_MARKER_FILE = 'release.json';
 
 const SIZE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 function formatBytes(bytes) {
@@ -132,16 +137,22 @@ async function loadManifest() {
   const manifest = await response.json();
 
   const files = [];
+  const generatedAt = get(manifest, 'generated_at');
+  const manifestDate = (typeof generatedAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(generatedAt))
+    ? generatedAt.slice(0, 10)
+    : undefined;
   const rawFiles = get(manifest, 'files', {}) || {};
   Object.keys(rawFiles).forEach(function (fileName) {
-    const match = FILENAME_PATTERN.exec(fileName);
-    if (!match) { return; }
-    const resourceName = match[1];
+    const parsed = parseManifestFileName(fileName);
+    if (!parsed) { return; }
+    const resourceName = parsed.resourceName;
+    // The manifest also lists resources this package does not mirror yet
+    // (HealthcareService, InsurancePlan); those are skipped.
     if (KNOWN_RESOURCE_NAMES.indexOf(resourceName) === -1) { return; }
     const meta = rawFiles[fileName] || {};
     files.push({
       resource_name: resourceName,
-      release_date: match[2],
+      release_date: parsed.releaseDate || manifestDate,
       filename: fileName + '.zst',
       download_path: '/downloads/' + fileName + '.zst',
       compressed_bytes: get(meta, 'compressed_bytes'),
@@ -153,6 +164,7 @@ async function loadManifest() {
   files.sort(function (a, b) { return a.resource_name.localeCompare(b.resource_name); });
 
   const releaseDate = files.reduce(function (latest, f) {
+    if (!f.release_date) { return latest; }
     return (!latest || f.release_date > latest) ? f.release_date : latest;
   }, undefined);
 
@@ -250,11 +262,18 @@ async function downloadToFile(url, filePath, onBytes) {
 function findTempFile(dir, resourceName) {
   if (!fs.existsSync(dir)) { return null; }
   const candidates = fs.readdirSync(dir).filter(function (name) {
-    return name.indexOf(resourceName + '_') === 0 && name.endsWith('.ndjson.zst');
+    return isDownloadedFileFor(name, resourceName);
   });
   if (!candidates.length) { return null; }
-  candidates.sort(); // date-stamped names sort chronologically; take the newest
-  return path.join(dir, candidates[candidates.length - 1]);
+  // Take the most recently downloaded one. Names no longer sort by date now
+  // that CMS publishes undated, numbered file names.
+  const newest = candidates
+    .map(function (name) {
+      const filePath = path.join(dir, name);
+      return { filePath: filePath, modified: fs.statSync(filePath).mtimeMs };
+    })
+    .sort(function (a, b) { return a.modified - b.modified; });
+  return newest[newest.length - 1].filePath;
 }
 
 // ---------------------------------------------------------------------------
@@ -341,6 +360,75 @@ async function installResource(resourceName, dir, prog) {
 // ---------------------------------------------------------------------------
 // Methods
 
+// ---------------------------------------------------------------------------
+// Read-only accessors for server/methods.readiness.js.
+
+export function getDirectoryState() {
+  return {
+    enabled: isEnabled(),
+    tempDir: tempDir(),
+    job: { active: activeJob, resources: progress }
+  };
+}
+
+export async function readDirectoryCounts() {
+  const counts = {};
+  for (const entry of DIRECTORY_RESOURCES) {
+    try {
+      counts[entry.resourceName] = await getDirectoryCollection(entry.resourceName)
+        .rawCollection().estimatedDocumentCount();
+    } catch (error) {
+      counts[entry.resourceName] = 0;
+    }
+  }
+  return counts;
+}
+
+// Free space where downloads land, and the release date of the downloaded
+// files: read from the marker directoryFetch writes, else from dated file
+// names. Both are best effort: null when they cannot be read.
+
+export function readTempDirFacts() {
+  const dir = tempDir();
+  let probe = dir;
+  while (!fs.existsSync(probe) && path.dirname(probe) !== probe) {
+    probe = path.dirname(probe);
+  }
+
+  let freeBytes = null;
+  if (typeof fs.statfsSync === 'function') {
+    try {
+      const stats = fs.statfsSync(probe);
+      freeBytes = stats.bsize * stats.bavail;
+    } catch (error) {
+      freeBytes = null;
+    }
+  }
+
+  let releaseDate = null;
+  if (fs.existsSync(dir)) {
+    try {
+      const markerPath = path.join(dir, RELEASE_MARKER_FILE);
+      if (fs.existsSync(markerPath)) {
+        const marker = JSON.parse(fs.readFileSync(markerPath, 'utf8'));
+        releaseDate = get(marker, 'releaseDate', null) || null;
+      }
+      if (!releaseDate) {
+        fs.readdirSync(dir).forEach(function (name) {
+          const parsed = parseManifestFileName(name);
+          if (parsed && parsed.releaseDate && KNOWN_RESOURCE_NAMES.indexOf(parsed.resourceName) !== -1
+            && (!releaseDate || parsed.releaseDate > releaseDate)) {
+            releaseDate = parsed.releaseDate;
+          }
+        });
+      }
+    } catch (error) {
+      releaseDate = null;
+    }
+  }
+  return { freeBytes: freeBytes, releaseDate: releaseDate };
+}
+
 // rpc-migration (Loop 1): converted to Meteor.ServerMethods.define (global
 // registry). Names keep the pre-existing `providerDirectory.directory*`
 // namespace (distinct from server/methods.js providerDirectory.sync* and from
@@ -387,6 +475,7 @@ Meteor.ServerMethods.define('providerDirectory.directoryFetch', {
     required: ['options']
   }
 }, async function (params, context) {
+  await requireSysadmin(context);
   const options = get(params, 'options');
   check(options, Match.ObjectIncluding({ resourceNames: [String] }));
   ensureEnabled();
@@ -395,6 +484,12 @@ Meteor.ServerMethods.define('providerDirectory.directoryFetch', {
   const dir = ensureTempDir();
   // Load the manifest before returning so a bad manifest fails the RPC loudly.
   const manifest = await loadManifest();
+  try {
+    fs.writeFileSync(path.join(dir, RELEASE_MARKER_FILE),
+      JSON.stringify({ releaseDate: get(manifest, 'release_date', null), fetchedAt: new Date().toISOString() }));
+  } catch (error) {
+    console.warn('[provider-directory] could not record the release date of this download', error.message);
+  }
   const filesByName = {};
   manifest.files.forEach(function (f) { filesByName[get(f, 'resource_name')] = f; });
 
@@ -454,6 +549,7 @@ Meteor.ServerMethods.define('providerDirectory.directoryInstall', {
     required: ['options']
   }
 }, async function (params, context) {
+  await requireSysadmin(context);
   const options = get(params, 'options');
   check(options, Match.ObjectIncluding({ resourceNames: [String] }));
   ensureEnabled();
@@ -503,16 +599,7 @@ Meteor.ServerMethods.define('providerDirectory.directoryCounts', {
   // guard-less; kept public so status renders without a session.
   requireAuth: false
 }, async function (params, context) {
-  const counts = {};
-  for (const entry of DIRECTORY_RESOURCES) {
-    try {
-      counts[entry.resourceName] = await getDirectoryCollection(entry.resourceName)
-        .rawCollection().estimatedDocumentCount();
-    } catch (error) {
-      counts[entry.resourceName] = 0;
-    }
-  }
-  return counts;
+  return await readDirectoryCounts();
 });
 
 console.log('[provider-directory] National Directory loader methods registered');

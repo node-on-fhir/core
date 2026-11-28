@@ -31,6 +31,7 @@ import { DynamicSpacer } from '/imports/ui/DynamicSpacer';
 import { ValueSetDetail } from '/imports/ui-details';
 import { CodeSystemsConceptsTable } from '/imports/ui-tables';
 import { CodeSystems } from '/imports/lib/schemas/SimpleSchemas/CodeSystems';
+import { usePickerSet } from './pickerTerminology';
 
 
 
@@ -42,9 +43,7 @@ export function SearchResourceTypesDialog(props){
   const [tabIndex, setTabIndex] = useState(0);
   const [searchText, setSearchText] = useState("");
 
-  let selectedCodeSystem = useTracker(function(){
-    return CodeSystems.findOne({id: 'resource-types'});
-  }, []);
+  let selectedCodeSystem = usePickerSet('CodeSystem', 'resource-types');
   console.log('selectedCodeSystem', selectedCodeSystem)
 
   let { 

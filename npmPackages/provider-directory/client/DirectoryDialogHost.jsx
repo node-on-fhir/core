@@ -86,7 +86,7 @@ export function DirectoryDialogHost(props){
       <DialogTitle>{get(dialog, 'title', '')}</DialogTitle>
       {content}
       <DialogActions>
-        <Button id="directoryDialogCloseButton" onClick={closeDirectoryDialog}>Close</Button>
+        <Button id="directoryDialogCloseButton" color="inherit" sx={{ color: 'text.primary' }} onClick={closeDirectoryDialog}>Close</Button>
       </DialogActions>
     </Dialog>
   );

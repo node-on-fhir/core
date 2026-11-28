@@ -70,4 +70,8 @@ regexes = [
   # Local variable shuffling of that same settings value (Metadata.js line-break
   # normalization): `x509privateKey = x509privateKeyRaw ? ...`
   '''x509privateKey = x509privateKeyRaw''',
+  # Published HL7 VhDir StructureDefinition narrative (the ehr extension's
+  # "patientAccess" slice) in npmPackages/provider-directory/data/
+  # vhdir-structuredefinitions.json. Specification text, not a credential.
+  '''Slice patientAccess: Patient/consumer access options''',
 ]
