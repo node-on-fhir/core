@@ -14,7 +14,7 @@ import { AuthMiddleware } from './middleware';
 import './methods'; // Import account methods
 
 // Import test methods in non-production environments
-if (get(Meteor, 'settings.public.environment') !== 'production') {
+if (!Meteor.isProduction && get(Meteor, 'settings.public.environment') !== 'production') {
   import('./test-methods');
 }
 

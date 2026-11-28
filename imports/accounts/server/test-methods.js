@@ -15,8 +15,14 @@ Meteor.startup(function(){
   }
 });
 
-// Only register test methods in test/development environments
-if (get(Meteor, 'settings.public.environment') !== 'production') {
+// Only register test methods in test/development environments.
+// Meteor.isProduction (NODE_ENV=production) is the authoritative gate: the
+// settings key alone is opt-in, so a deployment that simply omitted
+// settings.public.environment used to expose these unauthenticated methods
+// (password reset for any account, Meteor.users.removeAsync({})).
+if (Meteor.isProduction || get(Meteor, 'settings.public.environment') === 'production') {
+  log.info('Test methods not registered (production)');
+} else {
   Meteor.methods({
   'test.ping': function() {
     // Simple ping method for connectivity testing
