@@ -17,13 +17,14 @@ import { get } from 'lodash';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('userApiKeys') : console);
 
-// Known LLM providers get one slot each (upsert by provider); everything else
+// Known providers get one slot each (upsert by provider); everything else
 // is a 'custom' line item (label + value, any number of them).
 export const KNOWN_API_PROVIDERS = {
   anthropic: 'Anthropic (Claude)',
   openai: 'OpenAI (ChatGPT)',
   google: 'Google (Gemini)',
-  xai: 'xAI (Grok)'
+  xai: 'xAI (Grok)',
+  umls: 'NLM UMLS / VSAC'
 };
 
 function maskValue(value) {
@@ -71,6 +72,8 @@ Meteor.ServerMethods.define('userApiKeys.list', {
 Meteor.ServerMethods.define('userApiKeys.save', {
   description: 'Save (upsert) an API key on the current user\'s profile. Known providers keep one slot each; custom entries upsert by keyId.',
   requireAuth: true,
+  // The params carry the key itself: keep them out of the rpc debug log.
+  sensitive: true,
   schemaObject: {
     type: 'object',
     properties: {

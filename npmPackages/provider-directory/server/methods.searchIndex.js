@@ -17,6 +17,7 @@ import { get } from 'lodash';
 import { getDirectoryCollection } from '../lib/DirectoryCollections.js';
 import { Endpoints as CoreEndpoints } from '/imports/lib/schemas/SimpleSchemas/Endpoints.js';
 import { nameLowerPipeline, backfillFilter } from '../lib/searchShadow.js';
+import { requireSysadmin } from './requireSysadmin.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('provider-directory') : console);
 
@@ -83,12 +84,8 @@ async function runBackfill() {
   log.info('search-index backfill complete', { collections: summary.length });
 }
 
-Meteor.ServerMethods.define('providerDirectory.searchIndexStatus', {
-  description: 'Per-collection readiness of the nameLower search shadow (total, missing, ready).',
-  requireAuth: false,
-  positionalParams: [],
-  schemaObject: { type: 'object', properties: {} }
-}, async function (params, context) {
+// Shared by the status method below and by server/methods.readiness.js.
+export async function readSearchIndexStatus() {
   const collections = [];
   for (const target of backfillTargets()) {
     if (!target.collection) {
@@ -116,6 +113,15 @@ Meteor.ServerMethods.define('providerDirectory.searchIndexStatus', {
     progress = get(doc, 'data', null);
   }
   return { collections: collections, running: backfillRunning, progress: progress };
+}
+
+Meteor.ServerMethods.define('providerDirectory.searchIndexStatus', {
+  description: 'Per-collection readiness of the nameLower search shadow (total, missing, ready).',
+  requireAuth: false,
+  positionalParams: [],
+  schemaObject: { type: 'object', properties: {} }
+}, async function (params, context) {
+  return await readSearchIndexStatus();
 });
 
 Meteor.ServerMethods.define('providerDirectory.backfillSearchIndex', {
@@ -124,6 +130,7 @@ Meteor.ServerMethods.define('providerDirectory.backfillSearchIndex', {
   positionalParams: [],
   schemaObject: { type: 'object', properties: {} }
 }, async function (params, context) {
+  await requireSysadmin(context);
   if (backfillRunning) {
     throw new Meteor.Error('busy', 'A search-index backfill is already running.');
   }

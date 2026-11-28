@@ -25,6 +25,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import { get, has } from 'lodash';
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
+import { closeDirectoryDialog } from './directoryDialog.mjs';
 import { HTTP } from '../lib/httpClient';
 import JSON5 from 'json5';
 
@@ -34,6 +35,7 @@ import { ValueSetDetail } from '/imports/ui-details';
 import { ValueSets } from '/imports/lib/schemas/SimpleSchemas/ValueSets';
 
 import { ValueSetSelection } from './ValueSetSelection';
+import { usePickerSet } from './pickerTerminology';
 
 
 
@@ -44,9 +46,7 @@ export function SearchStatesDialog(props){
 
   const [valueSetSearchTerm, setValueSetSearchTerm] = useState("");
 
-  let usStateCodes = useTracker(function(){
-    return ValueSets.findOne({id: 'us-core-usps-state'});
-  }, []);
+  let usStateCodes = usePickerSet('ValueSet', 'us-core-usps-state');
   console.log('usStateCodes', usStateCodes)
 
   let { 
@@ -129,7 +129,7 @@ export function SearchStatesDialog(props){
         onSelection={function(selectedValue){
           // alert(JSON.stringify(selectedValue))
           Session.set('MainSearch.state', selectedValue);
-          Session.set('mainAppDialogOpen', false);
+          closeDirectoryDialog();
         }}
       />
       

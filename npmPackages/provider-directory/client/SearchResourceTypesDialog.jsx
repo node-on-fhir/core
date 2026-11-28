@@ -22,6 +22,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import { get, has, filter } from 'lodash';
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
+import { closeDirectoryDialog } from './directoryDialog.mjs';
 import { HTTP } from '../lib/httpClient';
 import JSON5 from 'json5';
 
@@ -30,6 +31,7 @@ import { DynamicSpacer } from '/imports/ui/DynamicSpacer';
 import { ValueSetDetail } from '/imports/ui-details';
 import { CodeSystemsConceptsTable } from '/imports/ui-tables';
 import { CodeSystems } from '/imports/lib/schemas/SimpleSchemas/CodeSystems';
+import { usePickerSet } from './pickerTerminology';
 
 
 
@@ -41,9 +43,7 @@ export function SearchResourceTypesDialog(props){
   const [tabIndex, setTabIndex] = useState(0);
   const [searchText, setSearchText] = useState("");
 
-  let selectedCodeSystem = useTracker(function(){
-    return CodeSystems.findOne({id: 'resource-types'});
-  }, []);
+  let selectedCodeSystem = usePickerSet('CodeSystem', 'resource-types');
   console.log('selectedCodeSystem', selectedCodeSystem)
 
   let { 
@@ -153,7 +153,7 @@ export function SearchResourceTypesDialog(props){
         disablePagination={true}
         onRowClick={function(concept){
           Session.set('SubscriptionChannelResourceType', get(concept, 'code'))
-          Session.set('mainAppDialogOpen', false);
+          closeDirectoryDialog();
         }}
       />
       

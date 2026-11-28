@@ -22,6 +22,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import { get, has } from 'lodash';
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
+import { getDirectoryDialog, closeDirectoryDialog } from './directoryDialog.mjs';
 import { HTTP } from '../lib/httpClient';
 import JSON5 from 'json5';
 
@@ -29,6 +30,7 @@ import { FhirUtilities } from '/imports/FhirUtilities';
 import { DynamicSpacer } from '/imports/ui/DynamicSpacer';
 import { CodeSystemDetail } from '/imports/ui-details';
 import { CodeSystems } from '/imports/lib/schemas/SimpleSchemas/CodeSystems';
+import { usePickerSet } from './pickerTerminology';
 
 import { CodeSystemSelection } from './CodeSystemSelection';
 
@@ -39,9 +41,10 @@ export function SearchCodeSystemDialog(props){
 
   const [codeSystemSearchTerm, setCodeSystemSearchTerm] = useState("");
 
-  let selectedCodeSystem = useTracker(function(){
-    return CodeSystems.findOne({id: Session.get('selectedCodeSystem')});
+  let selectedCodeSystemId = useTracker(function(){
+    return Session.get('selectedCodeSystem');
   }, []);
+  let selectedCodeSystem = usePickerSet('CodeSystem', selectedCodeSystemId);
 
   console.log('selectedCodeSystem', selectedCodeSystem)
 
@@ -98,8 +101,13 @@ export function SearchCodeSystemDialog(props){
         hideTable={false}
         hideConcepts={false}
         onSelection={function(selectedValue){
-          Session.set(Session.get('dialogReturnValue'), selectedValue);
-          Session.set('mainAppDialogOpen', false);
+          let returnKey = getDirectoryDialog().returnKey;
+          if(returnKey){
+            Session.set(returnKey, selectedValue);
+          } else {
+            console.warn('[provider-directory] SearchCodeSystemDialog: no returnKey set; selection discarded', selectedValue);
+          }
+          closeDirectoryDialog();
         }}        
       />
       

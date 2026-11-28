@@ -25,6 +25,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import { get, has } from 'lodash';
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
+import { getDirectoryDialog, closeDirectoryDialog } from './directoryDialog.mjs';
 import { HTTP } from '../lib/httpClient';
 import JSON5 from 'json5';
 
@@ -34,6 +35,7 @@ import { ValueSetDetail } from '/imports/ui-details';
 import { ValueSets } from '/imports/lib/schemas/SimpleSchemas/ValueSets';
 
 import { ValueSetSelection } from './ValueSetSelection';
+import { usePickerSet } from './pickerTerminology';
 
 
 
@@ -44,9 +46,10 @@ export function SearchValueSetsDialog(props){
 
   const [valueSetSearchTerm, setValueSetSearchTerm] = useState("");
 
-  let selectedValueSet = useTracker(function(){
-    return ValueSets.findOne({id: Session.get('selectedValueSet')});
+  let selectedValueSetId = useTracker(function(){
+    return Session.get('selectedValueSet');
   }, []);
+  let selectedValueSet = usePickerSet('ValueSet', selectedValueSetId);
 
   console.log('selectedValueSet', selectedValueSet)
 
@@ -127,8 +130,13 @@ export function SearchValueSetsDialog(props){
         hideConcepts={false} 
         onSelection={function(selectedValue){
           console.log('onSelection', selectedValue)
-          Session.set(Session.get('dialogReturnValue'), selectedValue);
-          Session.set('mainAppDialogOpen', false);
+          let returnKey = getDirectoryDialog().returnKey;
+          if(returnKey){
+            Session.set(returnKey, selectedValue);
+          } else {
+            console.warn('[provider-directory] SearchValueSetsDialog: no returnKey set; selection discarded', selectedValue);
+          }
+          closeDirectoryDialog();
         }}        
       />
       

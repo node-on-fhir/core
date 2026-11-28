@@ -9,174 +9,106 @@
 // https://npiprofile.com/validation/1679576722
 
 
-import React, { useEffect, useState } from 'react';
-import PropTypes from 'prop-types';
-import { useTracker } from 'meteor/react-meteor-data';
-
-import { 
-  Card,
-  CardHeader,
-  CardContent,
-  Button,
-  Tab, 
-  Tabs,
-  Typography,
-  Box,
-  TextField
-} from '@mui/material';
-
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
-
-
-
-
-import { get, has } from 'lodash';
+import React, { useState } from 'react';
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
-import { HTTP } from '../lib/httpClient';
-import JSON5 from 'json5';
+import { get } from 'lodash';
 
-import { FhirUtilities } from '/imports/FhirUtilities';
-import { DynamicSpacer } from '/imports/ui/DynamicSpacer';
-import { ValueSetsTable } from '/imports/ui-tables';
-import { ValueSetDetail } from '/imports/ui-details';
-import { ValueSets } from '/imports/lib/schemas/SimpleSchemas/ValueSets';
+import {
+  Alert,
+  Box,
+  Button,
+  DialogContent,
+  TextField,
+  Typography
+} from '@mui/material';
 
-import { ValueSetSelection } from './ValueSetSelection';
+import { getDirectoryDialog, openDirectoryDialog } from './directoryDialog.mjs';
+import { NUCC_OID, isValidOid } from '../lib/umlsKey.mjs';
+import { UmlsKeyGuard } from './UmlsKeyGuard';
+import { loadPickerSet } from './pickerTerminology';
 
-
-
-// SearchResourceTypesDialog
-
-
+// Fetches one value set from the National Library of Medicine by OID and
+// stores it. Everything here needs a UMLS key, so the whole body sits inside
+// UmlsKeyGuard. Opened by the classic page's Healthcare Service picker when
+// the provider taxonomy set is not in the database yet; after a successful
+// fetch it hands over to the normal value-set picker.
 export function SearchLibraryOfMedicineDialog(props){
+  const { id } = props;
 
-  let [valueSetSearchTerm, setValueSetSearchTerm] = useState("2.16.840.1.114222.4.11.1066");
-  let [fetchedValueSet, setFetchedValueSet] = useState(null);
+  const [oid, setOid] = useState(NUCC_OID);
+  const [busy, setBusy] = useState(false);
+  const [errorMessage, setErrorMessage] = useState(null);
 
-  let selectedValueSet = useTracker(function(){
-    return ValueSets.findOne({id: Session.get('selectedValueSet')});
-  }, []);
+  const oidIsValid = isValidOid(oid.trim());
 
-  console.log('selectedValueSet', selectedValueSet)
-
-  let { 
-    children, 
-    id,
-    // error,
-    errorMessage,
-    jsonContent,
-    ...otherProps 
-  } = props;
-
-  let textToRender = "";
-  if(jsonContent && !errorMessage){
-    errorMessage = jsonContent;
-  }
-
-  // console.log('SearchLibraryOfMedicineDialog', errorMessage)
-
-  if(errorMessage){
-    if(typeof errorMessage === "string"){
-      textToRender = errorMessage
-    } else if(typeof errorMessage === "object") {
-      textToRender = JSON.stringify(errorMessage, null, 2);
+  async function handleFetch(){
+    setBusy(true);
+    setErrorMessage(null);
+    const returnKey = get(getDirectoryDialog(), 'returnKey');
+    try {
+      const result = await Meteor.rpc('valueSets.fetchFromNlm', { oid: oid.trim() });
+      await loadPickerSet('ValueSet', get(result, 'id'), { force: true });
+      Session.set('selectedValueSet', get(result, 'id'));
+      Session.set('lastUpdated', new Date());
+      openDirectoryDialog({
+        component: 'SearchValueSetsDialog',
+        title: get(result, 'name', 'Value set'),
+        maxWidth: 'md',
+        returnKey: returnKey
+      });
+    } catch (error) {
+      setErrorMessage(get(error, 'reason') || get(error, 'message') || 'The value set could not be fetched.');
+    } finally {
+      setBusy(false);
     }
-  } 
-  
-
-  function handleSetSearchText(event){
-      setValueSetSearchTerm(event.currentTarget.value)
   }
-
-  // --------------------------------------------------------------------------------------------------------------------------------
-  // Rendering
-
-
-  let labelRowStyle = {
-    clear: 'both'
-  }
-  let labelStyle = {
-    float: 'left',
-    width: '160px',
-    margin: '0px'
-  }
-  let valueStyle = {
-    float: 'left',
-    whiteSpace: 'pre',
-    textOverflow: 'ellipsis',
-    position: 'absolute'
-  }
-  let blockStyle = {
-    clear: 'both'
-  }
-  let separatorStyle = {
-    marginTop: '40px', 
-    marginBottom: '20px', 
-    clear: 'both',
-    height: '2px'
-  }
-
-  function handleQueryLibrary(){
-    console.log('handleQueryLibrary', props);
-
-
-    // rpc-migration: ddp-straggler
-    Meteor.call('fetchValueSetFromNlm', valueSetSearchTerm, function(error, result){
-      if(error){
-          alert(JSON.stringify(error.message));
-      }
-      if(result){
-          console.log('fetchValueSetFromNlm', JSON.parse(get(result, 'content')));
-          setFetchedValueSet(JSON.parse(get(result, 'content')));
-      }
-    })
-}
 
   return(
-    <DialogContent id={id} className="SearchLibraryOfMedicineDialog" style={{width: '100%'}} dividers={scroll === 'paper'}>      
-      <TextField
-        id="search"
-        type="search"
-        label="Search (Library of Medicine)"
-        fullWidth={true}
-        value={ valueSetSearchTerm }
-        onChange={ handleSetSearchText.bind(this) }
-      />
-      <DynamicSpacer />
-      
-      <Button onClick={handleQueryLibrary.bind(this)} color="primary" variant="contained">
-        Query Library of Medicine
-      </Button>
-
-      <ValueSetsTable 
-        fullWidth
-      />
-      {/* <ValueSetSelection 
-        valueSet={selectedValueSet}
-        searchTerm={ valueSetSearchTerm }
-        hideTitleElements={true}
-        hideDescriptionElements={false}
-        hideTable={false}
-        hideConcepts={false}
-        onSelection={function(selectedValue){
-          Session.set(Session.get('dialogReturnValue'), selectedValue);
-          Session.set('mainAppDialogOpen', false);
-        }}        
-      /> */}
-      
-
+    <DialogContent id={id} className="SearchLibraryOfMedicineDialog" dividers sx={{ width: '100%' }}>
+      <UmlsKeyGuard>
+        {function(status){
+          if(!get(status, 'canFetch')){
+            return (
+              <Alert severity="info" id="nlmDialogReadOnly">
+                This value set has not been loaded yet. Ask an administrator to fetch it from the National Library of Medicine.
+              </Alert>
+            );
+          }
+          return (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <Typography variant="body2" color="text.secondary">
+                This value set is published by the National Library of Medicine and is not
+                included with the app. Fetch it once and it is stored for everyone on this server.
+              </Typography>
+              <TextField
+                id="nlmDialogOid"
+                label="Value set OID"
+                fullWidth
+                size="small"
+                value={oid}
+                disabled={busy}
+                error={!oidIsValid}
+                helperText={oidIsValid ? 'Provider taxonomy is ' + NUCC_OID : 'An OID is digits and dots only.'}
+                onChange={function(event){ setOid(event.target.value); }}
+              />
+              <Box>
+                <Button
+                  id="nlmDialogFetchButton"
+                  variant="contained"
+                  disabled={busy || !oidIsValid}
+                  onClick={handleFetch}
+                >
+                  {busy ? 'Fetching…' : 'Fetch from NLM'}
+                </Button>
+              </Box>
+              {errorMessage ? <Alert severity="error" id="nlmDialogError">{errorMessage}</Alert> : null}
+            </Box>
+          );
+        }}
+      </UmlsKeyGuard>
     </DialogContent>
-  )
+  );
 }
-
-SearchLibraryOfMedicineDialog.propTypes = {
-  errorMessage: PropTypes.string
-}
-SearchLibraryOfMedicineDialog.defaultProps = {}
-
 
 export default SearchLibraryOfMedicineDialog;

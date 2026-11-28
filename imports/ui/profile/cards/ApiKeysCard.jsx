@@ -34,6 +34,7 @@ export const KNOWN_PROVIDERS = [
   { id: 'google', label: 'Google (Gemini)', placeholder: 'AIza...' },
   { id: 'xai', label: 'xAI (Grok)', placeholder: 'xai-...' },
   { id: 'googleMaps', label: 'Google Maps Platform', placeholder: 'AIza...' },
+  { id: 'umls', label: 'NLM UMLS / VSAC', placeholder: 'UMLS API key' },
   { id: 'custom', label: 'Other service…', placeholder: '' }
 ];
 
