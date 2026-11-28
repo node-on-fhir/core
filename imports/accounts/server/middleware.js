@@ -186,11 +186,21 @@ export const AuthMiddleware = {
       const allowedOrigins = get(Meteor, 'settings.private.accounts.cors.allowedOrigins', ['*']);
       const origin = req.headers.origin;
       
-      if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
-        res.setHeader('Access-Control-Allow-Origin', origin || '*');
+      // Credentials are only offered to origins named explicitly in the
+      // allowlist. The wildcard default answers with a literal '*' and no
+      // Allow-Credentials — reflecting an arbitrary Origin together with
+      // credentials lets any site make authenticated cross-origin requests.
+      const originIsListed = !!origin && allowedOrigins.includes(origin);
+      if (originIsListed) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+      } else if (allowedOrigins.includes('*')) {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+      }
+      if (originIsListed || allowedOrigins.includes('*')) {
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key');
-        res.setHeader('Access-Control-Allow-Credentials', 'true');
       }
 
       if (req.method === 'OPTIONS') {
