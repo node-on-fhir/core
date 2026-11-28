@@ -4,7 +4,7 @@ import { Random } from 'meteor/random';
 import { WebApp } from "meteor/webapp";
 import { fetch, Headers } from 'meteor/fetch';
 
-import { get, set, has, uniq, cloneDeep, toLower } from 'lodash';
+import { get, set, has, uniq, cloneDeep, toLower, pick } from 'lodash';
 
 
 import moment from 'moment';
@@ -126,6 +126,18 @@ let emrDirectPem = await Assets.getTextAsync('udap_testing_certs/EMRDirectTestCA
 log.info('EMRDirect CA loaded', { sha256: crypto.createHash('sha256').update(emrDirectPem).digest('hex'), bytes: emrDirectPem.length });
 
 let caStore = forge.pki.createCaStore([emrDirectPem]);
+
+// Client metadata a caller may supply through plain (non-UDAP) dynamic client
+// registration: the RFC 7591 section 2 fields plus this app's launch/PKCE
+// settings (same editable set as imports/api/oauthClients/methods.js).
+// Everything else on an OAuthClients record is server-managed.
+const DYNAMIC_REGISTRATION_METADATA_FIELDS = [
+  'client_name', 'client_uri', 'logo_uri', 'tos_uri', 'policy_uri', 'contacts',
+  'redirect_uris', 'grant_types', 'response_types', 'scope',
+  'token_endpoint_auth_method', 'jwks', 'jwks_uri',
+  'software_id', 'software_version',
+  'pkce_enabled', 'pkce_method', 'auth_request_method', 'launch_uri'
+];
 
 
 
@@ -535,6 +547,15 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
               }
             }
 
+            // An earlier check (mismatched iss vs. certificate CN, revoked
+            // intermediate) may already have answered 400. Those checks only
+            // send the response; without this guard execution carried on to
+            // jwt.verify and registered the client anyway.
+            if (res.headersSent) {
+              log.warn('UDAP registration rejected by an earlier certificate check; not registering client');
+              return;
+            }
+
             const isExpired = certificateIsExpired(get(softwareStatementCert, 'validity'));
             const isRevoked = certificateIsRevoked(get(softwareStatementCert, 'serialNumber'), revokedSerialNumbers);
 
@@ -608,8 +629,11 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
         client_secret = Random.id() + Random.id();
       }
 
+      // Copy only RFC 7591 client metadata. Spreading req.body let an
+      // anonymous caller set server-managed fields on its own record (role,
+      // access_token, refresh_token, authorization_code, patient_id, ...).
       const oauthClientRecord = {
-        ...req.body,
+        ...pick(req.body, DYNAMIC_REGISTRATION_METADATA_FIELDS),
         resourceType: 'OAuthClient',
         client_secret: client_secret,
         verified: false,
@@ -1681,37 +1705,70 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
 });
 
 
+// Token revocation (RFC 7009).
+//
+// Security review 2026-11-28: this used to be an unauthenticated GET that ran
+// OAuthClients.removeAsync(<query params>) — with no params that is
+// removeAsync({}), i.e. every registered client deleted by a link prefetch.
+// It now follows RFC 7009: POST only, and the caller must present the token
+// being revoked (possession of the token is the authorization). It clears the
+// tokens on the one matching record — the same shape as
+// oauth.revokePatientAuthorization — and never deletes client registrations.
 WebApp.handlers.get("/authorizations/revoke", async (req, res) => {
+  log.warn('GET /authorizations/revoke refused; revocation requires POST with a token (RFC 7009)');
+  saveToInboundTrafficLog(req);
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Allow', 'POST');
+  res.status(405).json({ error: 'invalid_request', error_description: 'Use POST with a token parameter (RFC 7009).' }).end();
+});
 
-  log.info("GET /authorizations/revoke");
+WebApp.handlers.post("/authorizations/revoke", async (req, res) => {
+
+  log.info("POST /authorizations/revoke");
 
   saveToInboundTrafficLog(req);
 
-  res.setHeader('Content-type', 'application/json');
-  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Pragma", "no-cache");
 
-  let searchQuery = {};
-    if (get(req, 'query.client_name')) {
-      searchQuery.client_name = get(req, 'query.client_name');
+  const token = get(req, 'body.token');
+  const tokenTypeHint = get(req, 'body.token_type_hint');
+
+  if (typeof token !== 'string' || token.length === 0) {
+    log.warn('Token revocation refused; no token in request body');
+    res.status(400).json({ error: 'invalid_request', error_description: 'token is required' }).end();
+    return;
+  }
+
+  // The hint is only an optimization (RFC 7009 §2.1): look where it points
+  // first, then fall back to the other token type.
+  const lookupOrder = (tokenTypeHint === 'refresh_token') ? ['refresh_token', 'access_token'] : ['access_token', 'refresh_token'];
+
+  let client = null;
+  for (const field of lookupOrder) {
+    client = await OAuthClients.findOneAsync({ [field]: token });
+    if (client) {
+      break;
     }
-    if (get(req, 'query.client_id')) {
-      searchQuery.client_id = get(req, 'query.client_id');
-    }
+  }
 
-    let removeSuccess = await OAuthClients.removeAsync(searchQuery);
-    let returnPayload = { code: removeSuccess ? 200 : 410 };
-
-    if(removeSuccess){
-      if (!res.headersSent){
-        res.status(200).json({
-          "message": 'success'
-        }).end();
+  if (client) {
+    await OAuthClients.updateAsync(
+      { _id: client._id },
+      {
+        $set: { revoked_at: new Date(), revoked_by: 'token-holder' },
+        $unset: { access_token: '', refresh_token: '', authorization_code: '' }
       }
-    } else {
-      if (!res.headersSent){
-        res.status(410).json().end()
-      }
-    }
+    );
+    log.info('Token revoked', { clientRecordId: client._id });
+  } else {
+    // RFC 7009 §2.2: an unknown token is not an error — respond 200 so the
+    // endpoint can't be used to probe for valid tokens.
+    log.debug('Token revocation - token not found; responding 200 per RFC 7009');
+  }
+
+  res.status(200).json({}).end();
 });
 
 
