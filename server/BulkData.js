@@ -88,6 +88,45 @@ export const BulkExportJobs = new Mongo.Collection('BulkExportJobs');
 // TODO: In production, use file system or cloud storage (S3, GCS, etc.)
 const bulkExportOutputStore = new Map();
 
+// Completed exports used to stay in this Map until the process restarted
+// (audit HI-15): nothing removed an entry after download, only on cancel.
+// The sweep below drops entries once they are older than the TTL; a later
+// download of an expired file gets the existing 404 'Export file not found'.
+// Age is tracked here rather than at the set() sites, so it is measured from
+// the first sweep that sees the entry (accurate to one sweep interval).
+const bulkExportOutputFirstSeen = new Map();
+const BULK_EXPORT_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+function sweepBulkExportOutputStore() {
+  const ttlMinutes = Number(get(Meteor, 'settings.private.fhir.bulkExport.outputTtlMinutes', 120));
+  const ttlMs = (Number.isFinite(ttlMinutes) && ttlMinutes > 0 ? ttlMinutes : 120) * 60 * 1000;
+  const now = Date.now();
+  let expired = 0;
+
+  for (const fileKey of bulkExportOutputStore.keys()) {
+    const firstSeen = bulkExportOutputFirstSeen.get(fileKey);
+    if (firstSeen === undefined) {
+      bulkExportOutputFirstSeen.set(fileKey, now);
+    } else if (now - firstSeen > ttlMs) {
+      bulkExportOutputStore.delete(fileKey);
+      bulkExportOutputFirstSeen.delete(fileKey);
+      expired++;
+    }
+  }
+  // Forget keys removed elsewhere (cancel paths).
+  for (const fileKey of bulkExportOutputFirstSeen.keys()) {
+    if (!bulkExportOutputStore.has(fileKey)) {
+      bulkExportOutputFirstSeen.delete(fileKey);
+    }
+  }
+
+  if (expired > 0) {
+    log.info('Expired bulk export output files', { expired: expired, remaining: bulkExportOutputStore.size, ttlMinutes: ttlMs / 60000 });
+  }
+}
+
+Meteor.setInterval(sweepBulkExportOutputStore, BULK_EXPORT_SWEEP_INTERVAL_MS);
+
 // =============================================================================
 // Configuration
 // =============================================================================

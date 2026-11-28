@@ -68,7 +68,14 @@ function recordSetsItem(facts) {
     };
   }
 
+  // Files that are already downloaded do not need downloading again.
+  const downloaded = Array.isArray(facts.downloaded) ? facts.downloaded : [];
+  const readyToInstall = empty.length > 0 && empty.every(function(name) { return downloaded.indexOf(name) !== -1; });
+
   let detail = (names.length - empty.length) + ' of ' + names.length + ' record sets are loaded. Missing: ' + empty.join(', ') + '.';
+  if (readyToInstall) {
+    detail += ' The files are already downloaded and ready to install.';
+  }
   const errors = (facts.job && facts.job.errors) || {};
   const errorNames = Object.keys(errors);
   if (errorNames.length > 0) {
@@ -76,7 +83,14 @@ function recordSetsItem(facts) {
       return name + ': ' + errors[name];
     }).join('; ') + '.';
   }
-  return { key: 'recordSets', state: 'missing', detail: detail, action: 'fetchAndInstall', blocked: false };
+  return {
+    key: 'recordSets',
+    state: 'missing',
+    detail: detail,
+    action: readyToInstall ? 'install' : 'fetchAndInstall',
+    resourceNames: readyToInstall ? empty : names,
+    blocked: false
+  };
 }
 
 function searchIndexItem(facts) {
@@ -110,10 +124,52 @@ function terminologyItem(facts) {
   return { key: 'terminology', state: 'missing', detail: detail, action: 'loadTerminology', blocked: false };
 }
 
+// The two endpoint steps exist only when the Lantern package is installed.
+// The Provider Directory by itself is the NPPES enumeration (practitioners,
+// organizations, locations) and is complete without them; resolving which
+// FHIR endpoint an organization answers on is Lantern's job.
+function lanternEndpointsItem(facts) {
+  const count = facts.lantern && facts.lantern.endpointCount;
+  if (isPositiveNumber(count)) {
+    return { key: 'lanternEndpoints', state: 'ready', detail: Number(count).toLocaleString('en-US') + ' Lantern endpoints are loaded.', action: null, blocked: false };
+  }
+  return {
+    key: 'lanternEndpoints',
+    state: 'missing',
+    detail: 'The Lantern endpoint list has not been downloaded.',
+    action: 'syncLanternEndpoints',
+    blocked: false
+  };
+}
+
+function endpointLinkageItem(facts, prerequisitesReady) {
+  const linkage = facts.linkage || {};
+  if (linkage.running === true) {
+    return { key: 'endpointLinkage', state: 'inProgress', detail: 'Linking organizations to their endpoints.', action: null, blocked: false };
+  }
+  if (isPositiveNumber(linkage.linked)) {
+    return { key: 'endpointLinkage', state: 'ready', detail: Number(linkage.linked).toLocaleString('en-US') + ' organizations are linked to an endpoint.', action: null, blocked: false };
+  }
+  if (!prerequisitesReady) {
+    return { key: 'endpointLinkage', state: 'missing', detail: 'Needs the record sets and the Lantern endpoint list first.', action: null, blocked: true };
+  }
+  const detail = linkage.lastRunAt
+    ? 'The last run linked no organizations to an endpoint.'
+    : 'Organizations have not been linked to their endpoints yet.';
+  return { key: 'endpointLinkage', state: 'missing', detail: detail, action: 'linkEndpoints', blocked: false };
+}
+
 export function evaluateReadiness(facts) {
   const input = facts || {};
   const enabled = enabledItem(input);
-  let others = [recordSetsItem(input), searchIndexItem(input), terminologyItem(input)];
+  const recordSets = recordSetsItem(input);
+  let others = [recordSets, searchIndexItem(input), terminologyItem(input)];
+
+  if (input.lantern && input.lantern.loaded === true) {
+    const lanternEndpoints = lanternEndpointsItem(input);
+    others.push(lanternEndpoints);
+    others.push(endpointLinkageItem(input, recordSets.state === 'ready' && lanternEndpoints.state === 'ready'));
+  }
 
   if (enabled.state !== 'ready') {
     // Nothing else can be fixed until the feature is switched on.
@@ -130,18 +186,24 @@ export function evaluateReadiness(facts) {
     info: {
       disk: {
         freeBytes: typeof disk.freeBytes === 'number' ? disk.freeBytes : null,
+        totalBytes: typeof disk.totalBytes === 'number' ? disk.totalBytes : null,
         neededBytes: typeof disk.neededBytes === 'number' ? disk.neededBytes : null,
         short: isDiskShort(disk.freeBytes, disk.neededBytes)
       },
-      releaseDate: input.releaseDate || null,
-      linkage: input.linkage || null
+      releaseDate: input.releaseDate || null
     }
   };
 }
 
 // The setup page runs "download, then install" as two server jobs. Given which
-// half it is waiting on and the server's job progress, say what to do next.
-export function nextSequenceStep(sequence, progress) {
+// half it is waiting on, the server's job progress and the record sets it
+// asked for, say what to do next.
+//
+// A half counts as finished only when every requested record set has reached
+// that half's end phase ('downloaded' or 'installed'). "No job is active" is
+// not enough: that is also what progress looks like before the job has been
+// seen to start, and acting on it then abandons the sequence.
+export function nextSequenceStep(sequence, progress, resourceNames) {
   if (!sequence) {
     return { step: 'done', errors: [] };
   }
@@ -150,11 +212,19 @@ export function nextSequenceStep(sequence, progress) {
     return { step: 'wait', errors: [] };
   }
   const resources = state.resources || {};
-  const errors = Object.keys(resources)
+  const names = (Array.isArray(resourceNames) && resourceNames.length > 0) ? resourceNames : Object.keys(resources);
+  const errors = names
     .filter(function(name) { return resources[name] && resources[name].phase === 'error'; })
     .map(function(name) { return name + ': ' + (resources[name].error || 'failed'); });
   if (errors.length > 0) {
     return { step: 'failed', errors: errors };
+  }
+  const endPhase = sequence === 'fetching' ? 'downloaded' : 'installed';
+  const finished = names.length > 0 && names.every(function(name) {
+    return resources[name] && resources[name].phase === endPhase;
+  });
+  if (!finished) {
+    return { step: 'wait', errors: [] };
   }
   return { step: sequence === 'fetching' ? 'install' : 'done', errors: [] };
 }

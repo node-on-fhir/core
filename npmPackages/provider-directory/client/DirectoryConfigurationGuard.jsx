@@ -5,6 +5,11 @@
 // ready, or the question could not be answered: render the setup page. The
 // directory is never shown half set up.
 //
+// Someone who watched the setup finish is not thrown into the directory the
+// moment the last step completes. The checklist stays, all green, and its
+// "Open Provider Directory" button becomes available. Arriving when
+// everything is already in place goes straight to the directory.
+//
 // Package-local on purpose: each package owns its own readiness rules.
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -16,6 +21,10 @@ import { DirectorySetupPage } from './DirectorySetupPage';
 export function DirectoryConfigurationGuard(props) {
   const { children } = props;
   const [state, setState] = useState({ status: 'loading', readiness: null, error: null });
+  // True once the setup page has been shown in this visit.
+  const [setupShown, setSetupShown] = useState(false);
+  // True once the person has pressed "Open Provider Directory".
+  const [opened, setOpened] = useState(false);
 
   const load = useCallback(async function() {
     try {
@@ -37,13 +46,28 @@ export function DirectoryConfigurationGuard(props) {
     load();
   }, [load]);
 
+  const blocked = state.status === 'blocked';
+  useEffect(function() {
+    if (blocked) {
+      setSetupShown(true);
+    }
+  }, [blocked]);
+
   if (state.status === 'loading') {
     return null;
   }
-  if (state.status === 'ready') {
+  if (state.status === 'ready' && (opened || !setupShown)) {
     return children;
   }
-  return <DirectorySetupPage readiness={state.readiness} error={state.error} onRefresh={load} />;
+  return (
+    <DirectorySetupPage
+      readiness={state.readiness}
+      error={state.error}
+      onRefresh={load}
+      ready={state.status === 'ready'}
+      onOpen={function() { setOpened(true); }}
+    />
+  );
 }
 
 export default DirectoryConfigurationGuard;

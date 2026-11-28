@@ -236,12 +236,8 @@ Meteor.ServerMethods.define('providerDirectory.linkEndpoints', {
   return { started: true, dryRun: options.dryRun };
 });
 
-Meteor.ServerMethods.define('providerDirectory.linkageStats', {
-  description: 'Linkage progress, last-run summary + samples, and current link counts.',
-  requireAuth: false,
-  positionalParams: [],
-  schemaObject: { type: 'object', properties: {} }
-}, async function (params, context) {
+// Shared by the stats method below and by server/methods.readiness.js.
+export async function readLinkageStats() {
   const Organizations = getDirectoryCollection('Organization');
   const raw = Organizations.rawCollection();
   const [linked, launchableLinked] = await Promise.all([
@@ -262,6 +258,15 @@ Meteor.ServerMethods.define('providerDirectory.linkageStats', {
     samples: get(data, 'samples', []),
     lastRunAt: get(data, 'lastRunAt', null)
   };
+}
+
+Meteor.ServerMethods.define('providerDirectory.linkageStats', {
+  description: 'Linkage progress, last-run summary + samples, and current link counts.',
+  requireAuth: false,
+  positionalParams: [],
+  schemaObject: { type: 'object', properties: {} }
+}, async function (params, context) {
+  return await readLinkageStats();
 });
 
 Meteor.ServerMethods.define('providerDirectory.clearLinkage', {

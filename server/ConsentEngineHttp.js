@@ -38,7 +38,9 @@ Meteor.startup(async function(){
   });
 
   // Connect to the accounts server for authentication 
-  let accountsServer = new AccountsServer(
+  // Assign the module-level binding (a `let` here shadowed it, leaving
+  // parseHttpAuthorization with an undefined accountsServer).
+  accountsServer = new AccountsServer(
     {
       db: accountsMongo,
       tokenSecret: get(Meteor, 'settings.private.accountServerTokenSecret', Random.secret()) 
