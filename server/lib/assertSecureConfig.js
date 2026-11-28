@@ -42,6 +42,14 @@ function checkProductionAuthConfig({ settings, isProduction, sandboxAcknowledged
     violations.push('settings.private.fhir.disableAccessControl is true');
   }
 
+  // Security review 2026-11-28 (HI-3): this flag makes FhirAuth grant
+  // role "system" to any request carrying an Authorization header, without
+  // parsing or verifying it. It is an auth bypass with the same blast radius
+  // as disableOauth, so production treats it the same way.
+  if (get(settings, 'private.accessControl.enableJwtBackendServices') === true) {
+    violations.push('settings.private.accessControl.enableJwtBackendServices is true');
+  }
+
   if (violations.length === 0) {
     return { secure: true, violations: violations, sandboxMode: false };
   }
