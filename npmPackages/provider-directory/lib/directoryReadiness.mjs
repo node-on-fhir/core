@@ -124,10 +124,52 @@ function terminologyItem(facts) {
   return { key: 'terminology', state: 'missing', detail: detail, action: 'loadTerminology', blocked: false };
 }
 
+// The two endpoint steps exist only when the Lantern package is installed.
+// The Provider Directory by itself is the NPPES enumeration (practitioners,
+// organizations, locations) and is complete without them; resolving which
+// FHIR endpoint an organization answers on is Lantern's job.
+function lanternEndpointsItem(facts) {
+  const count = facts.lantern && facts.lantern.endpointCount;
+  if (isPositiveNumber(count)) {
+    return { key: 'lanternEndpoints', state: 'ready', detail: Number(count).toLocaleString('en-US') + ' Lantern endpoints are loaded.', action: null, blocked: false };
+  }
+  return {
+    key: 'lanternEndpoints',
+    state: 'missing',
+    detail: 'The Lantern endpoint list has not been downloaded.',
+    action: 'syncLanternEndpoints',
+    blocked: false
+  };
+}
+
+function endpointLinkageItem(facts, prerequisitesReady) {
+  const linkage = facts.linkage || {};
+  if (linkage.running === true) {
+    return { key: 'endpointLinkage', state: 'inProgress', detail: 'Linking organizations to their endpoints.', action: null, blocked: false };
+  }
+  if (isPositiveNumber(linkage.linked)) {
+    return { key: 'endpointLinkage', state: 'ready', detail: Number(linkage.linked).toLocaleString('en-US') + ' organizations are linked to an endpoint.', action: null, blocked: false };
+  }
+  if (!prerequisitesReady) {
+    return { key: 'endpointLinkage', state: 'missing', detail: 'Needs the record sets and the Lantern endpoint list first.', action: null, blocked: true };
+  }
+  const detail = linkage.lastRunAt
+    ? 'The last run linked no organizations to an endpoint.'
+    : 'Organizations have not been linked to their endpoints yet.';
+  return { key: 'endpointLinkage', state: 'missing', detail: detail, action: 'linkEndpoints', blocked: false };
+}
+
 export function evaluateReadiness(facts) {
   const input = facts || {};
   const enabled = enabledItem(input);
-  let others = [recordSetsItem(input), searchIndexItem(input), terminologyItem(input)];
+  const recordSets = recordSetsItem(input);
+  let others = [recordSets, searchIndexItem(input), terminologyItem(input)];
+
+  if (input.lantern && input.lantern.loaded === true) {
+    const lanternEndpoints = lanternEndpointsItem(input);
+    others.push(lanternEndpoints);
+    others.push(endpointLinkageItem(input, recordSets.state === 'ready' && lanternEndpoints.state === 'ready'));
+  }
 
   if (enabled.state !== 'ready') {
     // Nothing else can be fixed until the feature is switched on.
@@ -148,8 +190,7 @@ export function evaluateReadiness(facts) {
         neededBytes: typeof disk.neededBytes === 'number' ? disk.neededBytes : null,
         short: isDiskShort(disk.freeBytes, disk.neededBytes)
       },
-      releaseDate: input.releaseDate || null,
-      linkage: input.linkage || null
+      releaseDate: input.releaseDate || null
     }
   };
 }

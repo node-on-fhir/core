@@ -158,12 +158,10 @@ test('info never changes ready', function() {
   const facts = readyFacts();
   facts.disk = { freeBytes: 1, neededBytes: 1000 };
   facts.releaseDate = null;
-  facts.linkage = { available: true };
   const result = evaluateReadiness(facts);
   assert.equal(result.ready, true);
   assert.equal(result.info.disk.short, true);
   assert.equal(result.info.releaseDate, null);
-  assert.deepEqual(result.info.linkage, { available: true });
 });
 
 test('isDiskShort applies the 1.5 headroom rule and reports unknown as null', function() {
@@ -261,5 +259,97 @@ test('isTerminologyId accepts FHIR ids and OIDs and nothing else', function() {
   }
   for (const bad of ['', null, undefined, 7, 'a b', 'a/b', '$where', '{"$ne":1}', 'x'.repeat(65)]) {
     assert.equal(isTerminologyId(bad), false, String(bad));
+  }
+});
+
+// ---- Endpoint steps: only when the Lantern package is installed ----------
+
+function lanternFacts() {
+  const facts = readyFacts();
+  facts.lantern = { loaded: true, endpointCount: 89000 };
+  facts.linkage = { running: false, linked: 4200, lastRunAt: '2026-11-28T12:00:00Z' };
+  return facts;
+}
+
+test('without Lantern there are exactly four steps and no endpoint work', function() {
+  for (const lantern of [undefined, null, { loaded: false, endpointCount: 0 }]) {
+    const facts = readyFacts();
+    facts.lantern = lantern;
+    facts.linkage = { running: false, linked: 0, lastRunAt: null };
+    const result = evaluateReadiness(facts);
+    assert.deepEqual(result.items.map(function(entry) { return entry.key; }),
+      ['enabled', 'recordSets', 'searchIndex', 'terminology']);
+    assert.equal(result.ready, true);
+  }
+});
+
+test('with Lantern there are six steps, and all six must be ready', function() {
+  const result = evaluateReadiness(lanternFacts());
+  assert.deepEqual(result.items.map(function(entry) { return entry.key; }),
+    ['enabled', 'recordSets', 'searchIndex', 'terminology', 'lanternEndpoints', 'endpointLinkage']);
+  assert.equal(result.ready, true);
+});
+
+test('with Lantern and no endpoint list, the download is offered and linkage waits on it', function() {
+  const facts = lanternFacts();
+  facts.lantern.endpointCount = 0;
+  facts.linkage = { running: false, linked: 0, lastRunAt: null };
+  const result = evaluateReadiness(facts);
+  assert.equal(result.ready, false);
+  assert.equal(item(result, 'lanternEndpoints').state, 'missing');
+  assert.equal(item(result, 'lanternEndpoints').action, 'syncLanternEndpoints');
+  assert.equal(item(result, 'endpointLinkage').state, 'missing');
+  assert.equal(item(result, 'endpointLinkage').action, null);
+  assert.equal(item(result, 'endpointLinkage').blocked, true);
+});
+
+test('linkage waits on the record sets too', function() {
+  const facts = lanternFacts();
+  facts.counts.Organization = 0;
+  facts.linkage = { running: false, linked: 0, lastRunAt: null };
+  const entry = item(evaluateReadiness(facts), 'endpointLinkage');
+  assert.equal(entry.blocked, true);
+  assert.equal(entry.action, null);
+});
+
+test('with endpoints and record sets in place, linkage is offered', function() {
+  const facts = lanternFacts();
+  facts.linkage = { running: false, linked: 0, lastRunAt: null };
+  const entry = item(evaluateReadiness(facts), 'endpointLinkage');
+  assert.equal(entry.state, 'missing');
+  assert.equal(entry.action, 'linkEndpoints');
+  assert.equal(entry.blocked, false);
+});
+
+test('a running linkage shows in progress with no action', function() {
+  const facts = lanternFacts();
+  facts.linkage = { running: true, linked: 10, lastRunAt: null };
+  const entry = item(evaluateReadiness(facts), 'endpointLinkage');
+  assert.equal(entry.state, 'inProgress');
+  assert.equal(entry.action, null);
+});
+
+test('a finished run that linked nothing is not ready, and says so', function() {
+  const facts = lanternFacts();
+  facts.linkage = { running: false, linked: 0, lastRunAt: '2026-11-28T12:00:00Z' };
+  const entry = item(evaluateReadiness(facts), 'endpointLinkage');
+  assert.equal(entry.state, 'missing');
+  assert.equal(entry.action, 'linkEndpoints');
+  assert.match(entry.detail, /linked no organizations/);
+});
+
+test('a link count that could not be read is not ready', function() {
+  const facts = lanternFacts();
+  facts.linkage = { running: false, linked: -1, lastRunAt: '2026-11-28T12:00:00Z' };
+  assert.equal(item(evaluateReadiness(facts), 'endpointLinkage').state, 'missing');
+});
+
+test('a disabled import blocks the endpoint steps as well', function() {
+  const facts = lanternFacts();
+  facts.enabled = false;
+  const result = evaluateReadiness(facts);
+  for (const key of ['lanternEndpoints', 'endpointLinkage']) {
+    assert.equal(item(result, key).blocked, true, key);
+    assert.equal(item(result, key).action, null, key);
   }
 });
