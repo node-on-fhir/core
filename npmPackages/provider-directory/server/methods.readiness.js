@@ -18,6 +18,8 @@ import { DIRECTORY_RESOURCES } from '../lib/DirectoryCollections.js';
 import { evaluateReadiness, PICKER_SETS, isTerminologyId } from '../lib/directoryReadiness.mjs';
 import { getDirectoryState, readDirectoryCounts, readTempDirFacts } from './methods.directory.js';
 import { readSearchIndexStatus } from './methods.searchIndex.js';
+import { readLinkageStats } from './methods.linkage.js';
+import { Endpoints as CoreEndpoints } from '/imports/lib/schemas/SimpleSchemas/Endpoints.js';
 import { loadTerminology } from './terminologyLoader.js';
 import { requireSysadmin, userIsSysadmin } from './requireSysadmin.js';
 
@@ -45,14 +47,36 @@ function jobErrors(resources) {
   return errors;
 }
 
+// Endpoint resolution is the Lantern package's job, and it is optional. This
+// package never imports it: it only notices whether it is loaded, and counts
+// the endpoints Lantern tagged in the core Endpoints collection.
+function lanternIsLoaded() {
+  return typeof Package !== 'undefined' && Boolean(Package['@orbital/lantern']);
+}
+
+async function readLanternFacts() {
+  if (!lanternIsLoaded()) {
+    return null;
+  }
+  let endpointCount = 0;
+  try {
+    endpointCount = await CoreEndpoints.rawCollection().countDocuments(
+      { 'meta.tag.code': 'lantern' }, { maxTimeMS: 5000 });
+  } catch (error) {
+    log.warn('could not count Lantern endpoints', { error: error.message });
+  }
+  return { loaded: true, endpointCount: endpointCount };
+}
+
 Meteor.ServerMethods.define('providerDirectory.readiness', {
-  description: 'Whether the Provider Directory is ready to use, as a four-item checklist plus what the caller may fix.',
+  description: 'Whether the Provider Directory is ready to use, as a checklist (four items, six when the Lantern package is installed) plus what the caller may fix.',
   requireAuth: true,
   positionalParams: [],
   schemaObject: { type: 'object', properties: {} }
 }, async function (params, context) {
   const state = getDirectoryState();
   const tempFacts = readTempDirFacts();
+  const lantern = await readLanternFacts();
 
   const evaluation = evaluateReadiness({
     enabled: state.enabled,
@@ -65,7 +89,8 @@ Meteor.ServerMethods.define('providerDirectory.readiness', {
     downloaded: state.job.active ? [] : tempFacts.downloaded,
     disk: { freeBytes: tempFacts.freeBytes, totalBytes: tempFacts.totalBytes, neededBytes: null },
     releaseDate: tempFacts.releaseDate,
-    linkage: (typeof Package !== 'undefined' && Package['@orbital/lantern']) ? { available: true } : null
+    lantern: lantern,
+    linkage: lantern ? await readLinkageStats() : null
   });
 
   const canFix = await userIsSysadmin(context.userId);

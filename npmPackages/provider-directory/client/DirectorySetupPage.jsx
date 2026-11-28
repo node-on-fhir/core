@@ -1,7 +1,8 @@
 // npmPackages/provider-directory/client/DirectorySetupPage.jsx
 //
 // Shown instead of the Provider Directory until it is ready to use. Lists the
-// four requirements from providerDirectory.readiness with what is missing and,
+// requirements from providerDirectory.readiness (four, or six when the Lantern
+// package is installed) with what is missing and,
 // for a sysadmin, the button that fixes each one. Other signed-in users see
 // the same list without buttons.
 //
@@ -43,14 +44,24 @@ const ITEM_LABELS = {
   enabled: 'National Directory import is switched on',
   recordSets: 'National record sets are downloaded and installed',
   searchIndex: 'Search index is built',
-  terminology: 'Picker value sets are loaded'
+  terminology: 'Picker value sets are loaded',
+  lanternEndpoints: 'Lantern endpoint list is downloaded',
+  endpointLinkage: 'Organizations are linked to their endpoints'
 };
 
 const ACTION_LABELS = {
   fetchAndInstall: 'Download and install',
   install: 'Install downloaded files',
   backfillSearchIndex: 'Build search index',
-  loadTerminology: 'Load value sets'
+  loadTerminology: 'Load value sets',
+  syncLanternEndpoints: 'Download endpoints',
+  linkEndpoints: 'Link endpoints'
+};
+
+// Shown on a button while its call is in flight. The Lantern download is one
+// long call (tens of seconds), not a background job.
+const BUSY_LABELS = {
+  syncLanternEndpoints: 'Downloading…'
 };
 
 function errorText(error) {
@@ -120,7 +131,7 @@ function JobProgress(props) {
 }
 
 export function DirectorySetupPage(props) {
-  const { readiness, error, onRefresh } = props;
+  const { readiness, error, onRefresh, ready, onOpen } = props;
 
   const canFix = get(readiness, 'canFix') === true;
   const items = get(readiness, 'items', []);
@@ -238,6 +249,11 @@ export function DirectorySetupPage(props) {
         await Meteor.rpc('providerDirectory.backfillSearchIndex', {});
       } else if (action === 'loadTerminology') {
         await Meteor.rpc('providerDirectory.loadTerminology', {});
+      } else if (action === 'syncLanternEndpoints') {
+        // Provided by the Lantern package; this step only appears when it is installed.
+        await Meteor.rpc('lantern.syncAllEndpoints', {});
+      } else if (action === 'linkEndpoints') {
+        await Meteor.rpc('providerDirectory.linkEndpoints', { dryRun: false, prune: false });
       }
     } catch (rpcError) {
       setActionError(errorText(rpcError));
@@ -286,7 +302,9 @@ export function DirectorySetupPage(props) {
         <Card sx={{ maxWidth: 880, mx: 'auto', bgcolor: 'background.paper', color: 'text.primary' }}>
           <CardHeader
             title="Provider Directory setup"
-            subheader="The directory opens once every item below is in place."
+            subheader={ready
+              ? 'Everything is in place.'
+              : 'The directory can be opened once every item below is in place.'}
           />
           <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
 
@@ -332,7 +350,7 @@ export function DirectorySetupPage(props) {
                       </ListItemIcon>
                       <ListItemText
                         primary={ITEM_LABELS[item.key] || item.key}
-                        secondary={item.blocked ? 'Waiting on the item above.' : item.detail}
+                        secondary={item.blocked ? (item.key === 'endpointLinkage' ? item.detail : 'Waiting on the item above.') : item.detail}
                         primaryTypographyProps={{ color: item.blocked ? 'text.disabled' : 'text.primary' }}
                         secondaryTypographyProps={{ color: 'text.secondary', component: 'div' }}
                       />
@@ -346,7 +364,7 @@ export function DirectorySetupPage(props) {
                         onClick={function() { runAction(item); }}
                         sx={{ flexShrink: 0, alignSelf: { xs: 'stretch', sm: 'center' } }}
                       >
-                        {busyAction === item.action ? 'Starting…' : ACTION_LABELS[item.action]}
+                        {busyAction === item.action ? (BUSY_LABELS[item.action] || 'Starting…') : ACTION_LABELS[item.action]}
                       </Button>
                     ) : null}
                   </ListItem>
@@ -424,8 +442,19 @@ export function DirectorySetupPage(props) {
               </>
             ) : null}
 
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Divider />
+
+            <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, justifyContent: 'flex-end', alignItems: { sm: 'center' } }}>
               <Button id="directorySetupRefresh" color="inherit" sx={{ color: 'text.primary' }} onClick={function() { onRefresh(); }}>Check again</Button>
+              <Button
+                id="directorySetupOpen"
+                variant="contained"
+                color={ready ? 'success' : 'primary'}
+                disabled={!ready}
+                onClick={function() { if (typeof onOpen === 'function') { onOpen(); } }}
+              >
+                Open Provider Directory
+              </Button>
             </Box>
           </CardContent>
         </Card>
