@@ -384,9 +384,10 @@ export async function readDirectoryCounts() {
   return counts;
 }
 
-// Free space where downloads land, and the release date of the downloaded
-// files: read from the marker directoryFetch writes, else from dated file
-// names. Both are best effort: null when they cannot be read.
+// What is on disk where downloads land: free and total space, the release
+// date of the downloaded files (from the marker directoryFetch writes, else
+// from dated file names) and which record sets have a finished download.
+// All best effort: null or empty when they cannot be read.
 
 export function readTempDirFacts() {
   const dir = tempDir();
@@ -396,22 +397,27 @@ export function readTempDirFacts() {
   }
 
   let freeBytes = null;
+  let totalBytes = null;
   if (typeof fs.statfsSync === 'function') {
     try {
       const stats = fs.statfsSync(probe);
       freeBytes = stats.bsize * stats.bavail;
+      totalBytes = stats.bsize * stats.blocks;
     } catch (error) {
       freeBytes = null;
+      totalBytes = null;
     }
   }
 
   let releaseDate = null;
+  let expectedSizes = {};
   if (fs.existsSync(dir)) {
     try {
       const markerPath = path.join(dir, RELEASE_MARKER_FILE);
       if (fs.existsSync(markerPath)) {
         const marker = JSON.parse(fs.readFileSync(markerPath, 'utf8'));
         releaseDate = get(marker, 'releaseDate', null) || null;
+        expectedSizes = get(marker, 'sizes', {}) || {};
       }
       if (!releaseDate) {
         fs.readdirSync(dir).forEach(function (name) {
@@ -426,7 +432,23 @@ export function readTempDirFacts() {
       releaseDate = null;
     }
   }
-  return { freeBytes: freeBytes, releaseDate: releaseDate };
+  // Record sets with a finished download waiting to be installed. Where the
+  // expected size was recorded, a file of any other size is a partial download
+  // and does not count.
+  const downloaded = [];
+  KNOWN_RESOURCE_NAMES.forEach(function (resourceName) {
+    try {
+      const filePath = findTempFile(dir, resourceName);
+      if (!filePath) { return; }
+      const expected = expectedSizes[resourceName];
+      if (typeof expected === 'number' && expected > 0 && fs.statSync(filePath).size !== expected) { return; }
+      downloaded.push(resourceName);
+    } catch (error) {
+      // unreadable: treat as not downloaded
+    }
+  });
+
+  return { freeBytes: freeBytes, totalBytes: totalBytes, releaseDate: releaseDate, downloaded: downloaded };
 }
 
 // rpc-migration (Loop 1): converted to Meteor.ServerMethods.define (global
@@ -486,7 +508,16 @@ Meteor.ServerMethods.define('providerDirectory.directoryFetch', {
   const manifest = await loadManifest();
   try {
     fs.writeFileSync(path.join(dir, RELEASE_MARKER_FILE),
-      JSON.stringify({ releaseDate: get(manifest, 'release_date', null), fetchedAt: new Date().toISOString() }));
+      JSON.stringify({
+        releaseDate: get(manifest, 'release_date', null),
+        fetchedAt: new Date().toISOString(),
+        // Expected size of each compressed file, so a later check can tell a
+        // finished download from a partial one.
+        sizes: manifest.files.reduce(function (sizes, f) {
+          sizes[get(f, 'resource_name')] = get(f, 'compressed_bytes', null);
+          return sizes;
+        }, {})
+      }));
   } catch (error) {
     console.warn('[provider-directory] could not record the release date of this download', error.message);
   }

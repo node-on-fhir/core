@@ -34,7 +34,7 @@ function errorText(error) {
 }
 
 export function UmlsKeyGuard(props) {
-  const { children } = props;
+  const { children, lead } = props;
 
   const [status, setStatus] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -107,6 +107,9 @@ export function UmlsKeyGuard(props) {
           Using the UMLS key from {SOURCE_LABELS[get(status, 'source')] || 'the server'}
           {get(status, 'keySuffix') ? ' (ending ' + get(status, 'keySuffix') + ')' : ''}.
         </Typography>
+        {lead ? (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{lead}</Typography>
+        ) : null}
         {notice ? <Alert severity="warning" sx={{ mb: 1 }}>{notice}</Alert> : null}
         {typeof children === 'function' ? children(status) : children}
       </Box>
@@ -115,15 +118,12 @@ export function UmlsKeyGuard(props) {
 
   return (
     <Box id="umlsKeyGuard" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <Typography variant="body2" color="text.primary">
-        This needs a UMLS key from the National Library of Medicine. Keys are issued
-        to one person each, so the app does not come with one. Yours is saved to your
-        account on this server and is not shown again.
-      </Typography>
       <Typography variant="body2" color="text.secondary">
-        Sign in at{' '}
-        <Link href="https://uts.nlm.nih.gov/uts/" target="_blank" rel="noopener noreferrer" color="text.primary" underline="always">uts.nlm.nih.gov</Link>
-        {' '}and open My Profile to find your API key.
+        {lead ? lead + ' ' : ''}
+        It needs a UMLS key, which the National Library of Medicine issues to one person at a
+        time, so the app does not come with one. Find yours under My Profile at{' '}
+        <Link href="https://uts.nlm.nih.gov/uts/" target="_blank" rel="noopener noreferrer" color="text.primary" underline="always">uts.nlm.nih.gov</Link>.
+        It is saved to your account on this server and is not shown again.
       </Typography>
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, alignItems: { sm: 'flex-start' } }}>
         <TextField

@@ -68,7 +68,14 @@ function recordSetsItem(facts) {
     };
   }
 
+  // Files that are already downloaded do not need downloading again.
+  const downloaded = Array.isArray(facts.downloaded) ? facts.downloaded : [];
+  const readyToInstall = empty.length > 0 && empty.every(function(name) { return downloaded.indexOf(name) !== -1; });
+
   let detail = (names.length - empty.length) + ' of ' + names.length + ' record sets are loaded. Missing: ' + empty.join(', ') + '.';
+  if (readyToInstall) {
+    detail += ' The files are already downloaded and ready to install.';
+  }
   const errors = (facts.job && facts.job.errors) || {};
   const errorNames = Object.keys(errors);
   if (errorNames.length > 0) {
@@ -76,7 +83,14 @@ function recordSetsItem(facts) {
       return name + ': ' + errors[name];
     }).join('; ') + '.';
   }
-  return { key: 'recordSets', state: 'missing', detail: detail, action: 'fetchAndInstall', blocked: false };
+  return {
+    key: 'recordSets',
+    state: 'missing',
+    detail: detail,
+    action: readyToInstall ? 'install' : 'fetchAndInstall',
+    resourceNames: readyToInstall ? empty : names,
+    blocked: false
+  };
 }
 
 function searchIndexItem(facts) {
@@ -130,6 +144,7 @@ export function evaluateReadiness(facts) {
     info: {
       disk: {
         freeBytes: typeof disk.freeBytes === 'number' ? disk.freeBytes : null,
+        totalBytes: typeof disk.totalBytes === 'number' ? disk.totalBytes : null,
         neededBytes: typeof disk.neededBytes === 'number' ? disk.neededBytes : null,
         short: isDiskShort(disk.freeBytes, disk.neededBytes)
       },
@@ -140,8 +155,14 @@ export function evaluateReadiness(facts) {
 }
 
 // The setup page runs "download, then install" as two server jobs. Given which
-// half it is waiting on and the server's job progress, say what to do next.
-export function nextSequenceStep(sequence, progress) {
+// half it is waiting on, the server's job progress and the record sets it
+// asked for, say what to do next.
+//
+// A half counts as finished only when every requested record set has reached
+// that half's end phase ('downloaded' or 'installed'). "No job is active" is
+// not enough: that is also what progress looks like before the job has been
+// seen to start, and acting on it then abandons the sequence.
+export function nextSequenceStep(sequence, progress, resourceNames) {
   if (!sequence) {
     return { step: 'done', errors: [] };
   }
@@ -150,11 +171,19 @@ export function nextSequenceStep(sequence, progress) {
     return { step: 'wait', errors: [] };
   }
   const resources = state.resources || {};
-  const errors = Object.keys(resources)
+  const names = (Array.isArray(resourceNames) && resourceNames.length > 0) ? resourceNames : Object.keys(resources);
+  const errors = names
     .filter(function(name) { return resources[name] && resources[name].phase === 'error'; })
     .map(function(name) { return name + ': ' + (resources[name].error || 'failed'); });
   if (errors.length > 0) {
     return { step: 'failed', errors: errors };
+  }
+  const endPhase = sequence === 'fetching' ? 'downloaded' : 'installed';
+  const finished = names.length > 0 && names.every(function(name) {
+    return resources[name] && resources[name].phase === endPhase;
+  });
+  if (!finished) {
+    return { step: 'wait', errors: [] };
   }
   return { step: sequence === 'fetching' ? 'install' : 'done', errors: [] };
 }
