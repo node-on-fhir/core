@@ -94,7 +94,7 @@ export function UmlsKeyGuard(props) {
   if (!status) {
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1 }} id="umlsKeyGuardLoading">
-        <CircularProgress size={16} />
+        <CircularProgress size={16} color="inherit" sx={{ color: 'text.secondary' }} />
         <Typography variant="body2" color="text.secondary">Checking for a UMLS key…</Typography>
       </Box>
     );
@@ -122,7 +122,7 @@ export function UmlsKeyGuard(props) {
       </Typography>
       <Typography variant="body2" color="text.secondary">
         Sign in at{' '}
-        <Link href="https://uts.nlm.nih.gov/uts/" target="_blank" rel="noopener noreferrer">uts.nlm.nih.gov</Link>
+        <Link href="https://uts.nlm.nih.gov/uts/" target="_blank" rel="noopener noreferrer" color="text.primary" underline="always">uts.nlm.nih.gov</Link>
         {' '}and open My Profile to find your API key.
       </Typography>
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, alignItems: { sm: 'flex-start' } }}>

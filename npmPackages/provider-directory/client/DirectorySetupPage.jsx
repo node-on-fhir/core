@@ -79,7 +79,7 @@ function ItemIcon(props) {
     return <CheckCircleIcon sx={{ color: 'success.main' }} />;
   }
   if (item.state === 'inProgress') {
-    return <CircularProgress size={22} />;
+    return <CircularProgress size={22} color="inherit" sx={{ color: 'text.secondary' }} />;
   }
   return <ErrorOutlineIcon sx={{ color: 'warning.main' }} />;
 }
@@ -353,7 +353,7 @@ export function DirectorySetupPage(props) {
               ) : null}
             </Box>
 
-            {readiness ? (
+            {readiness && canFix ? (
               <>
                 <Divider />
                 <Box id="directorySetupNlm" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -392,7 +392,7 @@ export function DirectorySetupPage(props) {
             ) : null}
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Button id="directorySetupRefresh" onClick={function() { onRefresh(); }}>Check again</Button>
+              <Button id="directorySetupRefresh" color="inherit" sx={{ color: 'text.primary' }} onClick={function() { onRefresh(); }}>Check again</Button>
             </Box>
           </CardContent>
         </Card>
