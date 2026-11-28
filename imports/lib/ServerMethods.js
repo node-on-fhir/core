@@ -174,10 +174,12 @@ async function runPipeline(entry, params, context) {
     emitPhiAudit(entry, params, context);
   }
 
-  // 6. Dispatch, timed; params redacted in logs for phi methods
+  // 6. Dispatch, timed; params redacted in logs for phi methods and for
+  // methods that take a secret (options.sensitive, e.g. userApiKeys.save).
   const startedAt = Date.now();
+  const redactParams = options.phi === true || options.sensitive === true;
   try {
-    log.debug('rpc start', { method: entry.name, transport: context.transport, params: options.phi === true ? { redacted: true } : params });
+    log.debug('rpc start', { method: entry.name, transport: context.transport, params: redactParams ? { redacted: true } : params });
   } catch (logError) {
     // logging must never fail the call
   }

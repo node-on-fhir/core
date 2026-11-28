@@ -72,6 +72,8 @@ Meteor.ServerMethods.define('userApiKeys.list', {
 Meteor.ServerMethods.define('userApiKeys.save', {
   description: 'Save (upsert) an API key on the current user\'s profile. Known providers keep one slot each; custom entries upsert by keyId.',
   requireAuth: true,
+  // The params carry the key itself: keep them out of the rpc debug log.
+  sensitive: true,
   schemaObject: {
     type: 'object',
     properties: {
