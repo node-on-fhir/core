@@ -35,6 +35,7 @@ import {
   matchOrgTier1,
   passesLocalityGuard
 } from '../lib/OrgEndpointLinkage.js';
+import { pickLinkedCount } from '../lib/directoryReadiness.mjs';
 import { requireSysadmin } from './requireSysadmin.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('provider-directory') : console);
@@ -240,9 +241,13 @@ Meteor.ServerMethods.define('providerDirectory.linkEndpoints', {
 export async function readLinkageStats() {
   const Organizations = getDirectoryCollection('Organization');
   const raw = Organizations.rawCollection();
-  const [linked, launchableLinked] = await Promise.all([
-    raw.countDocuments({ _linkage: { $exists: true } }, { maxTimeMS: 5000 }).catch(function () { return -1; }),
-    raw.countDocuments({ '_linkage.patientLaunchable': true }, { maxTimeMS: 5000 }).catch(function () { return -1; })
+  // Both counts go through the sparse `_linkage.runId` index (only linked
+  // orgs carry it). Counting on `_linkage` itself is a full scan of the
+  // organization collection, which on the national set (2M rows) runs far
+  // past the time limit and reported "nothing linked" after a good run.
+  const [counted, launchableLinked] = await Promise.all([
+    raw.countDocuments({ '_linkage.runId': { $exists: true } }, { maxTimeMS: 5000 }).catch(function () { return -1; }),
+    raw.countDocuments({ '_linkage.runId': { $exists: true }, '_linkage.patientLaunchable': true }, { maxTimeMS: 5000 }).catch(function () { return -1; })
   ]);
   let data = null;
   const ServerConfiguration = get(global, 'Collections.ServerConfiguration');
@@ -250,6 +255,7 @@ export async function readLinkageStats() {
     const doc = await ServerConfiguration.findOneAsync({ configType: CONFIG_TYPE });
     data = get(doc, 'data', null);
   }
+  const linked = pickLinkedCount(counted, get(data, 'progress', null));
   return {
     running: linking,
     linked: linked,

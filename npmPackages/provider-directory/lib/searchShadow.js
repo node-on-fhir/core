@@ -145,9 +145,24 @@ export function nameLowerPipeline(resourceName) {
 
 // Which docs still need the shadow — drives both the backfill updateMany and
 // the omniSearch readiness probe (ready when this matches zero docs).
+//
+// Practitioner: only names carrying a text or a family can be stamped
+// (stampNameShadow / nameLowerPipeline skip given-only names), so only those
+// count as missing. Counting every non-empty name array left given-only
+// practitioners "missing" forever and the search index never read as built.
 export function backfillFilter(resourceName) {
   if (resourceName === 'Practitioner') {
-    return { name: { $type: 'array', $ne: [] }, nameLower: { $exists: false } };
+    return {
+      name: {
+        $elemMatch: {
+          $or: [
+            { text: { $type: 'string', $ne: '' } },
+            { family: { $type: 'string', $ne: '' } }
+          ]
+        }
+      },
+      nameLower: { $exists: false }
+    };
   }
   return { name: { $type: 'string' }, nameLower: { $exists: false } };
 }
