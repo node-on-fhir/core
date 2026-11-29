@@ -14,6 +14,7 @@ import './methods.searchIndex.js';
 import './methods.linkage.js';
 import './methods.readiness.js';
 import './methods.umls.js';
+import './methods.preferences.js';
 import './startup.indexes.js';
 import './https.js';
 import './hooks.js';

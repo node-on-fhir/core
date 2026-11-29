@@ -33,6 +33,22 @@ import { SpiderScanLine, useSpiderScanning, withSpiderScanning } from '/imports/
 import { buildPageModeTheme } from '/imports/ui/theme/pageModeTheme.js';
 import { PAGE_MODE, SANDBOX_ENDPOINTS } from '/imports/lib/SessionKeys.js';
 import { getBackgroundEntry } from '/imports/ui/themeBackgrounds.js';
+import {
+  PREFERENCES_PATH,
+  normalizePreferences,
+  orderBands,
+  visibleRowCount,
+  scrollRowCount
+} from '../lib/directoryPreferences.mjs';
+import { DirectoryViewOptions } from './DirectoryViewOptions.jsx';
+
+// "Fetch patients ▸" hands off to /patient-fetch, which needs a clinician
+// account and is not working out of the box. Off until that path is sorted.
+const FETCH_PATIENTS_ENABLED = false;
+
+// Height of one result row (13px padding top and bottom around a 34px sigil),
+// used to size the scrolling list in "scroll in place" mode.
+const ROW_HEIGHT_PX = 61;
 
 const log = (Meteor.Logger ? Meteor.Logger.for('DirectoryConsole') : console);
 
@@ -459,7 +475,7 @@ function EndpointFetchPanel({ endpointId, address, name, accent }) {
           {probing ? 'Probing…' : (conformance ? 'Re-probe' : 'Probe endpoint')}
         </Button>
 
-        {address && pacioInstalled ? (
+        {FETCH_PATIENTS_ENABLED && address && pacioInstalled ? (
           <Button
             variant="outlined" size="small" sx={btnSx}
             onClick={function() {
@@ -590,8 +606,41 @@ function StatusChip({ status }) {
   );
 }
 
-function ResultBand({ band, config, revealIndex, onLoadMore, loadingMore }) {
+const BAND_FOOTER_STYLE = {
+  display: 'block', width: '100%', background: 'transparent',
+  border: '1px dashed var(--hairline)', cursor: 'pointer',
+  padding: '10px 0', marginTop: '6px',
+  fontFamily: 'var(--mono)', fontSize: '10px', letterSpacing: '0.24em'
+};
+
+// One section of results. `preferences` (lib/directoryPreferences.mjs) decides
+// whether it starts open, how many rows show, and whether a long section grows
+// through a button or scrolls in place. `jump` ({ resourceName, n }) is the
+// jump strip asking this section to open and scroll into view.
+function ResultBand({ band, config, revealIndex, onLoadMore, loadingMore, preferences, jump }) {
+  const prefs = normalizePreferences(preferences);
   const [expandedId, setExpandedId] = useState(null);
+  const [open, setOpen] = useState(prefs.sectionsExpanded);
+  const [revealed, setRevealed] = useState(false);
+  const rootRef = useRef(null);
+
+  // Changing the preference applies to the sections already on screen.
+  useEffect(function() {
+    setOpen(prefs.sectionsExpanded);
+  }, [prefs.sectionsExpanded]);
+  useEffect(function() {
+    setRevealed(false);
+  }, [prefs.rowLimit, prefs.overflow]);
+
+  const jumpCount = (jump && jump.resourceName === band.resourceName) ? jump.n : 0;
+  useEffect(function() {
+    if (!jumpCount) { return; }
+    setOpen(true);
+    if (rootRef.current && rootRef.current.scrollIntoView) {
+      rootRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [jumpCount]);
+
   const hitsById = {};
   (band.hits || []).forEach(function(hit) { hitsById[get(hit, '_id')] = hit; });
   const rows = (band.hits || []).map(function(hit) { return flattenHit(band.resourceName, hit); });
@@ -601,10 +650,28 @@ function ResultBand({ band, config, revealIndex, onLoadMore, loadingMore }) {
   // via LOAD MORE (single-band skip pages, deduped on append).
   const hasMore = band.matchCount > rows.length;
 
+  const shownCount = visibleRowCount(rows.length, prefs, revealed);
+  const shownRows = rows.slice(0, shownCount);
+  const hiddenCount = rows.length - shownCount;
+  const scrollRows = scrollRowCount(prefs);
+  const scrolling = scrollRows !== null && rows.length > scrollRows;
+  const canShowFewer = revealed && prefs.overflow === 'showMore' && prefs.rowLimit !== 0 && rows.length > prefs.rowLimit;
+
   return (
-    <Box className="gc-boot" sx={{ animationDelay: (revealIndex * 120) + 'ms', mb: 4 }}>
-      {/* Band header */}
-      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, mb: 0.5 }}>
+    <Box ref={rootRef} className="gc-boot" data-band={band.resourceName}
+      sx={{ animationDelay: (revealIndex * 120) + 'ms', mb: open ? 4 : 2, scrollMarginTop: '16px' }}>
+      {/* Band header — press to fold or unfold the section */}
+      <Box
+        component="button"
+        type="button"
+        aria-expanded={open}
+        onClick={function() { setOpen(!open); }}
+        sx={{
+          all: 'unset', boxSizing: 'border-box', cursor: 'pointer', width: '100%',
+          display: 'flex', alignItems: 'baseline', gap: 1.5, mb: 0.5,
+          '&:focus-visible': { outline: '1px solid var(--amber)', outlineOffset: '4px' }
+        }}
+      >
         <Box component="span" sx={{ color: config.accent, fontSize: '15px', lineHeight: 1 }}>{config.sigil}</Box>
         <Box component="span" sx={{
           fontFamily: 'var(--display)', fontWeight: 700, fontSize: '15px',
@@ -618,6 +685,11 @@ function ResultBand({ band, config, revealIndex, onLoadMore, loadingMore }) {
         }}>
           — {band.matchCount ? (countLabel + ' ' + config.unit) : 'BAND SILENT'}
         </Box>
+        <Box component="span" sx={{
+          ml: 'auto', fontFamily: 'var(--mono)', fontSize: '9.5px', letterSpacing: '0.2em', color: 'var(--ink-dim)'
+        }}>
+          {open ? 'FOLD ▾' : 'UNFOLD ▸'}
+        </Box>
       </Box>
       <Box className="gc-rule" sx={{
         height: '1px', mb: 1,
@@ -625,7 +697,12 @@ function ResultBand({ band, config, revealIndex, onLoadMore, loadingMore }) {
         animationDelay: (revealIndex * 120 + 150) + 'ms'
       }} />
 
+      <Collapse in={open} unmountOnExit>
       {/* Rows */}
+      <Box sx={scrolling ? {
+        maxHeight: (scrollRows * ROW_HEIGHT_PX) + 'px', overflowY: 'auto', overflowX: 'hidden',
+        border: '1px solid var(--hairline)'
+      } : undefined}>
       {rows.length === 0 ? (
         <Box sx={{
           fontFamily: 'var(--mono)', fontSize: '11px', letterSpacing: '0.14em',
@@ -633,13 +710,13 @@ function ResultBand({ band, config, revealIndex, onLoadMore, loadingMore }) {
         }}>
           NO RETURNS ON THIS BAND
         </Box>
-      ) : rows.map(function(row, index) {
+      ) : shownRows.map(function(row, index) {
         const isOpen = expandedId === row._id;
         return (
           <Box key={row._id}>
             <button
               className="gc-row gc-row-btn"
-              style={{ animationDelay: (revealIndex * 120 + 150 + index * 60) + 'ms' }}
+              style={{ animationDelay: (revealIndex * 120 + 150 + Math.min(index, 10) * 60) + 'ms' }}
               aria-expanded={isOpen}
               onClick={function() {
                 log.info('reveal', { resourceType: band.resourceName, id: row._id, open: !isOpen });
@@ -693,25 +770,45 @@ function ResultBand({ band, config, revealIndex, onLoadMore, loadingMore }) {
           </Box>
         );
       })}
+      </Box>
 
-      {hasMore && onLoadMore ? (
+      {hiddenCount > 0 ? (
+        <button
+          type="button"
+          onClick={function() { setRevealed(true); }}
+          style={Object.assign({}, BAND_FOOTER_STYLE, { color: config.accent, opacity: 0.9 })}
+        >
+          {'SHOW ALL ▸ SHOWING ' + shownCount.toLocaleString() + ' OF ' + countLabel + ' ' + config.unit}
+        </button>
+      ) : null}
+
+      {canShowFewer ? (
+        <button
+          type="button"
+          onClick={function() { setRevealed(false); }}
+          style={Object.assign({}, BAND_FOOTER_STYLE, { color: 'var(--ink-dim)' })}
+        >
+          {'SHOW FEWER ▴'}
+        </button>
+      ) : null}
+
+      {/* The next server page is offered once every fetched row is on screen. */}
+      {hiddenCount === 0 && hasMore && onLoadMore ? (
         <button
           type="button"
           onClick={function() { onLoadMore(band.resourceName); }}
           disabled={!!loadingMore}
-          style={{
-            display: 'block', width: '100%', background: 'transparent',
-            border: '1px dashed var(--hairline)', cursor: loadingMore ? 'wait' : 'pointer',
-            padding: '10px 0', marginTop: '6px',
-            fontFamily: 'var(--mono)', fontSize: '10px', letterSpacing: '0.24em',
+          style={Object.assign({}, BAND_FOOTER_STYLE, {
+            cursor: loadingMore ? 'wait' : 'pointer',
             color: config.accent, opacity: loadingMore ? 0.5 : 0.9
-          }}
+          })}
         >
           {loadingMore
             ? 'ACQUIRING…'
             : 'LOAD MORE ▸ SHOWING ' + rows.length.toLocaleString() + ' OF ' + countLabel + ' ' + config.unit}
         </button>
       ) : null}
+      </Collapse>
     </Box>
   );
 }
@@ -794,7 +891,42 @@ export function DirectoryConsole() {
 
   const [query, setQuery] = useState('');
   const [facets, setFacets] = useState({ city: '', state: '', postalCode: '' });
-  const [showFacets, setShowFacets] = useState(false);
+  // View preferences: saved on the person's profile, changed from the view
+  // options drawer. `localPrefs` holds this visit's choices so the page
+  // responds at once (and still works when nobody is signed in).
+  const savedPrefsJson = useTracker(function() {
+    return JSON.stringify(get(Meteor.user(), PREFERENCES_PATH, null));
+  }, []);
+  const signedIn = useTracker(function() { return !!Meteor.userId(); }, []);
+  const [localPrefs, setLocalPrefs] = useState({});
+  const [prefsError, setPrefsError] = useState(null);
+  const prefs = useMemo(function() {
+    return normalizePreferences(Object.assign({}, JSON.parse(savedPrefsJson) || {}, localPrefs));
+  }, [savedPrefsJson, localPrefs]);
+
+  const updatePreferences = useCallback(async function(patch) {
+    setLocalPrefs(function(current) { return Object.assign({}, current, patch); });
+    setPrefsError(null);
+    if (!Meteor.userId()) {
+      log.debug('view preference kept for this visit only (not signed in)', { patch: patch });
+      return;
+    }
+    try {
+      await Meteor.rpc('providerDirectory.savePreferences', patch);
+    } catch (error) {
+      log.warn('could not save directory preferences', { error: get(error, 'reason', error.message) });
+      setPrefsError(get(error, 'reason', error.message));
+    }
+  }, []);
+
+  const [showViewOptions, setShowViewOptions] = useState(false);
+  const [jump, setJump] = useState(null);
+
+  // Null until the person toggles the drawer themselves; until then the
+  // saved preference decides.
+  const [facetsToggled, setFacetsToggled] = useState(null);
+  const showFacets = facetsToggled === null ? prefs.showPrecisionScan : facetsToggled;
+  const setShowFacets = setFacetsToggled;
   const [totals, setTotals] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [bands, setBands] = useState(null);          // null = no search yet
@@ -1085,8 +1217,27 @@ export function DirectoryConsole() {
                       ? <>RETURN IN <Box component="span" sx={{ color: 'var(--amber)' }}>{scanMs}ms</Box></>
                       : 'AWAITING QUERY'}
               </Box>
+              <Box sx={{ display: 'flex', gap: 3 }}>
               <Box
                 component="button"
+                id="directoryViewOptionsToggle"
+                aria-expanded={showViewOptions}
+                onClick={function() { setShowViewOptions(!showViewOptions); }}
+                sx={{
+                  all: 'unset', cursor: 'pointer', fontFamily: 'var(--mono)', fontSize: '9.5px',
+                  letterSpacing: '0.2em', color: showViewOptions ? 'var(--amber)' : 'var(--ink-dim)',
+                  '&:hover': { color: 'var(--amber)' }
+                }}
+              >
+                <Box component="span" sx={{
+                  display: 'inline-block', transition: 'transform 0.2s ease',
+                  transform: showViewOptions ? 'rotate(90deg)' : 'none', mr: 0.8
+                }}>▸</Box>
+                VIEW OPTIONS
+              </Box>
+              <Box
+                component="button"
+                aria-expanded={showFacets}
                 onClick={function() { setShowFacets(!showFacets); }}
                 sx={{
                   all: 'unset', cursor: 'pointer', fontFamily: 'var(--mono)', fontSize: '9.5px',
@@ -1100,7 +1251,18 @@ export function DirectoryConsole() {
                 }}>▸</Box>
                 PRECISION SCAN
               </Box>
+              </Box>
             </Box>
+
+            {/* view-options drawer */}
+            <Collapse in={showViewOptions} unmountOnExit>
+              <DirectoryViewOptions
+                preferences={prefs}
+                onChange={updatePreferences}
+                signedIn={signedIn}
+                saveError={prefsError}
+              />
+            </Collapse>
 
             {/* precision-scan drawer */}
             <Collapse in={showFacets}>
@@ -1130,6 +1292,36 @@ export function DirectoryConsole() {
                 })}
               </Box>
             </Collapse>
+
+            {/* jump strip — every section and its count at a glance; press
+                one to open it and bring it into view. */}
+            {bands !== null ? (
+              <Box id="directoryJumpStrip" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 2 }}>
+                {orderBands(bands, prefs).map(function(band) {
+                  const config = BAND_CONFIG[band.resourceName];
+                  if (!config) { return null; }
+                  const silent = !band.matchCount;
+                  return (
+                    <button
+                      key={band.resourceName}
+                      type="button"
+                      className="gc-chip-btn"
+                      disabled={silent}
+                      style={silent ? { opacity: 0.45, cursor: 'default' } : undefined}
+                      onClick={function() {
+                        setJump(function(current) {
+                          return { resourceName: band.resourceName, n: get(current, 'n', 0) + 1 };
+                        });
+                      }}
+                    >
+                      <span style={{ color: config.accent, marginRight: '8px' }}>{config.sigil}</span>
+                      {config.label}{' '}
+                      {band.matchCount >= 1000 ? '1,000+' : band.matchCount.toLocaleString()}
+                    </button>
+                  );
+                })}
+              </Box>
+            ) : null}
           </Box>
 
           {/* ---- results / idle state ---- */}
@@ -1142,6 +1334,7 @@ export function DirectoryConsole() {
                 band={sandboxBand}
                 config={SANDBOX_BAND_CONFIG}
                 revealIndex={0}
+                preferences={prefs}
               />
             ) : null}
             {bands === null ? (
@@ -1163,7 +1356,7 @@ export function DirectoryConsole() {
                 </Box>
               </Box>
             ) : (
-              bands.map(function(band, index) {
+              orderBands(bands, prefs).map(function(band, index) {
                 const config = BAND_CONFIG[band.resourceName];
                 if (!config) { return null; }
                 return (
@@ -1174,6 +1367,8 @@ export function DirectoryConsole() {
                     revealIndex={index}
                     onLoadMore={loadMore}
                     loadingMore={loadingMoreBand === band.resourceName}
+                    preferences={prefs}
+                    jump={jump}
                   />
                 );
               })

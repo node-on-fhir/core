@@ -56,9 +56,12 @@ export function DirectoryConfigurationGuard(props) {
 
   if (state.status === 'loading') {
     return (
-      <Box id="directoryReadinessLoading" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, pt: 12 }}>
-        <CircularProgress size={28} />
-        <Typography variant="body2" sx={{ color: 'text.secondary' }}>Checking the Provider Directory…</Typography>
+      <Box id="directoryReadinessLoading" sx={{
+        height: '100%', display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center', gap: 3, px: 2, textAlign: 'center'
+      }}>
+        <CircularProgress size={44} />
+        <Typography variant="h5" sx={{ color: 'text.secondary' }}>Checking the Provider Directory…</Typography>
       </Box>
     );
   }
