@@ -94,8 +94,17 @@ test('backfillFilter selects docs with a string name but no shadow', () => {
     nameLower: { $exists: false }
   });
   // Practitioner: name is an array of HumanName
+  // Practitioner: name is an array of HumanName. Only a name with a text or
+  // a family can be stamped, so a given-only practitioner is not "missing".
   assert.deepEqual(backfillFilter('Practitioner'), {
-    name: { $type: 'array', $ne: [] },
+    name: {
+      $elemMatch: {
+        $or: [
+          { text: { $type: 'string', $ne: '' } },
+          { family: { $type: 'string', $ne: '' } }
+        ]
+      }
+    },
     nameLower: { $exists: false }
   });
 });
