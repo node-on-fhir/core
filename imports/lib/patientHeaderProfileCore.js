@@ -148,7 +148,7 @@ function buildDefaultProfile(policy) {
   fields.push('phone');
   return {
     id: DEFAULT_PROFILE_ID,
-    title: 'Installation default',
+    title: 'Installation',
     description: 'The header as this installation is configured to show it.',
     fields: normalizeFields(fields)
   };

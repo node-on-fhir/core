@@ -101,7 +101,7 @@ test('listProfiles: built-in first, then configured in order; bad and clashing e
     { title: 'broken' }
   ], {});
   assert.deepEqual(profiles.map(function(profile) { return profile.id; }), [DEFAULT_PROFILE_ID, 'b', 'a']);
-  assert.equal(profiles[0].title, 'Installation default');
+  assert.equal(profiles[0].title, 'Installation');
   assert.equal(profiles[1].title, 'B');
   assert.equal(listProfiles(undefined, {}).length, 1);
 });
