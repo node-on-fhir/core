@@ -52,6 +52,15 @@ async function getUserApiKeys(userId) {
   return get(user, 'apiKeys', []);
 }
 
+// Server-side read of one provider's saved key for another server module
+// (e.g. image generation). Never return this to a client.
+export async function getApiKeyForProvider(userId, provider) {
+  if (!userId || !provider) { return ''; }
+  const keys = await getUserApiKeys(userId);
+  const entry = keys.find(function(candidate) { return candidate.provider === provider; });
+  return String(get(entry, 'value', ''));
+}
+
 Meteor.ServerMethods.define('userApiKeys.list', {
   description: 'List the current user\'s saved API keys with masked values.',
   requireAuth: true,

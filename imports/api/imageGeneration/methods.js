@@ -15,6 +15,11 @@ const {
   portraitHistoryQuery, PORTRAIT_TYPE_CODE
 } = portraitHistoryModule;
 
+import { ImageGeneration } from './ImageGeneration.js';
+import { getApiKeyForProvider } from '../userApiKeys/methods.js';
+import portraitPromptModule from '../../../server/lib/portraitPrompt.js';
+const { composePortraitPrompt } = portraitPromptModule;
+
 const log = (Meteor.Logger ? Meteor.Logger.for('Portraits') : console);
 
 function summarize(documentReference) {
@@ -114,4 +119,129 @@ Meteor.ServerMethods.define('portraits.restore', {
     now: new Date()
   }));
   return { restored: true, documentReferenceId: newId };
+});
+
+// ── Generation ─────────────────────────────────────────────────────────────
+
+function imageGenerationSettings() {
+  return {
+    enabled: get(Meteor, 'settings.public.imageGeneration.enabled', false) === true,
+    allowReferencePhoto: get(Meteor, 'settings.public.imageGeneration.allowReferencePhoto', false) === true,
+    houseStyleName: String(get(Meteor, 'settings.public.imageGeneration.houseStyleName', '') || ''),
+    houseStyle: String(get(Meteor, 'settings.private.imageGeneration.houseStyle', '') || ''),
+    model: String(get(Meteor, 'settings.private.imageGeneration.model', '') || '')
+  };
+}
+
+Meteor.ServerMethods.define('imageGeneration.status', {
+  description: 'Whether portrait generation is available to the current user (feature flag, provider, saved key).',
+  requireAuth: true,
+  schemaObject: { type: 'object', properties: {} }
+}, async function(params, context) {
+  const settings = imageGenerationSettings();
+  const provider = ImageGeneration.getProvider();
+  const keyProvider = get(provider, 'keyProvider', '');
+  const key = (provider && keyProvider) ? await getApiKeyForProvider(context.userId, keyProvider) : '';
+  return {
+    enabled: settings.enabled,
+    hasProvider: Boolean(provider),
+    hasKey: provider ? (keyProvider ? Boolean(key) : true) : false,
+    allowReferencePhoto: settings.allowReferencePhoto,
+    houseStyleName: settings.houseStyleName,
+    keyProvider: keyProvider
+  };
+});
+
+Meteor.ServerMethods.define('imageGeneration.generatePortrait', {
+  description: 'Generate one candidate portrait illustration for a patient using the caller\'s own API key. Saves nothing.',
+  phi: true,
+  schemaObject: {
+    type: 'object',
+    properties: {
+      patientId: { type: 'string' },
+      prompt: { type: 'string' },
+      referenceImage: { type: ['object', 'null'] }
+    },
+    required: ['patientId']
+  }
+}, async function(params, context) {
+  const settings = imageGenerationSettings();
+  if (!settings.enabled) {
+    throw new Meteor.Error('feature-disabled',
+      'Portrait generation is disabled. Set Meteor.settings.public.imageGeneration.enabled to true.');
+  }
+  const provider = ImageGeneration.getProvider();
+  if (!provider) {
+    throw new Meteor.Error('feature-disabled', 'No image generation provider is installed.');
+  }
+
+  const resolved = await resolvePatientForPhotoWrite(params.patientId, context.userId);
+
+  let referenceImage = null;
+  if (params.referenceImage && get(params.referenceImage, 'data')) {
+    if (!settings.allowReferencePhoto) {
+      throw new Meteor.Error('feature-disabled',
+        'Reference photos are disabled. Set Meteor.settings.public.imageGeneration.allowReferencePhoto to true.');
+    }
+    if (String(params.referenceImage.data).length > 7 * 1024 * 1024) {
+      throw new Meteor.Error('photo-too-large', 'Photo must be 5 MB or smaller');
+    }
+    referenceImage = {
+      contentType: String(get(params.referenceImage, 'contentType', 'image/jpeg')),
+      data: String(params.referenceImage.data)
+    };
+  }
+
+  const apiKey = provider.keyProvider ? await getApiKeyForProvider(context.userId, provider.keyProvider) : '';
+  if (provider.keyProvider && !apiKey) {
+    throw ImageGeneration.error('no-key');
+  }
+
+  const collected = await ImageGeneration.collectFragments('portrait', {
+    purpose: 'portrait', patient: resolved.patient, userId: context.userId
+  });
+  const composed = composePortraitPrompt({
+    houseStyle: settings.houseStyle,
+    fragments: collected.fragments,
+    userPrompt: get(params, 'prompt', '')
+  });
+
+  log.phi('[imageGeneration.generatePortrait] Generating', {
+    patientId: resolved.patient._id, provider: provider.name, layers: composed.layers,
+    hasReferenceImage: Boolean(referenceImage)
+  }, { action: 'read' });
+
+  let image;
+  try {
+    image = await provider.generate({
+      instructions: composed.instructions,
+      prompt: composed.prompt,
+      referenceImage: referenceImage,
+      apiKey: apiKey,
+      model: settings.model,
+      purpose: 'portrait'
+    });
+  } catch (error) {
+    if (error instanceof Meteor.Error && ImageGeneration.ERROR_MESSAGES[error.error]) {
+      log.warn('[imageGeneration.generatePortrait] Provider reported a failure', { provider: provider.name, code: error.error });
+      throw ImageGeneration.error(error.error);
+    }
+    log.error('[imageGeneration.generatePortrait] Provider failed', { provider: provider.name, message: error.message });
+    throw ImageGeneration.error('provider-error');
+  }
+  if (!get(image, 'data')) {
+    log.warn('[imageGeneration.generatePortrait] Provider returned no image', { provider: provider.name });
+    throw ImageGeneration.error('refused');
+  }
+
+  return {
+    contentType: get(image, 'contentType', 'image/png'),
+    data: image.data,
+    provider: provider.name,
+    model: String(get(image, 'model', settings.model) || ''),
+    contributors: composed.layers.filter(function(layer) {
+      return layer !== 'base' && layer !== 'houseStyle' && layer !== 'user';
+    }),
+    role: collected.role
+  };
 });
