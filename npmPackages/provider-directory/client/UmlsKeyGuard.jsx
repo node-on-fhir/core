@@ -128,11 +128,26 @@ export function UmlsKeyGuard(props) {
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, alignItems: { sm: 'flex-start' } }}>
         <TextField
           id="umlsKeyInput"
-          type="password"
+          // Not type="password": browsers offer saved logins for any password
+          // field and ignore autoComplete="off" there, so the box arrived
+          // pre-filled with an unrelated password. A text field with masked
+          // characters hides the key the same way without inviting autofill.
+          type="text"
+          name="umls-api-key"
           label="UMLS API key"
           size="small"
           fullWidth
           autoComplete="off"
+          inputProps={{
+            autoCorrect: 'off',
+            autoCapitalize: 'off',
+            spellCheck: false,
+            'data-1p-ignore': 'true',
+            'data-lpignore': 'true',
+            'data-bwignore': 'true',
+            'data-form-type': 'other',
+            style: { WebkitTextSecurity: 'disc' }
+          }}
           value={keyValue}
           disabled={saving}
           onChange={function(event) { setKeyValue(event.target.value); }}
