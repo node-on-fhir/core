@@ -59,7 +59,7 @@ test('everything in place is ready, with four items in a fixed order and no acti
   const result = evaluateReadiness(readyFacts());
   assert.equal(result.ready, true);
   assert.deepEqual(result.items.map(function(entry) { return entry.key; }),
-    ['enabled', 'recordSets', 'searchIndex', 'terminology']);
+    ['enabled', 'terminology', 'recordSets', 'searchIndex']);
   for (const entry of result.items) {
     assert.equal(entry.state, 'ready');
     assert.equal(entry.action, null);
@@ -279,7 +279,7 @@ test('without Lantern there are exactly four steps and no endpoint work', functi
     facts.linkage = { running: false, linked: 0, lastRunAt: null };
     const result = evaluateReadiness(facts);
     assert.deepEqual(result.items.map(function(entry) { return entry.key; }),
-      ['enabled', 'recordSets', 'searchIndex', 'terminology']);
+      ['enabled', 'terminology', 'recordSets', 'searchIndex']);
     assert.equal(result.ready, true);
   }
 });
@@ -287,7 +287,7 @@ test('without Lantern there are exactly four steps and no endpoint work', functi
 test('with Lantern there are six steps, and all six must be ready', function() {
   const result = evaluateReadiness(lanternFacts());
   assert.deepEqual(result.items.map(function(entry) { return entry.key; }),
-    ['enabled', 'recordSets', 'searchIndex', 'terminology', 'lanternEndpoints', 'endpointLinkage']);
+    ['enabled', 'terminology', 'recordSets', 'searchIndex', 'lanternEndpoints', 'endpointLinkage']);
   assert.equal(result.ready, true);
 });
 

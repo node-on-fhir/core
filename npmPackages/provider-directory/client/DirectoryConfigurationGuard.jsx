@@ -15,6 +15,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
+import { Box, CircularProgress, Typography } from '@mui/material';
 
 import { DirectorySetupPage } from './DirectorySetupPage';
 
@@ -54,7 +55,12 @@ export function DirectoryConfigurationGuard(props) {
   }, [blocked]);
 
   if (state.status === 'loading') {
-    return null;
+    return (
+      <Box id="directoryReadinessLoading" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, pt: 12 }}>
+        <CircularProgress size={28} />
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>Checking the Provider Directory…</Typography>
+      </Box>
+    );
   }
   if (state.status === 'ready' && (opened || !setupShown)) {
     return children;

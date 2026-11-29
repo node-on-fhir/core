@@ -76,21 +76,32 @@ Meteor.ServerMethods.define('providerDirectory.readiness', {
 }, async function (params, context) {
   const state = getDirectoryState();
   const tempFacts = readTempDirFacts();
-  const lantern = await readLanternFacts();
+  const startedAt = Date.now();
+  const lanternLoaded = lanternIsLoaded();
+  // Side by side: these are independent reads, and in sequence they added up
+  // to a long blank wait before the setup page appeared.
+  const [lantern, counts, searchIndex, pickerSets, linkage] = await Promise.all([
+    readLanternFacts(),
+    readDirectoryCounts(),
+    readSearchIndexStatus(),
+    readPickerSets(),
+    lanternLoaded ? readLinkageStats({ includeLaunchable: false }) : Promise.resolve(null)
+  ]);
+  log.debug('readiness facts gathered', { ms: Date.now() - startedAt });
 
   const evaluation = evaluateReadiness({
     enabled: state.enabled,
     resourceNames: DIRECTORY_RESOURCES.map(function (entry) { return entry.resourceName; }),
-    counts: await readDirectoryCounts(),
-    searchIndex: await readSearchIndexStatus(),
-    pickerSets: await readPickerSets(),
+    counts: counts,
+    searchIndex: searchIndex,
+    pickerSets: pickerSets,
     job: { active: state.job.active, errors: jobErrors(state.job.resources) },
     // While a job runs the files on disk are still being written or read.
     downloaded: state.job.active ? [] : tempFacts.downloaded,
     disk: { freeBytes: tempFacts.freeBytes, totalBytes: tempFacts.totalBytes, neededBytes: null },
     releaseDate: tempFacts.releaseDate,
     lantern: lantern,
-    linkage: lantern ? await readLinkageStats() : null
+    linkage: lantern ? linkage : null
   });
 
   const canFix = await userIsSysadmin(context.userId);

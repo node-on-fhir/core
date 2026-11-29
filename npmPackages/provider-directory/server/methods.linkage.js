@@ -238,7 +238,10 @@ Meteor.ServerMethods.define('providerDirectory.linkEndpoints', {
 });
 
 // Shared by the stats method below and by server/methods.readiness.js.
-export async function readLinkageStats() {
+// `includeLaunchable: false` skips the patient-launchable count, which has to
+// read every linked organization document (tens of seconds on a cold cache).
+// The readiness check does not use it.
+export async function readLinkageStats({ includeLaunchable = true } = {}) {
   const Organizations = getDirectoryCollection('Organization');
   const raw = Organizations.rawCollection();
   // Both counts go through the sparse `_linkage.runId` index (only linked
@@ -247,7 +250,9 @@ export async function readLinkageStats() {
   // past the time limit and reported "nothing linked" after a good run.
   const [counted, launchableLinked] = await Promise.all([
     raw.countDocuments({ '_linkage.runId': { $exists: true } }, { maxTimeMS: 5000 }).catch(function () { return -1; }),
-    raw.countDocuments({ '_linkage.runId': { $exists: true }, '_linkage.patientLaunchable': true }, { maxTimeMS: 5000 }).catch(function () { return -1; })
+    includeLaunchable
+      ? raw.countDocuments({ '_linkage.runId': { $exists: true }, '_linkage.patientLaunchable': true }, { maxTimeMS: 5000 }).catch(function () { return -1; })
+      : Promise.resolve(null)
   ]);
   let data = null;
   const ServerConfiguration = get(global, 'Collections.ServerConfiguration');
