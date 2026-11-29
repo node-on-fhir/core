@@ -180,7 +180,9 @@ export function evaluateReadiness(facts) {
   const input = facts || {};
   const enabled = enabledItem(input);
   const recordSets = recordSetsItem(input);
-  let others = [recordSets, searchIndexItem(input), terminologyItem(input)];
+  // Value sets and code systems come second: they are bundled with the app,
+  // load in a moment, and do not wait on the national download.
+  let others = [terminologyItem(input), recordSets, searchIndexItem(input)];
 
   if (input.lantern && input.lantern.loaded === true) {
     const lanternEndpoints = lanternEndpointsItem(input);
