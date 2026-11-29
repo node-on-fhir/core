@@ -235,15 +235,8 @@ export function PatientHeaderDisplayDialog(props) {
                   size="small"
                   sx={{ mt: -0.5 }}
                 />
-                <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2 }}>
-                    <Typography variant="body1">{profile.title}</Typography>
-                    {profile.version ? (
-                      <Typography variant="caption" sx={{ color: 'text.secondary', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                        {'version ' + profile.version}
-                      </Typography>
-                    ) : null}
-                  </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body1">{profile.title}</Typography>
                   <Typography variant="body2" sx={{ color: 'text.secondary' }}>{fieldSummary(profile.fields)}</Typography>
                   {profile.description ? (
                     <Typography variant="body2" sx={{ color: 'text.secondary' }}>{profile.description}</Typography>
