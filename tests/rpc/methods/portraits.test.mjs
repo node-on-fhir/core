@@ -119,6 +119,19 @@ test('portraits + image generation', async function(t) {
     assert.match(JSON.stringify(envelope.error), /Reference photos are disabled/);
   });
 
+  await t.test('a reference photo is passed through when allowReferencePhoto is on', async function() {
+    await rpcCall('rpcTest.imageGenerationFixture', { action: 'install', allowReferencePhoto: true }, adminOptions);
+    const status = await rpcCall('imageGeneration.status', {}, adminOptions);
+    assert.equal(status.allowReferencePhoto, true);
+    const image = await rpcCall('imageGeneration.generatePortrait', {
+      patientId, prompt: 'me, illustrated', referenceImage: { contentType: 'image/jpeg', data: THUMB }
+    }, adminOptions);
+    assert.ok(image.data.length > 0);
+    const call = await rpcCall('rpcTest.imageGenerationFixture', { action: 'lastCall' }, adminOptions);
+    assert.equal(call.hasReferenceImage, true);
+    await rpcCall('rpcTest.imageGenerationFixture', { action: 'install' }, adminOptions);
+  });
+
   await t.test('provider failures map to plain messages', async function() {
     for (const [failWith, expected] of [
       ['invalid-key', /Google rejected your API key/],
