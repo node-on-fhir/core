@@ -81,7 +81,11 @@ export function DemographicItem({ label, info, showEmpty }){
 // other identifiers as their type code; the raw FHIR Patient id only appears
 // (labeled "ID") when the record carries no identifiers.
 function identifierCell(patient){
-  const identifiers = get(patient, 'identifier', []) || [];
+  // FHIR identifier is 0..* (an array), but imported and legacy records
+  // sometimes carry a bare object or string; normalize so a malformed record
+  // cannot crash the header.
+  const rawIdentifiers = get(patient, 'identifier', []);
+  const identifiers = Array.isArray(rawIdentifiers) ? rawIdentifiers : (rawIdentifiers ? [rawIdentifiers] : []);
   const mrIdentifier = identifiers.find(function(identifier){
     return (get(identifier, 'type.coding', []) || []).some(function(coding){
       return get(coding, 'code') === 'MR';
@@ -106,7 +110,8 @@ function identifierCell(patient){
 
 function phoneOf(patient){
   let phone = '';
-  (get(patient, 'telecom', []) || []).forEach(function(telecom){
+  const telecoms = get(patient, 'telecom', []);
+  (Array.isArray(telecoms) ? telecoms : []).forEach(function(telecom){
     if(get(telecom, 'system') === 'phone'){
       phone = get(telecom, 'value', '');
     }
