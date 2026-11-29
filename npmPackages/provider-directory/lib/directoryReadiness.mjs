@@ -93,13 +93,35 @@ function recordSetsItem(facts) {
   };
 }
 
+// True when the most recent index build ran to the end without an error.
+export function lastSearchIndexBuildFinished(status) {
+  const progress = (status && status.progress) || {};
+  return Boolean(status) && status.running !== true && progress.running !== true &&
+    progress.phase === 'done' && !progress.error;
+}
+
 function searchIndexItem(facts) {
   const status = facts.searchIndex || {};
   const collections = Array.isArray(status.collections) ? status.collections : [];
-  const behind = collections.filter(function(entry) { return entry.missing !== 0; });
+  // A count that timed out comes back negative. That says nothing about the
+  // index, so it must not send someone back to rebuild one that is complete:
+  // when the last build finished cleanly, that collection is taken as covered.
+  // (The count has to read every record that has no name to index, and on a
+  // cold cache that can outlast the time limit.)
+  const lastBuildFinished = lastSearchIndexBuildFinished(status);
+  const behind = collections.filter(function(entry) {
+    if (entry.missing < 0) {
+      return !lastBuildFinished;
+    }
+    return entry.missing !== 0;
+  });
 
   if (behind.length === 0 && collections.length > 0) {
-    return { key: 'searchIndex', state: 'ready', detail: 'The search index covers every record.', action: null, blocked: false };
+    const uncounted = collections.some(function(entry) { return entry.missing < 0; });
+    const detail = uncounted
+      ? 'The search index was built. One collection was too slow to recount just now.'
+      : 'The search index covers every record.';
+    return { key: 'searchIndex', state: 'ready', detail: detail, action: null, blocked: false };
   }
   if (status.running === true) {
     return { key: 'searchIndex', state: 'inProgress', detail: 'Building the search index.', action: null, blocked: false };
