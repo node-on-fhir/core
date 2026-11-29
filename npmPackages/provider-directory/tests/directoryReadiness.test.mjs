@@ -371,3 +371,37 @@ test('an unreadable link count is reported as unreadable, not as nothing linked'
   assert.equal(item.state, 'missing');
   assert.match(item.detail, /could not be read/);
 });
+
+test('a count that timed out does not ask for a rebuild when the last build finished', function() {
+  const facts = readyFacts();
+  facts.searchIndex.collections[0].missing = -1;
+  facts.searchIndex.progress = { running: false, phase: 'done', error: null };
+  const result = evaluateReadiness(facts);
+  assert.equal(item(result, 'searchIndex').state, 'ready');
+  assert.equal(item(result, 'searchIndex').action, null);
+  assert.match(item(result, 'searchIndex').detail, /too slow to recount/);
+  assert.equal(result.ready, true);
+});
+
+test('a timed-out count still blocks when the last build failed or never ran', function() {
+  const failed = readyFacts();
+  failed.searchIndex.collections[0].missing = -1;
+  failed.searchIndex.progress = { running: false, phase: 'Directory.Endpoints', error: 'boom' };
+  assert.equal(item(evaluateReadiness(failed), 'searchIndex').state, 'missing');
+
+  const never = readyFacts();
+  never.searchIndex.collections[0].missing = -1;
+  never.searchIndex.progress = null;
+  assert.equal(item(evaluateReadiness(never), 'searchIndex').state, 'missing');
+});
+
+test('rows known to be missing block even when the last build finished', function() {
+  const facts = readyFacts();
+  facts.searchIndex.collections[0].missing = -1;
+  facts.searchIndex.collections[1].missing = 12;
+  facts.searchIndex.progress = { running: false, phase: 'done', error: null };
+  const entry = item(evaluateReadiness(facts), 'searchIndex');
+  assert.equal(entry.state, 'missing');
+  assert.match(entry.detail, /Directory\.Practitioners/);
+  assert.doesNotMatch(entry.detail, /Directory\.Organizations/);
+});
