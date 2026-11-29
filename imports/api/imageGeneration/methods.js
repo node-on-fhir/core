@@ -12,7 +12,7 @@ import { resolvePatientForPhotoWrite } from '../patients/photoAccess.js';
 import portraitHistoryModule from '../../../server/lib/portraitHistory.js';
 const {
   buildPortraitDocumentReference, stripPortraitData, readPortraitProvenance,
-  portraitHistoryQuery, PORTRAIT_TYPE_CODE
+  portraitHistoryQuery, portraitPatientMongoId, PORTRAIT_TYPE_CODE
 } = portraitHistoryModule;
 
 import { ImageGeneration } from './ImageGeneration.js';
@@ -45,8 +45,16 @@ async function resolvePortrait(documentReferenceId, userId) {
   if (!documentReference || get(documentReference, 'type.coding.0.code') !== PORTRAIT_TYPE_CODE) {
     throw new Meteor.Error('not-found', 'Portrait not found');
   }
-  const patientId = String(get(documentReference, 'subject.reference', '')).replace(/^Patient\//, '');
-  const resolved = await resolvePatientForPhotoWrite(patientId, userId);
+  // Resolve the patient by the MongoDB _id recorded on the portrait, never by
+  // parsing the FHIR reference (a FHIR id can equal another patient's _id).
+  const patientMongoId = portraitPatientMongoId(documentReference);
+  if (!patientMongoId) {
+    throw new Meteor.Error('not-found', 'Portrait not found');
+  }
+  const resolved = await resolvePatientForPhotoWrite(patientMongoId, userId);
+  if (resolved.patient._id !== patientMongoId) {
+    throw new Meteor.Error('not-found', 'Portrait not found');
+  }
   return { documentReference: documentReference, patient: resolved.patient, user: resolved.user };
 }
 

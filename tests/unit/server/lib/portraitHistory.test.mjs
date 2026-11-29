@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import portraitHistoryModule from '../../../../server/lib/portraitHistory.js';
 const {
   buildPortraitDocumentReference, stripPortraitData, readPortraitProvenance,
-  portraitHistoryQuery, PORTRAIT_TYPE_CODE
+  portraitHistoryQuery, portraitPatientMongoId, PORTRAIT_TYPE_CODE
 } = portraitHistoryModule;
 
 const patient = { _id: 'mongo1', id: 'fhir1', name: [{ given: ['Ada'], family: 'Reyes' }] };
@@ -30,6 +30,7 @@ test('builds a DocumentReference with the original image and provenance', functi
   assert.equal(doc.type.coding[0].code, PORTRAIT_TYPE_CODE);
   assert.equal(doc.subject.reference, 'Patient/fhir1');
   assert.equal(doc.subject.display, 'Ada Reyes');
+  assert.equal(portraitPatientMongoId(doc), 'mongo1');
   assert.equal(doc.date, '2026-11-29T08:00:00.000Z');
   assert.equal(doc.description, 'red bandana');
   assert.equal(doc.content[0].attachment.data, 'ORIGINAL');
@@ -67,8 +68,16 @@ test('patient without a FHIR id is referenced by its _id', function() {
   });
   assert.equal(doc.subject.reference, 'Patient/onlyMongo');
   assert.deepEqual(portraitHistoryQuery({ _id: 'onlyMongo' }), {
-    'subject.reference': 'Patient/onlyMongo', 'type.coding.code': PORTRAIT_TYPE_CODE
+    'subject.identifier.value': 'onlyMongo', 'type.coding.code': PORTRAIT_TYPE_CODE
   });
+});
+
+test('history is keyed on the MongoDB _id, never the FHIR id', function() {
+  assert.deepEqual(portraitHistoryQuery(patient), {
+    'subject.identifier.value': 'mongo1', 'type.coding.code': PORTRAIT_TYPE_CODE
+  });
+  assert.equal(portraitPatientMongoId({ subject: { reference: 'Patient/fhir1' } }), '');
+  assert.equal(portraitPatientMongoId({ subject: { identifier: { system: 'other', value: 'x' } } }), '');
 });
 
 test('stripPortraitData removes image bytes without mutating the input', function() {

@@ -178,6 +178,31 @@ test('portraits + image generation', async function(t) {
     assert.equal(history.length, 3);
   });
 
+  await t.test('restore reaches the right patient when a FHIR id collides with another patient\'s _id', async function() {
+    const pair = await rpcCall('rpcTest.imageGenerationFixture', { action: 'seedCollisionPair' }, adminOptions);
+    try {
+      const first = await rpcCall('patients.updatePhoto', {
+        patientId: pair.targetId, photo: [{ contentType: 'image/jpeg', data: THUMB }],
+        portrait: { source: 'upload', original: { contentType: 'image/jpeg', data: ORIGINAL } }
+      }, adminOptions);
+      await rpcCall('patients.updatePhoto', { patientId: pair.targetId, photo: null }, adminOptions);
+
+      await rpcCall('portraits.restore', { documentReferenceId: first.documentReferenceId }, adminOptions);
+      const target = await rpcCall('rpcTest.imageGenerationFixture', { action: 'readPhoto', patientId: pair.targetId }, adminOptions);
+      const decoy = await rpcCall('rpcTest.imageGenerationFixture', { action: 'readPhoto', patientId: pair.decoyId }, adminOptions);
+      assert.equal(decoy.data, null, 'the other patient must not receive the portrait');
+      assert.equal(target.data, ORIGINAL, 'the portrait\'s own patient gets it back');
+
+      const targetHistory = await rpcCall('portraits.history', { patientId: pair.targetId }, adminOptions);
+      const decoyHistory = await rpcCall('portraits.history', { patientId: pair.decoyId }, adminOptions);
+      assert.equal(targetHistory.length, 2);
+      assert.equal(decoyHistory.length, 0);
+    } finally {
+      await rpcEnvelope('rpcTest.imageGenerationFixture', { action: 'cleanupPatient', patientId: pair.targetId }, adminOptions);
+      await rpcEnvelope('rpcTest.imageGenerationFixture', { action: 'cleanupPatient', patientId: pair.decoyId }, adminOptions);
+    }
+  });
+
   await t.test('bad input yields rpc errors, never an internal error', async function() {
     for (const [method, params] of [
       ['portraits.history', { patientId: 'conformance-sweep-nonexistent' }],

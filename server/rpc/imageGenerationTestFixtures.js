@@ -88,12 +88,38 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       return { patientId: id };
     }
 
+    // Two patients arranged so that one's FHIR id equals the other's _id: the
+    // collision case from .claude/rules/anti-patterns/id-lookup.md.
+    if (action === 'seedCollisionPair') {
+      const suffix = Random.id();
+      const decoyId = TEST_PATIENT_PREFIX + 'decoy-' + suffix;
+      const targetId = TEST_PATIENT_PREFIX + 'target-' + suffix;
+      await Patients.insertAsync({
+        _id: targetId, id: decoyId, resourceType: 'Patient',
+        name: [{ given: ['Target'], family: 'Fixture' }], active: true
+      });
+      await Patients.insertAsync({
+        _id: decoyId, id: TEST_PATIENT_PREFIX + 'decoy-fhir-' + suffix, resourceType: 'Patient',
+        name: [{ given: ['Decoy'], family: 'Fixture' }], active: true
+      });
+      return { targetId: targetId, decoyId: decoyId };
+    }
+
+    if (action === 'readPhoto') {
+      const patientId = String(get(params, 'patientId', ''));
+      if (patientId.indexOf(TEST_PATIENT_PREFIX) !== 0) {
+        throw new Meteor.Error('invalid-params', 'Only portrait-test-* patients can be read');
+      }
+      const patient = await Patients.findOneAsync({ _id: patientId }, { fields: { photo: 1 } });
+      return { data: get(patient, 'photo.0.data', null) };
+    }
+
     if (action === 'cleanupPatient') {
       const patientId = String(get(params, 'patientId', ''));
       if (patientId.indexOf(TEST_PATIENT_PREFIX) !== 0) {
         throw new Meteor.Error('invalid-params', 'Only portrait-test-* patients can be cleaned up');
       }
-      const removedDocs = await DocumentReferences.removeAsync({ 'subject.reference': 'Patient/' + patientId });
+      const removedDocs = await DocumentReferences.removeAsync({ 'subject.identifier.value': patientId });
       const removedPatients = await Patients.removeAsync({ _id: patientId });
       return { removedDocs: removedDocs, removedPatients: removedPatients };
     }

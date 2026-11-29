@@ -13,6 +13,10 @@ const PORTRAIT_TYPE_CODE = 'portrait';
 const PORTRAIT_EXTENSION_URL = 'http://node-on-fhir.org/StructureDefinition/portrait-provenance';
 const PORTRAIT_SOURCES = ['upload', 'generated', 'restyled', 'restored'];
 const PROVENANCE_FIELDS = ['source', 'provider', 'model', 'houseStyleName', 'contributors', 'role'];
+// subject.identifier carries the patient's MongoDB _id. The FHIR reference
+// alone is not safe to resolve back to a patient: another patient's _id can
+// equal this one's FHIR id (.claude/rules/anti-patterns/id-lookup.md).
+const PATIENT_MONGO_ID_SYSTEM = 'urn:honeycomb:patient-mongo-id';
 
 function shortString(value, max) {
   if (typeof value !== 'string') { return ''; }
@@ -34,9 +38,15 @@ function patientDisplay(patient) {
 
 function portraitHistoryQuery(patient) {
   return {
-    'subject.reference': patientReference(patient),
+    'subject.identifier.value': get(patient, '_id'),
     'type.coding.code': PORTRAIT_TYPE_CODE
   };
+}
+
+// The MongoDB _id of the patient a portrait record belongs to, or ''.
+function portraitPatientMongoId(documentReference) {
+  if (get(documentReference, 'subject.identifier.system') !== PATIENT_MONGO_ID_SYSTEM) { return ''; }
+  return String(get(documentReference, 'subject.identifier.value', '') || '');
 }
 
 function buildPortraitDocumentReference(input) {
@@ -65,7 +75,10 @@ function buildPortraitDocumentReference(input) {
       coding: [{ system: PORTRAIT_TYPE_SYSTEM, code: PORTRAIT_TYPE_CODE, display: 'Settler portrait' }],
       text: 'Settler portrait'
     },
-    subject: { reference: patientReference(input.patient) },
+    subject: {
+      reference: patientReference(input.patient),
+      identifier: { system: PATIENT_MONGO_ID_SYSTEM, value: get(input, 'patient._id') }
+    },
     date: now.toISOString(),
     author: [{
       identifier: { value: String(get(input, 'userId', '')) },
@@ -117,6 +130,7 @@ function stripPortraitData(documentReference) {
 }
 
 module.exports = {
-  PORTRAIT_TYPE_SYSTEM, PORTRAIT_TYPE_CODE, PORTRAIT_EXTENSION_URL, PORTRAIT_SOURCES,
-  buildPortraitDocumentReference, readPortraitProvenance, stripPortraitData, portraitHistoryQuery
+  PORTRAIT_TYPE_SYSTEM, PORTRAIT_TYPE_CODE, PORTRAIT_EXTENSION_URL, PORTRAIT_SOURCES, PATIENT_MONGO_ID_SYSTEM,
+  buildPortraitDocumentReference, readPortraitProvenance, stripPortraitData, portraitHistoryQuery,
+  portraitPatientMongoId
 };
