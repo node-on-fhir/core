@@ -16,6 +16,7 @@ import LightMode from '@mui/icons-material/LightMode';
 import DarkMode from '@mui/icons-material/DarkMode';
 import CastIcon from '@mui/icons-material/Cast';
 import PaletteIcon from '@mui/icons-material/Palette';
+import BadgeIcon from '@mui/icons-material/Badge';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { THEME_DIALOG_OPEN, ABOUT_DIALOG_OPEN } from '/imports/lib/SessionKeys.js';
 
@@ -35,6 +36,7 @@ import { useOverridableComponent } from './hooks/useOverridableComponent.js';
 
 import { logger } from '/client/ClientLogger';
 import { DynamicSpacer } from './DynamicSpacer';
+import { PatientHeaderDisplayDialog } from './PatientHeaderDisplayDialog.jsx';
 
 import { useNavigate } from "react-router-dom";
 import { useTheme as useMuiTheme } from '@mui/material/styles';
@@ -95,6 +97,7 @@ function Header({ drawerIsOpen, handleDrawerOpen, lastUpdated }) {
   // ~15s after boot, so retry once after that window). Icon renders only
   // when a newer build is published; failures stay silent.
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [patientHeaderDisplayOpen, setPatientHeaderDisplayOpen] = useState(false);
   const headerUserId = useTracker(function() { return Meteor.userId(); }, []);
   React.useEffect(function() {
     let cancelled = false;
@@ -399,6 +402,14 @@ function Header({ drawerIsOpen, handleDrawerOpen, lastUpdated }) {
           >
             <PaletteIcon sx={{ color: muiTheme.palette.appbar?.contrastText || muiTheme.palette.primary.contrastText }} />
           </IconButton>
+          <IconButton
+            id="headerPatientHeaderDisplayButton"
+            onClick={function() { setPatientHeaderDisplayOpen(true); }}
+            aria-label="Patient header display"
+            title="Patient header display"
+          >
+            <BadgeIcon sx={{ color: muiTheme.palette.appbar?.contrastText || muiTheme.palette.primary.contrastText }} />
+          </IconButton>
           {updateAvailable && (
             <IconButton
               id="headerUpdateAvailableButton"
@@ -472,6 +483,10 @@ function Header({ drawerIsOpen, handleDrawerOpen, lastUpdated }) {
           )}
         </Toolbar>
       </AppBar>
+      <PatientHeaderDisplayDialog
+        open={patientHeaderDisplayOpen}
+        onClose={function() { setPatientHeaderDisplayOpen(false); }}
+      />
       <Collapse
         in={showProminentHeader && displayNavbars !== false}
         timeout={300}
