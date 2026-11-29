@@ -73,7 +73,11 @@ export function PatientHeaderDisplayDialog(props) {
   // The draft being edited. It becomes the saved preference only on Save.
   const [profileId, setProfileId] = useState(headerDisplay.resolved.profileId);
   const [customized, setCustomized] = useState(headerDisplay.resolved.customized);
-  const [customKeys, setCustomKeys] = useState([]);
+  // The customized list as [{ key, label }], so a profile's own labels are
+  // kept when customizing starts from it.
+  const [customFields, setCustomFields] = useState([]);
+  // True once anything in the draft has been changed in this visit.
+  const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -82,14 +86,16 @@ export function PatientHeaderDisplayDialog(props) {
     if(open === true){
       setProfileId(headerDisplay.resolved.profileId);
       setCustomized(headerDisplay.resolved.customized);
-      setCustomKeys(headerDisplay.resolved.fields.map(function(field){ return field.key; }));
+      setCustomFields(headerDisplay.resolved.fields);
+      setTouched(false);
       setError(null);
     }
   }, [open]);
 
   const profiles = headerDisplay.profiles;
   const draftProfile = profiles.find(function(profile){ return profile.id === profileId; }) || profiles[0];
-  const draftFields = customized ? normalizeFields(customKeys) : draftProfile.fields;
+  const draftFields = customized ? normalizeFields(customFields) : draftProfile.fields;
+  const customKeys = customFields.map(function(field){ return field.key; });
 
   const previewPatient = selectedPatient || SAMPLE_PATIENT;
   const previewName = FhirUtilities.pluckName(previewPatient) || get(previewPatient, 'name.0.text', '');
@@ -99,45 +105,58 @@ export function PatientHeaderDisplayDialog(props) {
     // set aside (it is not saved unless Save is pressed while it is on).
     setProfileId(id);
     setCustomized(false);
+    setTouched(true);
   }
 
   function toggleCustomized(event){
     const next = event.target.checked;
     if(next){
-      // Start from the fields of the profile currently selected.
-      setCustomKeys(draftProfile.fields.map(function(field){ return field.key; }));
+      // Start from the fields of the profile currently selected, with the
+      // labels that profile gives them.
+      setCustomFields(draftProfile.fields);
     }
     setCustomized(next);
+    setTouched(true);
   }
 
   function toggleField(key){
-    setCustomKeys(function(current){
-      return current.indexOf(key) === -1
-        ? current.concat([key])
-        : current.filter(function(candidate){ return candidate !== key; });
+    setTouched(true);
+    setCustomFields(function(current){
+      const present = current.some(function(field){ return field.key === key; });
+      return present
+        ? current.filter(function(field){ return field.key !== key; })
+        : current.concat(normalizeFields([key]));
     });
   }
 
   function moveField(key, offset){
-    setCustomKeys(function(current){
-      const index = current.indexOf(key);
+    setTouched(true);
+    setCustomFields(function(current){
+      const index = current.findIndex(function(field){ return field.key === key; });
       const target = index + offset;
       if(index === -1 || target < 0 || target >= current.length){
         return current;
       }
       const next = current.slice();
-      next.splice(index, 1);
-      next.splice(target, 0, key);
+      const moved = next.splice(index, 1)[0];
+      next.splice(target, 0, moved);
       return next;
     });
   }
 
   async function handleSave(){
+    // Nothing changed: leave the saved choice (or the absence of one) as it
+    // is, so a person who has never chosen keeps following the deployment's
+    // default if that default later changes.
+    if(!touched){
+      onClose();
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       await Meteor.rpc('patientHeader.savePreference', {
-        preference: { profileId: draftProfile.id, customized: customized, customFields: customized ? customKeys : [] }
+        preference: { profileId: draftProfile.id, customized: customized, customFields: customized ? draftFields : [] }
       });
       onClose();
     } catch (saveError) {
@@ -149,7 +168,7 @@ export function PatientHeaderDisplayDialog(props) {
 
   // Customize list: the chosen fields in their order, then the rest.
   const unchosen = FIELD_CATALOG.filter(function(entry){ return customKeys.indexOf(entry.key) === -1; });
-  const customRows = normalizeFields(customKeys).concat(unchosen.map(function(entry){
+  const customRows = draftFields.concat(unchosen.map(function(entry){
     return { key: entry.key, label: entry.label };
   }));
   const nothingChosen = customized && draftFields.length === 0;

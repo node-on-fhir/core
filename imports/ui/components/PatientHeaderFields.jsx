@@ -29,9 +29,9 @@ function textInfo(value){
 // One demographic cell. Renders nothing when there is no value, unless
 // `showEmpty` asks for a "not recorded" placeholder (the dialog preview does,
 // so a chosen field is visible even when this record has no value for it).
-// A value marked `confirmed === false` is an ASSUMPTION drawn from other
-// recorded data: shown greyed/italic with a warning icon and a tooltip naming
-// its basis, and never written back to the record.
+// A value marked `confirmed === false` is INFERRED from other recorded data:
+// shown greyed/italic with a warning icon and a tooltip naming its basis, and
+// never written back to the record.
 export function DemographicItem({ label, info, showEmpty }){
   if(!info || !info.label){
     if(!showEmpty){
@@ -54,7 +54,7 @@ export function DemographicItem({ label, info, showEmpty }){
     } else if(info.inferredFrom === 'birth sex'){
       source = 'recorded birth sex';
     }
-    tooltipText = 'Assumed from ' + source + ' — not a recorded value and not saved to the record.';
+    tooltipText = 'Inferred from ' + source + ' — not a recorded value and not saved to the record.';
   }
 
   return (
@@ -127,15 +127,15 @@ function ageOf(patient){
 }
 
 // Resolve one field to { label, info }. `policy` carries the deployment's two
-// assumption switches (imports/lib/MedicalPolicies.js).
+// inference switches (imports/lib/MedicalPolicies.js).
 function resolveCell(field, patient, policy){
   const flags = policy || {};
   switch(field.key){
-    case 'identifier': {
-      const cell = identifierCell(patient);
-      // A profile's own label for the identifier wins over the type-aware one.
-      return { label: field.label !== 'ID' ? field.label : cell.label, info: cell.info };
-    }
+    case 'identifier':
+      // The identifier's label always says what kind of identifier this
+      // record actually carries (MRN, another type, or the raw id); a profile
+      // cannot relabel it, since a fixed label could mislabel the value.
+      return identifierCell(patient);
     case 'birthDate': {
       const birthDate = get(patient, 'birthDate', '');
       return { label: field.label, info: textInfo(birthDate ? moment(birthDate).format('MMM DD, YYYY') : '') };

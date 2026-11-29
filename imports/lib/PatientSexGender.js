@@ -85,11 +85,10 @@ export const KARYOTYPE_OPTIONS = [
   { value: 'OTH',       label: 'Other' }
 ];
 
-// The karyotype conventionally assumed for a recorded sex (display-only, never
-// persisted). Medicine makes this assumption routinely without measuring a
-// karyotype; the header shows it with a warning icon so the assumption is
-// visible as one. Keyed by 'female' / 'male'; see karyotypeAssumptionBasis for
-// which record the assumption is drawn from.
+// Karyotype inferred from a recorded sex where no karyotype is recorded
+// (display-only, never persisted, shown with a warning icon). Keyed by
+// 'female' / 'male'; see karyotypeAssumptionBasis for which record the
+// inference is drawn from. The constant's name predates that rule.
 export const KARYOTYPE_BY_GENDER = {
   female: '734002005', // XX (Typical Female)
   male:   '734003000'  // XY (Typical Male)
@@ -183,9 +182,11 @@ export function pluckSexForClinicalUse(patient){
   return { code: code, label: label, confirmed: true };
 }
 
-// patient-karyotype → recorded value, else (opt-in) the conventional assumption.
-// The assumption is drawn from a RECORDED birth sex when there is one, and from
-// administrative gender only when no birth sex is recorded. It is marked
+// patient-karyotype → recorded value, else (opt-in) an inferred one. The
+// inference is drawn from a RECORDED birth sex when there is one, and from
+// administrative gender only when no birth sex is recorded. The option is still
+// named inferFromGender (and the policy flag inferKaryotypeFromGender) so
+// existing settings keep working. The result is marked
 // `confirmed: false` + `inferredFrom: 'birth sex' | 'gender'` and must never be
 // persisted back to the resource.
 export function pluckKaryotype(patient, options){

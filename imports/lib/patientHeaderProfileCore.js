@@ -16,20 +16,20 @@
 //
 // Profile shape (plain data):
 //   {
-//     id:          'us-core',                 // required, unique
-//     title:       'US Core',                 // required, shown in the list
-//     description: 'Birth date, birth sex…',  // optional, one line
+//     id:          'example',                 // required, unique
+//     title:       'Example profile',         // required, shown in the list
+//     description: 'One line about it.',      // optional
 //     source: {                               // optional attribution
 //       reading: 'Our reading of …',          //   whose view this represents
 //       url:     'https://…',                 //   where it was read
 //       readOn:  '2026-11-29'                 //   when
 //     },
 //     version: '1',                           // optional, bump on correction
-//     fields: ['birthDate', { key: 'gender', label: 'Gender identity' }]
+//     fields: ['birthDate', { key: 'age', label: 'Age (years)' }]
 //   }
 //
 // A person's saved preference (Meteor.user().profile.preferences.patientHeader):
-//   { profileId: 'us-core', customized: false, customFields: [...] }
+//   { profileId: 'example', customized: false, customFields: [...] }
 // With customized true, customFields is their own ordered field list and the
 // profile they started from is left untouched.
 //
@@ -39,23 +39,25 @@
 var DEFAULT_PROFILE_ID = 'default';
 var PREFERENCE_PATH = 'profile.preferences.patientHeader';
 
-// Every field the header can show, with its default label. `inferable` marks
-// the fields that may be shown as an assumption drawn from other recorded
-// data when the record carries no value of its own (always flagged as such in
-// the header, never written to the record).
+// Every field the header can show, with its default label, in alphabetical
+// order by label. The order carries no meaning: it is only the order the
+// Customize list offers fields that have not been chosen. `inferable` marks
+// the fields that may be shown as an inference from other recorded data when
+// the record carries no value of its own (always flagged as such in the
+// header, never written to the record).
 var FIELD_CATALOG = [
-  { key: 'identifier',     label: 'ID' },
-  { key: 'birthDate',      label: 'Birth Date' },
   { key: 'age',            label: 'Age' },
-  { key: 'karyotype',      label: 'Karyotype', inferable: true },
+  { key: 'birthDate',      label: 'Birth Date' },
   { key: 'birthSex',       label: 'Birth Sex', inferable: true },
-  { key: 'sex',            label: 'Sex' },
+  { key: 'ethnicity',      label: 'Ethnicity' },
   { key: 'gender',         label: 'Gender' },
   { key: 'genderIdentity', label: 'Gender Identity' },
+  { key: 'identifier',     label: 'ID' },
+  { key: 'karyotype',      label: 'Karyotype', inferable: true },
+  { key: 'phone',          label: 'Phone' },
   { key: 'pronouns',       label: 'Pronouns' },
   { key: 'race',           label: 'Race' },
-  { key: 'ethnicity',      label: 'Ethnicity' },
-  { key: 'phone',          label: 'Phone' }
+  { key: 'sex',            label: 'Sex' }
 ];
 
 var MAX_LABEL_LENGTH = 40;
@@ -134,17 +136,19 @@ function normalizeProfile(raw) {
 // demographic policy (imports/lib/MedicalPolicies.js) lays it out. With no
 // preference saved and no profiles configured, the header is unchanged.
 function buildDefaultProfile(policy) {
+  // Flags are read by truthiness, exactly as the header read them before
+  // profiles existed, so a non-boolean setting behaves as it always did.
   var flags = policy || {};
   var fields = ['identifier'];
-  if (flags.showKaryotype === true) { fields.push('karyotype'); }
+  if (flags.showKaryotype) { fields.push('karyotype'); }
   fields.push('birthDate');
-  if (flags.showBirthSex !== false) { fields.push('birthSex'); }
-  if (flags.showGender !== false) { fields.push('gender'); }
-  if (flags.showSex === true) { fields.push('sex'); }
+  if (flags.showBirthSex) { fields.push('birthSex'); }
+  if (flags.showGender) { fields.push('gender'); }
+  if (flags.showSex) { fields.push('sex'); }
   fields.push('phone');
   return {
     id: DEFAULT_PROFILE_ID,
-    title: 'Standard',
+    title: 'Installation default',
     description: 'The header as this installation is configured to show it.',
     fields: normalizeFields(fields)
   };
@@ -155,7 +159,7 @@ function buildDefaultProfile(policy) {
 // built-in id or an id already taken.
 function listProfiles(configured, policy) {
   var profiles = [buildDefaultProfile(policy)];
-  var taken = {};
+  var taken = Object.create(null);
   taken[DEFAULT_PROFILE_ID] = true;
   var list = Array.isArray(configured) ? configured : [];
   for (var i = 0; i < list.length; i++) {
@@ -313,19 +317,20 @@ function pluckEthnicity(patient) {
 // Karyotype assumption
 // ---------------------------------------------------------------------------
 
-// Medicine routinely assumes a karyotype from a sex record without ever
-// measuring one. The header makes that assumption visible (flagged, never
-// saved). When it does, a recorded birth sex is the basis; administrative
-// gender is used only when no birth sex is recorded. Only the two unambiguous
-// mappings are made; anything else yields no assumption.
+// When a deployment enables it, the header may show a karyotype inferred
+// from a recorded sex where none has been recorded for the person. The value
+// is flagged as inferred and is never saved. This function decides which
+// record the inference is drawn from: a recorded birth sex when there is one,
+// administrative gender only when no birth sex is recorded. Only the female
+// and male values map to a karyotype; anything else yields no inference.
 //
 // Returns { sex: 'female' | 'male', inferredFrom: 'birth sex' | 'gender' } or null.
 function karyotypeAssumptionBasis(input) {
   var facts = input || {};
   var fromBirthSex = { F: 'female', M: 'male' }[facts.birthSexCode];
   if (facts.birthSexCode) {
-    // A recorded birth sex settles it either way: an 'unknown' or
-    // 'not disclosed' birth sex is not overridden by administrative gender.
+    // When a birth sex is recorded, administrative gender is not consulted,
+    // including when the recorded value is 'unknown' or 'not disclosed'.
     return fromBirthSex ? { sex: fromBirthSex, inferredFrom: 'birth sex' } : null;
   }
   if (facts.gender === 'female' || facts.gender === 'male') {

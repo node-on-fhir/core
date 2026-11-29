@@ -74,6 +74,22 @@ test('built-in profile mirrors the existing demographic policy', function() {
     ['identifier', 'karyotype', 'birthDate', 'birthSex', 'gender', 'sex', 'phone']);
   assert.deepEqual(keys(buildDefaultProfile({ showGender: false, showBirthSex: false }).fields),
     ['identifier', 'birthDate', 'phone']);
+  // Flags are read by truthiness, as the header read them before profiles.
+  assert.deepEqual(keys(buildDefaultProfile({ showGender: 1, showBirthSex: 0, showKaryotype: 'yes' }).fields),
+    ['identifier', 'karyotype', 'birthDate', 'gender', 'phone']);
+});
+
+test('listProfiles: an id that is also an object property name is not lost', function() {
+  const profiles = listProfiles([{ id: 'constructor', title: 'C', fields: ['age'] }, { id: 'toString', title: 'T', fields: ['age'] }], {});
+  assert.deepEqual(profiles.map(function(profile) { return profile.id; }), [DEFAULT_PROFILE_ID, 'constructor', 'toString']);
+});
+
+test('customized list keeps the labels it was given', function() {
+  const resolved = resolveHeaderFields({
+    profiles: listProfiles([], {}),
+    preference: { profileId: DEFAULT_PROFILE_ID, customized: true, customFields: [{ key: 'gender', label: 'Administrative gender' }, 'age'] }
+  });
+  assert.deepEqual(resolved.fields, [{ key: 'gender', label: 'Administrative gender' }, { key: 'age', label: 'Age' }]);
 });
 
 test('listProfiles: built-in first, then configured in order; bad and clashing entries skipped', function() {
@@ -85,7 +101,7 @@ test('listProfiles: built-in first, then configured in order; bad and clashing e
     { title: 'broken' }
   ], {});
   assert.deepEqual(profiles.map(function(profile) { return profile.id; }), [DEFAULT_PROFILE_ID, 'b', 'a']);
-  assert.equal(profiles[0].title, 'Standard');
+  assert.equal(profiles[0].title, 'Installation default');
   assert.equal(profiles[1].title, 'B');
   assert.equal(listProfiles(undefined, {}).length, 1);
 });
