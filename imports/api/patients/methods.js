@@ -4,6 +4,10 @@ import { Meteor } from 'meteor/meteor';
 import { Random } from 'meteor/random';
 import { get } from 'lodash';
 import { Patients } from '../../lib/schemas/SimpleSchemas/Patients';
+import { DocumentReferences } from '../../lib/schemas/SimpleSchemas/DocumentReferences';
+import { resolvePatientForPhotoWrite } from './photoAccess.js';
+import portraitHistoryModule from '../../../server/lib/portraitHistory.js';
+const { buildPortraitDocumentReference } = portraitHistoryModule;
 
 const log = (Meteor.Logger ? Meteor.Logger.for('PatientsMethods') : console);
 
@@ -259,61 +263,79 @@ Meteor.ServerMethods.define('patients.update', {
 });
 
 // Dedicated photo writer — patients.update whitelists demographic fields and
-// silently drops `photo`, so the My Profile avatar upload goes through here.
-// Only the account owner (user.patientId → this record) or an admin may write.
+// silently drops `photo`, so the avatar dialog goes through here. Every set
+// also records a portrait history entry (DocumentReference) in the same call.
+// Only the account owner or an admin/sysadmin may write (photoAccess.js).
 Meteor.ServerMethods.define('patients.updatePhoto', {
-  description: 'Set or clear the photo (Attachment array) on the caller\'s own Patient record',
+  description: 'Set or clear the photo on a Patient record; setting it also records a portrait history entry',
   phi: true,
   schemaObject: {
     type: 'object',
     properties: {
       patientId: { type: 'string' },
-      photo: { type: ['array', 'null'] }
+      photo: { type: ['array', 'null'] },
+      portrait: { type: ['object', 'null'] }
     },
     required: ['patientId']
   }
 }, async function(params, context) {
-  const patientId = params.patientId;
   const photo = params.photo;
+  const resolved = await resolvePatientForPhotoWrite(params.patientId, context.userId);
+  const patient = resolved.patient;
 
-  // Resolve by _id first, FHIR id as fallback — never $or (id-lookup rule)
-  let patient = await Patients.findOneAsync({ _id: patientId });
-  if (!patient) {
-    patient = await Patients.findOneAsync({ id: patientId });
-  }
-  if (!patient) {
-    throw new Meteor.Error('not-found', 'Patient record not found');
-  }
-
-  const user = await Meteor.users.findOneAsync({ _id: context.userId });
-  const userPatientId = get(user, 'patientId');
-  const isOwner = userPatientId && (userPatientId === patient._id || userPatientId === patient.id);
-  const isAdmin = Array.isArray(get(user, 'roles')) && user.roles.includes('admin');
-  if (!isOwner && !isAdmin) {
-    throw new Meteor.Error('not-authorized', 'You can only update the photo on your own linked patient record');
-  }
-
-  if (Array.isArray(photo) && photo.length > 0) {
-    const attachment = photo[0];
-    if (!get(attachment, 'url') && !get(attachment, 'data')) {
-      throw new Meteor.Error('invalid-photo', 'Photo attachment must carry a url or base64 data');
-    }
-    // ~5 MB binary ≈ ~7 MB base64
-    if (get(attachment, 'data', '').length > 7 * 1024 * 1024) {
-      throw new Meteor.Error('photo-too-large', 'Photo must be 5 MB or smaller');
-    }
-    const cleanPhoto = [{
-      contentType: get(attachment, 'contentType', 'image/jpeg')
-    }];
-    if (get(attachment, 'url')) { cleanPhoto[0].url = attachment.url; }
-    if (get(attachment, 'data')) { cleanPhoto[0].data = attachment.data; }
-
-    log.phi('[patients.updatePhoto] Setting photo', { patientId: patient._id }, { action: 'update' });
-    return await Patients.updateAsync({ _id: patient._id }, { $set: { photo: cleanPhoto } });
-  } else {
+  if (!Array.isArray(photo) || photo.length === 0) {
     log.phi('[patients.updatePhoto] Clearing photo', { patientId: patient._id }, { action: 'update' });
-    return await Patients.updateAsync({ _id: patient._id }, { $unset: { photo: '' } });
+    const cleared = await Patients.updateAsync({ _id: patient._id }, { $unset: { photo: '' } });
+    return { updated: cleared, historyRecorded: false, documentReferenceId: null };
   }
+
+  const attachment = photo[0];
+  if (!get(attachment, 'url') && !get(attachment, 'data')) {
+    throw new Meteor.Error('invalid-photo', 'Photo attachment must carry a url or base64 data');
+  }
+  // ~5 MB binary ≈ ~7 MB base64
+  if (String(get(attachment, 'data', '')).length > 7 * 1024 * 1024) {
+    throw new Meteor.Error('photo-too-large', 'Photo must be 5 MB or smaller');
+  }
+  const portrait = (params.portrait && typeof params.portrait === 'object') ? params.portrait : null;
+  if (String(get(portrait, 'original.data', '')).length > 7 * 1024 * 1024) {
+    throw new Meteor.Error('photo-too-large', 'Photo must be 5 MB or smaller');
+  }
+
+  const cleanPhoto = [{ contentType: get(attachment, 'contentType', 'image/jpeg') }];
+  if (get(attachment, 'url')) { cleanPhoto[0].url = attachment.url; }
+  if (get(attachment, 'data')) { cleanPhoto[0].data = attachment.data; }
+
+  log.phi('[patients.updatePhoto] Setting photo', { patientId: patient._id }, { action: 'update' });
+  const updated = await Patients.updateAsync({ _id: patient._id }, { $set: { photo: cleanPhoto } });
+
+  // History needs inline bytes; a url-only photo has nothing to keep.
+  let historyRecorded = false;
+  let documentReferenceId = null;
+  if (get(attachment, 'data') || get(portrait, 'original.data')) {
+    try {
+      const newId = Random.id();
+      const documentReference = buildPortraitDocumentReference({
+        id: newId,
+        patient: patient,
+        userId: context.userId,
+        userDisplay: get(resolved, 'user.username', ''),
+        attachment: cleanPhoto[0],
+        portrait: portrait,
+        houseStyleName: get(Meteor, 'settings.public.imageGeneration.houseStyleName', ''),
+        now: new Date()
+      });
+      await DocumentReferences.insertAsync(documentReference);
+      historyRecorded = true;
+      documentReferenceId = newId;
+    } catch (error) {
+      log.error('[patients.updatePhoto] Photo set but portrait history was not recorded', { message: error.message });
+    }
+  } else {
+    log.info('[patients.updatePhoto] url-only photo; no portrait history entry');
+  }
+
+  return { updated: updated, historyRecorded: historyRecorded, documentReferenceId: documentReferenceId };
 });
 
 // Pre-migration this method required login — requireAuth default (true). The
