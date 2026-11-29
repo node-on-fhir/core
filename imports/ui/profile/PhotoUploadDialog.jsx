@@ -1,58 +1,36 @@
 // imports/ui/profile/PhotoUploadDialog.jsx
 //
-// Square crop dialog for the PatientCard photo (handoff: "click/drag opens a
-// file picker → crop dialog (square, MUI Dialog) → writes Patient.photo[0]").
-// Accepts image/*, max 5 MB; output is a FHIR Attachment { contentType, data }
-// capped at 600×600 so the base64 stays small.
+// Portrait dialog for the PatientCard photo. Tabs decide where the image
+// comes from: Upload (file picker) or History (past portraits, restore).
+// A chosen image goes through the shared square-crop step, then Save writes
+// Patient.photo[0] and a portrait history entry through onSave.
+// Accepts image/*, max 5 MB. Output: the 600×600 thumbnail as a FHIR
+// Attachment { contentType, data }, plus a `portrait` object carrying the
+// larger original and where the image came from.
 
 import React, { useState, useCallback, useRef } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
-  Button, Box, Slider, Typography, Alert
+  Button, Box, Slider, Typography, Alert, Tabs, Tab
 } from '@mui/material';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import Cropper from 'react-easy-crop';
+import PortraitHistoryTab from './PortraitHistoryTab.jsx';
+import {
+  MAX_FILE_BYTES, readFileAsDataUrl, cropToAttachment, downscaleToAttachment
+} from './portraitImage.js';
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const OUTPUT_SIZE = 600;
+const ORIGINAL_MAX_EDGE = 1024;
 
-function readFileAsDataUrl(file) {
-  return new Promise(function(resolve, reject) {
-    const reader = new FileReader();
-    reader.onload = function() { resolve(reader.result); };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
+function emptyPending() {
+  return { source: 'upload', prompt: '', provider: '', model: '', contributors: [], role: '' };
 }
 
-async function cropToAttachment(imageSrc, cropPixels) {
-  const image = await new Promise(function(resolve, reject) {
-    const img = new Image();
-    img.onload = function() { resolve(img); };
-    img.onerror = reject;
-    img.src = imageSrc;
-  });
-
-  const canvas = document.createElement('canvas');
-  const size = Math.min(OUTPUT_SIZE, cropPixels.width);
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(
-    image,
-    cropPixels.x, cropPixels.y, cropPixels.width, cropPixels.height,
-    0, 0, size, size
-  );
-
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-  return {
-    contentType: 'image/jpeg',
-    data: dataUrl.split(',')[1]
-  };
-}
-
-export default function PhotoUploadDialog({ open, onClose, onSave }) {
+export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) {
+  const [tab, setTab] = useState('upload');
   const [imageSrc, setImageSrc] = useState(null);
+  // Where the image being cropped came from; forwarded to the history entry.
+  const [pending, setPending] = useState(emptyPending());
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [cropPixels, setCropPixels] = useState(null);
@@ -63,6 +41,10 @@ export default function PhotoUploadDialog({ open, onClose, onSave }) {
   const handleCropComplete = useCallback(function(area, areaPixels) {
     setCropPixels(areaPixels);
   }, []);
+
+  function openFilePicker() {
+    if (fileInputRef.current) { fileInputRef.current.click(); }
+  }
 
   async function handleFileSelected(event) {
     const file = event.target.files && event.target.files[0];
@@ -76,6 +58,7 @@ export default function PhotoUploadDialog({ open, onClose, onSave }) {
       return;
     }
     setError('');
+    setPending(emptyPending());
     setImageSrc(await readFileAsDataUrl(file));
     setCrop({ x: 0, y: 0 });
     setZoom(1);
@@ -86,21 +69,67 @@ export default function PhotoUploadDialog({ open, onClose, onSave }) {
     setSaving(true);
     try {
       const attachment = await cropToAttachment(imageSrc, cropPixels);
-      await onSave([attachment]);
+      const original = await downscaleToAttachment(imageSrc, ORIGINAL_MAX_EDGE);
+      await onSave([attachment], {
+        source: pending.source,
+        original: original,
+        prompt: pending.prompt,
+        provider: pending.provider,
+        model: pending.model,
+        contributors: pending.contributors,
+        role: pending.role
+      });
       handleClose();
     } catch (err) {
-      console.warn('[PhotoUploadDialog] save failed:', err.message);
       setError(err.reason || err.message || 'Failed to save photo');
     } finally {
       setSaving(false);
     }
   }
 
-  function handleClose() {
+  function handleBack() {
     setImageSrc(null);
     setCropPixels(null);
     setError('');
+  }
+
+  function handleClose() {
+    setImageSrc(null);
+    setCropPixels(null);
+    setPending(emptyPending());
+    setTab('upload');
+    setError('');
     onClose();
+  }
+
+  function renderSource() {
+    if (tab === 'history') {
+      return (
+        <PortraitHistoryTab
+          patientId={patientId}
+          onError={setError}
+          onRestored={handleClose}
+        />
+      );
+    }
+    return (
+      <Box
+        id="portraitUploadDropZone"
+        onClick={openFilePicker}
+        sx={{
+          height: 260,
+          display: 'flex', flexDirection: 'column',
+          alignItems: 'center', justifyContent: 'center', gap: 1,
+          border: '1px dashed', borderColor: 'divider',
+          borderRadius: 2, cursor: 'pointer',
+          color: 'text.secondary',
+          '&:hover': { borderColor: 'primary.main', color: 'primary.main' }
+        }}
+      >
+        <PhotoCameraIcon />
+        <Typography variant="body2">Choose an image (max 5 MB)</Typography>
+      </Box>
+    );
   }
 
   return (
@@ -110,21 +139,17 @@ export default function PhotoUploadDialog({ open, onClose, onSave }) {
         {error ? <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert> : null}
 
         {!imageSrc ? (
-          <Box
-            onClick={function() { if (fileInputRef.current) { fileInputRef.current.click(); } }}
-            sx={{
-              height: 260,
-              display: 'flex', flexDirection: 'column',
-              alignItems: 'center', justifyContent: 'center', gap: 1,
-              border: '1px dashed', borderColor: 'divider',
-              borderRadius: 2, cursor: 'pointer',
-              color: 'text.secondary',
-              '&:hover': { borderColor: 'primary.main', color: 'primary.main' }
-            }}
-          >
-            <PhotoCameraIcon />
-            <Typography variant="body2">Choose an image (max 5 MB)</Typography>
-          </Box>
+          <>
+            <Tabs
+              value={tab}
+              onChange={function(event, value) { setError(''); setTab(value); }}
+              sx={{ mb: 2 }}
+            >
+              <Tab id="portraitUploadTab" value="upload" label="Upload" />
+              <Tab id="portraitHistoryTab" value="history" label="History" disabled={!patientId} />
+            </Tabs>
+            {renderSource()}
+          </>
         ) : (
           <>
             <Box sx={{ position: 'relative', height: 260, borderRadius: 2, overflow: 'hidden' }}>
@@ -160,9 +185,10 @@ export default function PhotoUploadDialog({ open, onClose, onSave }) {
       </DialogContent>
       <DialogActions>
         {imageSrc ? (
-          <Button onClick={function() { if (fileInputRef.current) { fileInputRef.current.click(); } }}>
-            Choose different
-          </Button>
+          <>
+            <Button onClick={handleBack} disabled={saving}>Back</Button>
+            <Button onClick={openFilePicker} disabled={saving}>Choose different</Button>
+          </>
         ) : null}
         <Box sx={{ flex: 1 }} />
         <Button onClick={handleClose}>Cancel</Button>

@@ -269,11 +269,17 @@ function MyProfilePage(props) {
     }
   }
 
-  async function handleSavePhoto(photoAttachments) {
+  async function handleSavePhoto(photoAttachments, portrait) {
     const patientId = get(currentPatient, '_id');
     if (!patientId) { return; }
-    await Meteor.rpc('patients.updatePhoto', { patientId: patientId, photo: photoAttachments });
-    notify({ title: 'Photo saved', severity: 'success' });
+    const result = await Meteor.rpc('patients.updatePhoto', {
+      patientId: patientId, photo: photoAttachments, portrait: portrait || null
+    });
+    if (get(result, 'historyRecorded') === false) {
+      notify({ title: 'Photo saved', message: 'The portrait history entry was not recorded.', severity: 'warning' });
+    } else {
+      notify({ title: 'Photo saved', severity: 'success' });
+    }
   }
 
   async function handleDeletePhoto() {
@@ -1067,6 +1073,7 @@ function MyProfilePage(props) {
         open={photoDialogOpen}
         onClose={function() { setPhotoDialogOpen(false); }}
         onSave={handleSavePhoto}
+        patientId={get(currentPatient, '_id')}
       />
 
       <QrIntakeDialog
