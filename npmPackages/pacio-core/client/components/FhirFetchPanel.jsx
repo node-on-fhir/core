@@ -28,7 +28,43 @@ import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
 import { get } from 'lodash';
 
+import { LAUNCH_NOTE_KEY, buildLaunchNote, readLaunchNote } from '../../lib/patientFetchRun.mjs';
+
 const log = (Meteor.Logger ? Meteor.Logger.for('FhirFetchPanel') : console);
+
+// The selected patient lives in memory, and Connect & Fetch leaves the app
+// for the hospital's sign-in page. These two keep the patient's _id in
+// sessionStorage for that round trip only: written on the way out, read once
+// and removed on the way back. sessionStorage ends with the tab and is not
+// shared between tabs. Storage can be unavailable (private window), so every
+// access is guarded and the fetch works without it.
+function rememberSelectedPatientForLaunch(state) {
+  try {
+    const patientMongoId = get(Session.get('selectedPatient'), '_id') || Session.get('selectedPatientMongoId') || '';
+    const note = buildLaunchNote({
+      state: state,
+      patientMongoId: patientMongoId ? String(patientMongoId) : '',
+      userId: Meteor.userId()
+    });
+    if (note) {
+      window.sessionStorage.setItem(LAUNCH_NOTE_KEY, note);
+    } else {
+      window.sessionStorage.removeItem(LAUNCH_NOTE_KEY);
+    }
+  } catch (error) {
+    log.warn('could not remember the selected patient for the sign-in round trip');
+  }
+}
+
+function recallSelectedPatientAfterLaunch(state) {
+  try {
+    const raw = window.sessionStorage.getItem(LAUNCH_NOTE_KEY);
+    window.sessionStorage.removeItem(LAUNCH_NOTE_KEY);
+    return readLaunchNote(raw, { state: state, userId: Meteor.userId() });
+  } catch (error) {
+    return null;
+  }
+}
 
 export function FhirFetchPanel(props) {
   // Access useNavigate from Meteor object (packages can't directly import from react-router-dom)
@@ -134,6 +170,8 @@ export function FhirFetchPanel(props) {
     } else if (connectCode && connectState) {
       scrubCallbackParams();
       (async function completeAndFetch() {
+        // The patient that was selected before leaving for the sign-in page.
+        const linkToPatientId = recallSelectedPatientAfterLaunch(connectState);
         setConnecting(true);
         addLog('Completing SMART launch (exchanging code server-side)...', 'info');
         try {
@@ -150,8 +188,13 @@ export function FhirFetchPanel(props) {
           if (get(session, 'patient')) { setPatientId(get(session, 'patient')); }
           setContextNote('Connected via SMART launch — FHIR Server URL and Patient Identifier reflect the EHR session.');
           setConnecting(false);
-          await runFetch({ sessionToken: get(session, 'sessionToken') },
-            get(session, 'patient', ''));
+          const fetchParams = { sessionToken: get(session, 'sessionToken') };
+          if (linkToPatientId) {
+            fetchParams.linkToPatientId = linkToPatientId;
+          } else {
+            addLog('No patient was selected before sign-in, so the fetched record will stand on its own.', 'info');
+          }
+          await runFetch(fetchParams, get(session, 'patient', ''));
         } catch (completeError) {
           setConnecting(false);
           setError(get(completeError, 'reason', completeError.message));
@@ -171,6 +214,15 @@ export function FhirFetchPanel(props) {
     setConnecting(true);
     try {
       const result = await Meteor.rpc('connect.beginLaunch', { endpointId: selectedEndpointId });
+      // The launch's state value rides in the authorize URL; it ties the
+      // remembered patient to this one sign-in.
+      let launchState = '';
+      try {
+        launchState = new URL(get(result, 'authorizeUrl', '')).searchParams.get('state') || '';
+      } catch (urlError) {
+        launchState = '';
+      }
+      rememberSelectedPatientForLaunch(launchState);
       addLog('Redirecting to the EHR sign-in page...', 'info');
       window.location.assign(get(result, 'authorizeUrl'));
     } catch (beginError) {
@@ -212,6 +264,14 @@ export function FhirFetchPanel(props) {
             addLog(`Not granted by this EHR (${result.deniedResourceTypes.length}): ` +
               result.deniedResourceTypes.map(d => `${d.label} (${d.status})`).join(', '), 'info');
           }
+          if (result.importRunId) {
+            addLog(`Recorded as import run ${result.importRunId} (Import Data, Runs tab).`, 'info');
+          }
+          if (result.linked) {
+            addLog('Linked the fetched record to the patient you had selected.', 'success');
+          } else if (rpcParams.linkToPatientId) {
+            addLog(`The fetched record was not linked to the selected patient (${result.linkReason || 'unknown reason'}).`, 'error');
+          }
           if (result.attachments && result.attachments.downloaded > 0) {
             addLog(`Attachments downloaded to GridFS: ${result.attachments.downloaded}` +
               (result.attachments.skipped ? ` (${result.attachments.skipped} skipped)` : ''), 'success');
@@ -251,12 +311,20 @@ export function FhirFetchPanel(props) {
                 setIsLoading(false);
 
                 // Set session variables and navigate to patient chart if successful
-                if (result.patientId) {
+                if (result.selectedPatient) {
+                  // Keep the patient that was selected before the fetch; the
+                  // fetched record is now linked to it.
+                  Session.set('selectedPatientId', get(result, 'selectedPatient.id'));
+                  Session.set('selectedPatient', result.selectedPatient);
+                  addLog('Kept your selected patient.', 'info');
+                } else if (result.patientId) {
                   Session.set('selectedPatientId', result.patientId);
                   if (result.patientResource) {
                     Session.set('selectedPatient', result.patientResource);
                     addLog(`Set selected patient: ${result.patientResource.name?.[0]?.text || result.patientId}`, 'info');
                   }
+                }
+                if (result.selectedPatient || result.patientId) {
 
                   addLog(`Redirecting to patient chart in 2 seconds...`, 'info');
                   setTimeout(() => {

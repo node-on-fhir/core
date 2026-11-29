@@ -20,6 +20,13 @@
 // meta.source = 'urn:honeycomb:smart-fetch:<fhirBase>' (the stampSource
 // lineage convention) and deduped by { id, meta.source } — fresh Mongo _id on
 // insert, updates by the found record's _id only (never id||_id).
+//
+// Import run: every fetch is recorded in the import-run registry (the Runs tab
+// on /import-data). Records this fetch CREATES carry the run's meta.tag, so a
+// mismatched fetch can be flushed; records it merely updates keep whatever run
+// tags they already had. When the caller names the patient that was selected
+// (linkToPatientId), the fetched Patient is linked to it (patients.link,
+// 'seealso') and the link is recorded on the run so a flush removes it too.
 
 import { Meteor } from 'meteor/meteor';
 import { Random } from 'meteor/random';
@@ -30,11 +37,14 @@ import {
   buildUscdiQueryUrls,
   collectReferences
 } from '../../lib/uscdiQueryManifest.js';
+import { keepProvenanceTags, attachmentSourceFor } from '../../lib/patientFetchRun.mjs';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('fetchPatientEverything') : console);
 
 const MAX_PAGES_PER_QUERY = 50;
 const MAX_ATTACHMENTS = 200;
+const IMPORT_TYPE = 'rest-api';
+const IMPORT_ORIGIN = 'patient-fetch';
 
 let FhirUtilities;
 Meteor.startup(function(){
@@ -55,7 +65,12 @@ function collectionFor(resourceType) {
 // DIFFERENT source stays a separate record). Legacy rows without meta.source
 // are adopted-and-stamped rather than duplicated. Updates go by the found
 // record's Mongo _id only.
-async function landResource(resource, sourceUri) {
+//
+// run (optional) is this fetch's import-run ledger: { importRunId, created,
+// createdPatientIds }. A record the fetch INSERTS is stamped with the run tag
+// and counted; a record it updates is not stamped (the run did not create it)
+// and keeps the run tags already stored on it.
+async function landResource(resource, sourceUri, run) {
   if (!resource || !resource.resourceType || !resource.id) {
     return false;
   }
@@ -83,9 +98,23 @@ async function landResource(resource, sourceUri) {
     }
 
     if (existing) {
+      const keptTags = keepProvenanceTags(get(existing, 'meta.tag'), get(doc, 'meta.tag'));
+      if (keptTags.length > 0) {
+        set(doc, 'meta.tag', keptTags);
+      }
       await Collection.updateAsync({ _id: existing._id }, { $set: doc });
     } else {
+      const ImportRunTags = get(Meteor, 'ImportRunTags');
+      if (run && run.importRunId && ImportRunTags) {
+        ImportRunTags.applyImportRunTags(doc, { importRunId: run.importRunId, importType: IMPORT_TYPE });
+      }
       await Collection.insertAsync(doc);
+      if (run) {
+        run.created[doc.resourceType] = (run.created[doc.resourceType] || 0) + 1;
+        if (doc.resourceType === 'Patient') {
+          run.createdPatientIds.push(String(doc.id));
+        }
+      }
     }
     return true;
   } catch (err) {
@@ -98,7 +127,7 @@ async function landResource(resource, sourceUri) {
 // Paginated fetch of one search URL
 // ---------------------------------------------------------------------------
 
-async function fetchAllPages(initialUrl, { headers = {}, sourceUri = null, land = true } = {}) {
+async function fetchAllPages(initialUrl, { headers = {}, sourceUri = null, land = true, run = null } = {}) {
   let currentUrl = initialUrl;
   let pageNumber = 0;
   const entries = [];
@@ -131,7 +160,7 @@ async function fetchAllPages(initialUrl, { headers = {}, sourceUri = null, land 
         patientResource = body;
       }
       if (land) {
-        await landResource(body, sourceUri);
+        await landResource(body, sourceUri, run);
       }
       break;
     }
@@ -151,7 +180,7 @@ async function fetchAllPages(initialUrl, { headers = {}, sourceUri = null, land 
         patientResource = resource;
       }
       if (land) {
-        await landResource(resource, sourceUri);
+        await landResource(resource, sourceUri, run);
       }
     }
 
@@ -176,7 +205,7 @@ async function fetchAllPages(initialUrl, { headers = {}, sourceUri = null, land 
 // USCDI sweep fallback (per-resource manifest, tolerant 403s)
 // ---------------------------------------------------------------------------
 
-async function runUscdiSweep({ fhirBase, patientId, headers, sourceUri }) {
+async function runUscdiSweep({ fhirBase, patientId, headers, sourceUri, run }) {
   const queries = buildUscdiQueryUrls({ fhirBase: fhirBase, patientId: patientId });
   const allEntries = [];
   const resourceCounts = {};
@@ -190,7 +219,7 @@ async function runUscdiSweep({ fhirBase, patientId, headers, sourceUri }) {
     while (queue.length) {
       const query = queue.shift();
       try {
-        const result = await fetchAllPages(query.url, { headers: headers, sourceUri: sourceUri });
+        const result = await fetchAllPages(query.url, { headers: headers, sourceUri: sourceUri, run: run });
         allEntries.push(...result.entries);
         pagesFetched += result.pagesFetched;
         for (const [type, count] of Object.entries(result.resourceCounts)) {
@@ -229,7 +258,7 @@ async function runUscdiSweep({ fhirBase, patientId, headers, sourceUri }) {
     while (chaseQueue.length) {
       const item = chaseQueue.shift();
       try {
-        const result = await fetchAllPages(item.url, { headers: headers, sourceUri: sourceUri });
+        const result = await fetchAllPages(item.url, { headers: headers, sourceUri: sourceUri, run: run });
         allEntries.push(...result.entries);
         for (const [type, count] of Object.entries(result.resourceCounts)) {
           resourceCounts[type] = (resourceCounts[type] || 0) + count;
@@ -295,7 +324,7 @@ function attachmentTargets(entries) {
   return targets;
 }
 
-async function downloadAttachments({ entries, fhirBase, headers, sourceUri }) {
+async function downloadAttachments({ entries, fhirBase, headers, sourceUri, run }) {
   const GridFSManager = get(global, 'GridFSManager');
   if (!GridFSManager || !GridFSManager.isInitialized()) {
     log.warn('GridFS unavailable — skipping attachment download');
@@ -327,6 +356,8 @@ async function downloadAttachments({ entries, fhirBase, headers, sourceUri }) {
         const uploadStream = GridFSManager.openUploadStream(filename, {
           contentType: target.contentType,
           sourceUri: sourceUri,
+          // importRuns.flush finds stored files by metadata.importRunId
+          importRunId: get(run, 'importRunId', null),
           resourceType: target.resource.resourceType,
           resourceId: target.resource.id,
           sourceUrl: absoluteUrl
@@ -365,6 +396,99 @@ async function downloadAttachments({ entries, fhirBase, headers, sourceUri }) {
 }
 
 // ---------------------------------------------------------------------------
+// Import-run registry (the Runs tab on /import-data)
+// ---------------------------------------------------------------------------
+
+// Registry writes are best-effort: a registry hiccup must not lose a fetch.
+async function startImportRun(run, details) {
+  const ImportRuns = get(global, 'Collections.ImportRuns');
+  if (!ImportRuns) {
+    log.warn('ImportRuns collection unavailable; fetch will not appear in the run log');
+    return;
+  }
+  try {
+    await ImportRuns.upsertAsync({ _id: run.importRunId }, {
+      $set: {
+        status: 'active',
+        importType: IMPORT_TYPE,
+        origin: IMPORT_ORIGIN,
+        filenames: [details.fhirBase],
+        userId: details.userId || null,
+        patientId: details.linkToPatientId || null,
+        resourceCounts: {},
+        gridfsFileIds: [],
+        createdAt: new Date()
+      }
+    });
+  } catch (error) {
+    log.warn('could not start import run', { error: error.message });
+  }
+}
+
+async function finishImportRun(run, fields) {
+  const ImportRuns = get(global, 'Collections.ImportRuns');
+  if (!ImportRuns) {
+    return;
+  }
+  try {
+    await ImportRuns.updateAsync(
+      { _id: run.importRunId, status: { $ne: 'flushed' } },
+      { $set: Object.assign({ completedAt: new Date() }, fields) }
+    );
+  } catch (error) {
+    log.warn('could not finish import run', { error: error.message });
+  }
+}
+
+// Link the fetched Patient to the patient that was selected when the fetch
+// began. Goes through patients.link, which decides whether this account may
+// link the two. A refusal or a miss is reported, never thrown: the records
+// are already safely landed and tagged.
+async function linkFetchedPatient({ linkToPatientId, fetchedPatientId, sourceUri, context }) {
+  const outcome = { linked: false, reason: null, selectedPatient: null, link: null };
+  if (!linkToPatientId) {
+    outcome.reason = 'no-patient-selected';
+    return outcome;
+  }
+  const Patients = get(global, 'Collections.Patients');
+  if (!Patients) {
+    outcome.reason = 'patients-unavailable';
+    return outcome;
+  }
+  const selected = await Patients.findOneAsync({ _id: linkToPatientId });
+  if (!selected) {
+    outcome.reason = 'selected-patient-not-found';
+    return outcome;
+  }
+  const fetched = await Patients.findOneAsync({ id: fetchedPatientId, 'meta.source': sourceUri });
+  if (!fetched) {
+    outcome.reason = 'fetched-patient-not-found';
+    return outcome;
+  }
+  outcome.selectedPatient = selected;
+  if (String(fetched._id) === String(selected._id)) {
+    outcome.reason = 'same-record';
+    return outcome;
+  }
+  try {
+    const result = await Meteor.ServerMethods.invoke('patients.link', {
+      patientIdA: String(selected._id),
+      patientIdB: String(fetched._id),
+      linkType: 'seealso'
+    }, { userId: context.userId });
+    outcome.linked = true;
+    // Only a link this fetch actually wrote is the run's to undo.
+    if (get(result, 'pushedA') || get(result, 'pushedB')) {
+      outcome.link = { patientMongoId: String(selected._id), otherMongoId: String(fetched._id) };
+    }
+  } catch (error) {
+    outcome.reason = get(error, 'error', 'link-failed');
+    log.warn('fetched patient was not linked to the selected patient', { reason: outcome.reason });
+  }
+  return outcome;
+}
+
+// ---------------------------------------------------------------------------
 // The method
 // ---------------------------------------------------------------------------
 
@@ -377,7 +501,9 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
     properties: {
       url: { type: 'string' },
       patientId: { type: 'string' },
-      sessionToken: { type: 'string' }
+      sessionToken: { type: 'string' },
+      // MongoDB _id of the patient selected when the fetch began (optional)
+      linkToPatientId: { type: 'string' }
     },
     required: []
   }
@@ -385,6 +511,7 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
     let url = get(params, 'url', '');
     let patientId = get(params, 'patientId', '');
     const sessionToken = get(params, 'sessionToken', '');
+    const linkToPatientId = get(params, 'linkToPatientId', '');
 
     // Resolve the bearer handle server-side — the client only holds the
     // opaque sessionToken; the access token never leaves this process.
@@ -419,6 +546,10 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
     log.phi('Starting patient data fetch from', { url }, { action: 'read' });
     const startedAt = new Date();
 
+    // This fetch's import-run ledger; filled in as records land.
+    const run = { importRunId: Random.id(), created: {}, createdPatientIds: [] };
+    await startImportRun(run, { fhirBase: fhirBase, userId: context.userId, linkToPatientId: linkToPatientId });
+
     try {
       let mode = '$everything';
       let entries = [];
@@ -428,7 +559,7 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
       let pagesFetched = 0;
 
       try {
-        const everything = await fetchAllPages(url, { headers: headers, sourceUri: sourceUri });
+        const everything = await fetchAllPages(url, { headers: headers, sourceUri: sourceUri, run: run });
         entries = everything.entries;
         resourceCounts = everything.resourceCounts;
         patientResource = everything.patientResource;
@@ -445,7 +576,8 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
             fhirBase: fhirBase,
             patientId: patientId,
             headers: headers,
-            sourceUri: sourceUri
+            sourceUri: sourceUri,
+            run: run
           });
           entries = sweep.entries;
           resourceCounts = sweep.resourceCounts;
@@ -465,7 +597,8 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
           entries: entries,
           fhirBase: fhirBase,
           headers: headers,
-          sourceUri: sourceUri
+          sourceUri: sourceUri,
+          run: run
         });
       }
 
@@ -500,7 +633,9 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
                   system: 'https://honeycomb.fhir.org/bundle-source',
                   code: mode === '$everything' ? 'patient-everything' : 'uscdi-sweep',
                   display: 'Patient record fetch (' + mode + ') for ' + patientId
-                }]
+                }].concat(get(Meteor, 'ImportRunTags')
+                  ? Meteor.ImportRunTags.buildImportRunTags({ importRunId: run.importRunId, importType: IMPORT_TYPE })
+                  : [])
               },
               identifier: [{
                 system: 'https://honeycomb.fhir.org/bundle-identifier',
@@ -557,6 +692,31 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
         }
       }
 
+      // Attach the fetched record to the patient that was selected, and close
+      // out the run.
+      const fetchedPatientId = get(patientResource, 'id', patientId);
+      const linkOutcome = await linkFetchedPatient({
+        linkToPatientId: linkToPatientId,
+        fetchedPatientId: fetchedPatientId,
+        sourceUri: sourceUri,
+        context: context
+      });
+      const runFields = {
+        status: 'completed',
+        resourceCounts: run.created,
+        attachmentSource: attachmentSourceFor({
+          linked: linkOutcome.linked,
+          patientCreated: run.createdPatientIds.length > 0
+        })
+      };
+      if (run.createdPatientIds.length > 0) {
+        runFields.createdPatientIds = run.createdPatientIds;
+      }
+      if (linkOutcome.link) {
+        runFields.createdLinks = [linkOutcome.link];
+      }
+      await finishImportRun(run, runFields);
+
       const maxDetailsToShow = 100;
       const resourceDetails = entries.slice(0, maxDetailsToShow).map(function(entry) {
         return { resourceType: entry.resource.resourceType, id: entry.resource.id };
@@ -576,11 +736,27 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
         timestamp: new Date(),
         resourceDetails: resourceDetails,
         bundle: completeBundle,
-        bundleId: bundleId
+        bundleId: bundleId,
+        importRunId: run.importRunId,
+        createdCounts: run.created,
+        linked: linkOutcome.linked,
+        linkReason: linkOutcome.reason,
+        // The patient that was selected before the fetch, so the client can
+        // keep it selected. Returned only when patients.link accepted the
+        // pair (or it is the fetched record itself): a caller must not be
+        // able to read an arbitrary Patient by naming its _id here.
+        selectedPatient: (linkOutcome.linked || linkOutcome.reason === 'same-record')
+          ? linkOutcome.selectedPatient
+          : null
       };
 
     } catch (error) {
       log.error('Error in fetchPatientEverything', { error: error?.message });
+      const failedFields = { status: 'failed', resourceCounts: run.created };
+      if (run.createdPatientIds.length > 0) {
+        failedFields.createdPatientIds = run.createdPatientIds;
+      }
+      await finishImportRun(run, failedFields);
       if (handle) {
         try {
           const ConnectedSources = get(global, 'Collections.ConnectedSources');

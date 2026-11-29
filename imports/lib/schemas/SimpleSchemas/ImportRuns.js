@@ -24,6 +24,9 @@
 //   createdPatientIds [String] — FHIR ids of Patient resources this run created
 //                            (payload-created path). Accumulates across chunked
 //                            warehouse calls; makes relaxed creation flushable.
+//   createdLinks   [Object] — Patient.link pairs this run wrote, as
+//                            { patientMongoId, otherMongoId }. importRuns.flush
+//                            removes them in both directions. Optional.
 //   resourceCounts Object  — { ResourceType: count } accumulated by the warehouse
 //   gridfsFileIds  [String]
 //   flushResult    Object  — importRuns.flush audit payload

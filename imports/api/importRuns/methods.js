@@ -13,8 +13,10 @@ import { get } from 'lodash';
 
 import { ImportRuns } from '/imports/lib/schemas/SimpleSchemas/ImportRuns';
 import ImportRunTags from '/imports/lib/importRunTags.js';
+import patientLinkCore from '/imports/lib/patientLinkCore.js';
 
 const { importRunTagQuery } = ImportRunTags;
+const { referenceShapesForTarget } = patientLinkCore;
 
 const MongoInternals = Package['mongo'].MongoInternals;
 
@@ -266,6 +268,9 @@ Meteor.ServerMethods.define('importRuns.flush', {
   // run that created a Patient leaves accounts profile-linked to a deleted
   // record — the exact stale-link the resolver now guards against, reintroduced.
   const deletedPatientIds = [];
+  // The same Patients as { _id, id }, for removing Patient.link entries that
+  // point at them once they are gone.
+  const deletedPatientDocs = [];
   // Account-linked Patients are SACRED: a run may have merely enhanced (and
   // tagged) a patient that existed before it. Deleting such a patient destroys
   // the account's entire profile (2026-09-05 facebook-run flush incident), so
@@ -294,6 +299,7 @@ Meteor.ServerMethods.define('importRuns.flush', {
           });
         } else {
           deletedPatientIds.push(...aliases);
+          deletedPatientDocs.push({ _id: p._id, id: p.id });
         }
       }
     } catch (error) {
@@ -346,6 +352,54 @@ Meteor.ServerMethods.define('importRuns.flush', {
     context.log.info('Flush unlinked users from deleted Patients', { importRunId: importRunId, unlinkedUsers: unlinkedUsers });
   }
 
+  // Patient.link cleanup. Two cases, both needed so a flushed run leaves no
+  // trace of the identity it asserted:
+  //   1. A Patient this run created has just been deleted: drop every link
+  //      entry anywhere that still points at it.
+  //   2. The run linked two Patients that both survive (the fetched record
+  //      already existed): undo exactly the links the run recorded writing
+  //      (ImportRuns.createdLinks), in both directions.
+  let unlinkedPatients = 0;
+  if (PatientsCollection && typeof PatientsCollection.updateAsync === 'function') {
+    try {
+      let deadShapes = [];
+      deletedPatientDocs.forEach(function(doc) {
+        deadShapes = deadShapes.concat(referenceShapesForTarget(doc));
+      });
+      if (deadShapes.length > 0) {
+        unlinkedPatients += await PatientsCollection.updateAsync(
+          { 'link.other.reference': { $in: deadShapes } },
+          { $pull: { link: { 'other.reference': { $in: deadShapes } } } },
+          { multi: true }
+        );
+      }
+
+      const runRecord = await ImportRuns.findOneAsync({ _id: importRunId }, { fields: { createdLinks: 1 } });
+      const createdLinks = get(runRecord, 'createdLinks', []);
+      for (const entry of (Array.isArray(createdLinks) ? createdLinks : [])) {
+        const mongoIds = [get(entry, 'patientMongoId'), get(entry, 'otherMongoId')];
+        if (!mongoIds[0] || !mongoIds[1]) continue;
+        const docA = await PatientsCollection.findOneAsync({ _id: mongoIds[0] }, { fields: { _id: 1, id: 1 } });
+        const docB = await PatientsCollection.findOneAsync({ _id: mongoIds[1] }, { fields: { _id: 1, id: 1 } });
+        if (docA && docB) {
+          unlinkedPatients += await PatientsCollection.updateAsync(
+            { _id: docA._id },
+            { $pull: { link: { 'other.reference': { $in: referenceShapesForTarget(docB) } } } }
+          );
+          unlinkedPatients += await PatientsCollection.updateAsync(
+            { _id: docB._id },
+            { $pull: { link: { 'other.reference': { $in: referenceShapesForTarget(docA) } } } }
+          );
+        }
+      }
+    } catch (error) {
+      context.log.warn('Flush could not clean up Patient links', { importRunId: importRunId, error: error.message });
+    }
+    if (unlinkedPatients > 0) {
+      context.log.info('Flush removed Patient links', { importRunId: importRunId, unlinkedPatients: unlinkedPatients });
+    }
+  }
+
   // GridFS payload files (deleteFile removes both the files doc and chunks)
   let gridfsRemoved = 0;
   const gridfsErrors = [];
@@ -387,6 +441,7 @@ Meteor.ServerMethods.define('importRuns.flush', {
     gridfsRemoved: gridfsRemoved,
     gridfsErrors: gridfsErrors,
     unlinkedUsers: unlinkedUsers,
+    unlinkedPatients: unlinkedPatients,
     flushedBy: context.userId || null
   };
 
