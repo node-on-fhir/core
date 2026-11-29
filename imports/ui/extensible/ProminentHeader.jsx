@@ -14,8 +14,10 @@
 // --header-height to 128px (main toolbar + banner) when the prominent header
 // is showing, so a taller override will clip.
 //
-// Extracted from imports/ui/Header.jsx (DemographicItem helper, demographic
-// data prep, medicalPolicies subscription, and the inner AppBar).
+// The demographic cells after the name are not fixed: they come from the
+// signed-in person's patient-header display profile (chosen in
+// PatientHeaderDisplayDialog, the ID-card button in the Header) and are
+// rendered by ../components/PatientHeaderFields.jsx.
 
 import React, { useState, useEffect } from 'react';
 
@@ -24,8 +26,6 @@ import Box from '@mui/material/Box';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import Divider from '@mui/material/Divider';
-import Tooltip from '@mui/material/Tooltip';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { useTheme as useMuiTheme } from '@mui/material/styles';
 
 import LinkedPatientBadge from '../components/LinkedPatientBadge.jsx';
@@ -35,54 +35,14 @@ import { Session } from 'meteor/session';
 import { useTracker } from 'meteor/react-meteor-data';
 
 import { get } from 'lodash';
-import moment from 'moment';
 
 import { FhirUtilities } from '../../FhirUtilities';
-import { pluckGender, pluckBirthSex, pluckSexForClinicalUse, pluckKaryotype } from '/imports/lib/PatientSexGender';
-import { getDemographicPolicy } from '/imports/lib/MedicalPolicies';
-import { ServerConfiguration } from '/imports/lib/schemas/SimpleSchemas/ServerConfiguration';
+import { PatientHeaderFields, DemographicItem } from '../components/PatientHeaderFields.jsx';
+import { usePatientHeaderDisplay } from '../hooks/usePatientHeaderDisplay.js';
 
-// ==============================================================================
-// Helper: one demographic cell in the prominent-header patient banner.
-// Renders nothing when there is no value (empty → not displayed). A value marked
-// `confirmed === false` is EXTRAPOLATED (not recorded): shown greyed/italic with a
-// warning icon + tooltip, and it is never written back to the record.
-
-function textInfo(value){
-  return value ? { label: value, confirmed: true } : null;
-}
-
-export function DemographicItem({ label, info }){
-  if(!info || !info.label){
-    return null;
-  }
-
-  const inferred = info.confirmed === false;
-  let tooltipText = '';
-  if(inferred){
-    const source = (info.inferredFrom === 'gender') ? 'administrative gender' : (info.inferredFrom || 'other data');
-    tooltipText = 'Inferred from ' + source + ' — not a recorded value and not saved to the record.';
-  }
-
-  return (
-    <Box>
-      <Typography variant="caption" sx={{ opacity: 0.7 }}>{label}</Typography>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-        <Typography
-          variant="body2"
-          sx={{ fontStyle: inferred ? 'italic' : 'normal', opacity: inferred ? 0.6 : 1 }}
-        >
-          {info.label}
-        </Typography>
-        {inferred && (
-          <Tooltip title={tooltipText}>
-            <WarningAmberIcon fontSize="small" sx={{ opacity: 0.8 }} />
-          </Tooltip>
-        )}
-      </Box>
-    </Box>
-  );
-}
+// DemographicItem moved to ../components/PatientHeaderFields.jsx; re-exported
+// here because overrides and other callers import it from this module.
+export { DemographicItem };
 
 // ==============================================================================
 // Main Component
@@ -130,33 +90,15 @@ export function ProminentHeader({ patient, lastUpdated }){
     return function(){ cancelled = true; };
   }, [focusedPatientId]);
 
-  // Runtime demographic-display overrides (Medical Policies), published from
-  // ServerConfiguration. Layered over the settings baseline by getDemographicPolicy.
-  const demographicPolicyOverride = useTracker(function(){
-    Meteor.subscribe('medicalPolicies');
-    const policyDoc = ServerConfiguration.findOne({ configType: 'medicalPolicies' });
-    return policyDoc ? policyDoc.data : null;
-  }, []);
+  // Which demographic fields to show, in what order: the signed-in person's
+  // chosen display profile (or their own customized list), falling back to the
+  // deployment default and then the built-in profile, which mirrors the
+  // Medical Policies flags. See imports/lib/patientHeaderProfileCore.js.
+  const headerDisplay = usePatientHeaderDisplay();
 
-  // Prepare patient demographic data
+  // Name and photo are fixed parts of the banner; the demographic cells that
+  // follow them come from the resolved display profile.
   let patientName = '';
-  let patientBirthDate = '';
-  let patientIdentifier = '';
-  let patientIdentifierLabel = 'ID';
-  let patientPhone = '';
-
-  // Effective sex/gender display policy (settings baseline; runtime overrides from
-  // the Medical Policies config layer in via getDemographicPolicy(override)).
-  const demographicPolicy = getDemographicPolicy(demographicPolicyOverride);
-
-  // Sex/gender/karyotype resolved through the single shared formatter. Each is
-  // null when there is nothing to show (empty → not displayed). Birth Sex may be
-  // inferred from administrative gender when policy allows; inferred values render
-  // provisionally (warning icon) and are never persisted.
-  let genderInfo = null;
-  let birthSexInfo = null;
-  let sexInfo = null;
-  let karyotypeInfo = null;
 
   // Embedded patient photo (FHIR Attachment: url preferred, else base64 data)
   // — same derivation as PatientCard. Empty → no avatar, banner unchanged.
@@ -164,44 +106,11 @@ export function ProminentHeader({ patient, lastUpdated }){
 
   if(selectedPatient){
     patientName = FhirUtilities.pluckName(selectedPatient);
-    patientBirthDate = get(selectedPatient, 'birthDate', '');
 
     patientPhotoUrl = get(selectedPatient, 'photo[0].url', '');
     if(!patientPhotoUrl && get(selectedPatient, 'photo[0].data')){
       patientPhotoUrl = `data:${get(selectedPatient, 'photo[0].contentType', 'image/jpeg')};base64,${get(selectedPatient, 'photo[0].data')}`;
     }
-
-    // Identifier display is type-aware: an MR-typed identifier renders as
-    // "MRN", other identifiers as their type code; the raw FHIR Patient id
-    // only appears (labeled "ID") when the record carries no identifiers.
-    let identifiers = get(selectedPatient, 'identifier', []);
-    const mrIdentifier = identifiers.find(function(identifier){
-      return (get(identifier, 'type.coding', []) || []).some(function(coding){
-        return get(coding, 'code') === 'MR';
-      });
-    });
-    if(mrIdentifier){
-      patientIdentifierLabel = 'MRN';
-      patientIdentifier = get(mrIdentifier, 'value', '');
-    } else if(identifiers.length > 0){
-      patientIdentifierLabel = String(
-        get(identifiers[0], 'type.coding.0.code') || get(identifiers[0], 'type.text') || 'Identifier'
-      ).toUpperCase();
-      patientIdentifier = get(identifiers[0], 'value', '');
-    }
-
-    // Get phone
-    let telecoms = get(selectedPatient, 'telecom', []);
-    telecoms.forEach(function(telecom){
-      if(get(telecom, 'system') === 'phone'){
-        patientPhone = get(telecom, 'value', '');
-      }
-    });
-
-    genderInfo = pluckGender(selectedPatient);
-    birthSexInfo = pluckBirthSex(selectedPatient, { inferFromGender: demographicPolicy.inferBirthSexFromGender });
-    sexInfo = pluckSexForClinicalUse(selectedPatient);
-    karyotypeInfo = pluckKaryotype(selectedPatient, { inferFromGender: demographicPolicy.inferKaryotypeFromGender });
   }
 
   return (
@@ -251,16 +160,11 @@ export function ProminentHeader({ patient, lastUpdated }){
             <LinkedPatientBadge setSize={linkedSetSize || 0} />
           </Box>
           <Divider orientation="vertical" flexItem />
-          <DemographicItem
-            label={patientIdentifier ? patientIdentifierLabel : 'ID'}
-            info={textInfo(patientIdentifier || get(selectedPatient, 'id', ''))}
+          <PatientHeaderFields
+            patient={selectedPatient}
+            fields={headerDisplay.resolved.fields}
+            policy={headerDisplay.policy}
           />
-          {demographicPolicy.showKaryotype && <DemographicItem label="Karyotype" info={karyotypeInfo} />}
-          <DemographicItem label="Birth Date" info={textInfo(patientBirthDate ? moment(patientBirthDate).format('MMM DD, YYYY') : '')} />
-          {demographicPolicy.showBirthSex && <DemographicItem label="Birth Sex" info={birthSexInfo} />}
-          {demographicPolicy.showGender && <DemographicItem label="Gender" info={genderInfo} />}
-          {demographicPolicy.showSex && <DemographicItem label="Sex" info={sexInfo} />}
-          <DemographicItem label="Phone" info={textInfo(patientPhone)} />
         </Box>
       </Toolbar>
     </AppBar>

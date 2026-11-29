@@ -142,6 +142,7 @@ import '../imports/api/imageGeneration/ImageGeneration.js';
 import '../imports/api/imageGeneration/methods.js';
 import '../imports/methods/tasks.js';
 import '../imports/api/serverConfiguration/methods.js';
+import '../imports/api/patientHeader/methods.js';
 
 // Import test methods (for non-production environments)
 import '../imports/accounts/server/test-methods.js';
