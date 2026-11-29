@@ -304,7 +304,7 @@ export function DirectorySetupPage(props) {
             title="Provider Directory setup"
             subheader={ready
               ? 'Everything is in place.'
-              : 'The directory can be opened once every item below is in place.'}
+              : 'The directory can be opened once every item below is in place. Download and setup typically takes an hour or two.'}
           />
           <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
 
