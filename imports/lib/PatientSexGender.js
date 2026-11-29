@@ -16,6 +16,9 @@
 // data (not recorded) and must be surfaced as provisional and never written back.
 
 import get from 'lodash/get.js';
+import patientHeaderProfileCore from './patientHeaderProfileCore.js';
+
+const { karyotypeAssumptionBasis } = patientHeaderProfileCore;
 
 // ---------------------------------------------------------------------------
 // Extension URLs + code systems
@@ -82,9 +85,11 @@ export const KARYOTYPE_OPTIONS = [
   { value: 'OTH',       label: 'Other' }
 ];
 
-// Unambiguous karyotype inference from administrative gender (display-only, never
-// persisted). Mirrors the Birth-Sex-from-Gender inference — a convenience default
-// that the warning icon flags as provisional, not a clinical assertion.
+// The karyotype conventionally assumed for a recorded sex (display-only, never
+// persisted). Medicine makes this assumption routinely without measuring a
+// karyotype; the header shows it with a warning icon so the assumption is
+// visible as one. Keyed by 'female' / 'male'; see karyotypeAssumptionBasis for
+// which record the assumption is drawn from.
 export const KARYOTYPE_BY_GENDER = {
   female: '734002005', // XX (Typical Female)
   male:   '734003000'  // XY (Typical Male)
@@ -178,9 +183,11 @@ export function pluckSexForClinicalUse(patient){
   return { code: code, label: label, confirmed: true };
 }
 
-// patient-karyotype → recorded value, else (opt-in) inferred from Patient.gender.
-// Inference is marked `confirmed: false` + `inferredFrom: 'gender'` and must never
-// be persisted back to the resource.
+// patient-karyotype → recorded value, else (opt-in) the conventional assumption.
+// The assumption is drawn from a RECORDED birth sex when there is one, and from
+// administrative gender only when no birth sex is recorded. It is marked
+// `confirmed: false` + `inferredFrom: 'birth sex' | 'gender'` and must never be
+// persisted back to the resource.
 export function pluckKaryotype(patient, options){
   options = options || {};
 
@@ -195,14 +202,18 @@ export function pluckKaryotype(patient, options){
   }
 
   if(options.inferFromGender){
-    const gender = get(patient, 'gender', '');
-    const inferred = KARYOTYPE_BY_GENDER[gender]; // only the unambiguous mappings
+    const birthSexExtension = findExtension(patient, US_CORE_BIRTHSEX_URL);
+    const basis = karyotypeAssumptionBasis({
+      birthSexCode: get(birthSexExtension, 'valueCode', ''),
+      gender: get(patient, 'gender', '')
+    });
+    const inferred = basis ? KARYOTYPE_BY_GENDER[basis.sex] : null; // only the unambiguous mappings
     if(inferred){
       return {
         code: inferred,
         label: labelFor(KARYOTYPE_OPTIONS, inferred, inferred),
         confirmed: false,
-        inferredFrom: 'gender'
+        inferredFrom: basis.inferredFrom
       };
     }
   }
