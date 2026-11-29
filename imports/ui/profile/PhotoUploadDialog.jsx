@@ -1,20 +1,24 @@
 // imports/ui/profile/PhotoUploadDialog.jsx
 //
 // Portrait dialog for the PatientCard photo. Tabs decide where the image
-// comes from: Upload (file picker) or History (past portraits, restore).
+// comes from: Upload (file picker), Generate (prompt → illustration, shown
+// only when image generation is enabled and a provider is installed), or
+// History (past portraits, restore).
 // A chosen image goes through the shared square-crop step, then Save writes
 // Patient.photo[0] and a portrait history entry through onSave.
 // Accepts image/*, max 5 MB. Output: the 600×600 thumbnail as a FHIR
 // Attachment { contentType, data }, plus a `portrait` object carrying the
 // larger original and where the image came from.
 
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Meteor } from 'meteor/meteor';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
   Button, Box, Slider, Typography, Alert, Tabs, Tab
 } from '@mui/material';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import Cropper from 'react-easy-crop';
+import PortraitGenerateTab from './PortraitGenerateTab.jsx';
 import PortraitHistoryTab from './PortraitHistoryTab.jsx';
 import {
   MAX_FILE_BYTES, readFileAsDataUrl, cropToAttachment, downscaleToAttachment
@@ -37,6 +41,23 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef(null);
+  // Image-generation availability for this user: null = still checking.
+  const [status, setStatus] = useState(null);
+
+  useEffect(function() {
+    let cancelled = false;
+    if (!open) { return undefined; }
+    setStatus(null);
+    Meteor.rpc('imageGeneration.status', {}).then(function(result) {
+      if (!cancelled) { setStatus(result || { enabled: false }); }
+    }).catch(function() {
+      // Unavailable status just means the Generate tab stays hidden.
+      if (!cancelled) { setStatus({ enabled: false }); }
+    });
+    return function() { cancelled = true; };
+  }, [open]);
+
+  const canGenerate = Boolean(status && status.enabled && status.hasProvider);
 
   const handleCropComplete = useCallback(function(area, areaPixels) {
     setCropPixels(areaPixels);
@@ -102,7 +123,31 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
     onClose();
   }
 
+  function handleGenerated(accepted) {
+    setPending({
+      source: accepted.source,
+      prompt: accepted.prompt,
+      provider: accepted.provider,
+      model: accepted.model,
+      contributors: accepted.contributors,
+      role: accepted.role
+    });
+    setImageSrc(accepted.imageSrc);
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
+  }
+
   function renderSource() {
+    if (tab === 'generate' && canGenerate) {
+      return (
+        <PortraitGenerateTab
+          patientId={patientId}
+          status={status}
+          onError={setError}
+          onAccept={handleGenerated}
+        />
+      );
+    }
     if (tab === 'history') {
       return (
         <PortraitHistoryTab
@@ -133,7 +178,7 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
   }
 
   return (
-    <Dialog open={open} onClose={handleClose} maxWidth="xs" fullWidth>
+    <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontSize: 16 }}>Profile photo</DialogTitle>
       <DialogContent>
         {error ? <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert> : null}
@@ -146,6 +191,7 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
               sx={{ mb: 2 }}
             >
               <Tab id="portraitUploadTab" value="upload" label="Upload" />
+              {canGenerate ? <Tab id="portraitGenerateTab" value="generate" label="Generate" /> : null}
               <Tab id="portraitHistoryTab" value="history" label="History" disabled={!patientId} />
             </Tabs>
             {renderSource()}
