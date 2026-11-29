@@ -71,6 +71,7 @@
     "test:pan-lib": "node --test tests/unit/extensions/personal-area-network/mdc.test.mjs tests/unit/extensions/personal-area-network/phdObservationFactory.test.mjs",
     "test:patient-compartment": "node --test tests/unit/server/lib/patientCompartment.test.mjs",
     "test:write-sanitization": "node --test tests/unit/server/lib/writeSanitization.test.mjs",
+    "test:image-generation": "node --test tests/unit/server/lib/portraitPrompt.test.mjs tests/unit/server/lib/portraitHistory.test.mjs",
     "test:secure-config": "node --test tests/unit/server/lib/assertSecureConfig.test.mjs",
     "test:outbound-url-guard": "node --test tests/unit/server/lib/outboundUrlGuard.test.mjs",
     "test:conformance-probe": "node --experimental-detect-module --test tests/unit/imports/lib/EndpointConformanceProbe.test.mjs",
