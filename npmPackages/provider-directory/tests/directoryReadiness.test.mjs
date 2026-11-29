@@ -10,7 +10,8 @@ import {
   isDiskShort,
   isTerminologyId,
   evaluateReadiness,
-  nextSequenceStep
+  nextSequenceStep,
+  pickLinkedCount
 } from '../lib/directoryReadiness.mjs';
 
 const RESOURCES = ['Practitioner', 'PractitionerRole', 'Organization', 'OrganizationAffiliation', 'Location', 'Endpoint'];
@@ -352,4 +353,21 @@ test('a disabled import blocks the endpoint steps as well', function() {
     assert.equal(item(result, key).blocked, true, key);
     assert.equal(item(result, key).action, null, key);
   }
+});
+
+test('pickLinkedCount prefers the live count and falls back to the last finished run', function() {
+  assert.equal(pickLinkedCount(57967, null), 57967);
+  assert.equal(pickLinkedCount(0, { phase: 'done', linked: 9 }), 0);
+  assert.equal(pickLinkedCount(-1, { phase: 'done', linked: 57967, dryRun: false }), 57967);
+  assert.equal(pickLinkedCount(-1, { phase: 'done', linked: 57967, dryRun: true }), -1);
+  assert.equal(pickLinkedCount(-1, { phase: 'scan', linked: 12 }), -1);
+  assert.equal(pickLinkedCount(-1, null), -1);
+});
+
+test('an unreadable link count is reported as unreadable, not as nothing linked', function() {
+  const facts = lanternFacts();
+  facts.linkage = { running: false, linked: -1, lastRunAt: '2026-11-28T12:00:00Z' };
+  const item = evaluateReadiness(facts).items.find(function(entry) { return entry.key === 'endpointLinkage'; });
+  assert.equal(item.state, 'missing');
+  assert.match(item.detail, /could not be read/);
 });

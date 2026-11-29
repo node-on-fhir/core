@@ -142,6 +142,20 @@ function lanternEndpointsItem(facts) {
   };
 }
 
+// How many organizations are linked: the live count when it answered, else
+// what the last finished (non-dry) run reported writing. A count that timed
+// out comes back negative and must not read as "nothing linked".
+export function pickLinkedCount(counted, lastProgress) {
+  if (typeof counted === 'number' && counted >= 0) {
+    return counted;
+  }
+  const progress = lastProgress || {};
+  if (progress.phase === 'done' && progress.dryRun !== true && typeof progress.linked === 'number') {
+    return progress.linked;
+  }
+  return -1;
+}
+
 function endpointLinkageItem(facts, prerequisitesReady) {
   const linkage = facts.linkage || {};
   if (linkage.running === true) {
@@ -153,9 +167,12 @@ function endpointLinkageItem(facts, prerequisitesReady) {
   if (!prerequisitesReady) {
     return { key: 'endpointLinkage', state: 'missing', detail: 'Needs the record sets and the Lantern endpoint list first.', action: null, blocked: true };
   }
-  const detail = linkage.lastRunAt
-    ? 'The last run linked no organizations to an endpoint.'
-    : 'Organizations have not been linked to their endpoints yet.';
+  let detail = 'Organizations have not been linked to their endpoints yet.';
+  if (typeof linkage.linked === 'number' && linkage.linked < 0) {
+    detail = 'The link count could not be read. Check again in a moment.';
+  } else if (linkage.lastRunAt) {
+    detail = 'The last run linked no organizations to an endpoint.';
+  }
   return { key: 'endpointLinkage', state: 'missing', detail: detail, action: 'linkEndpoints', blocked: false };
 }
 
