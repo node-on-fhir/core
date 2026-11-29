@@ -44,7 +44,7 @@ const ITEM_LABELS = {
   enabled: 'National Directory import is switched on',
   recordSets: 'National record sets are downloaded and installed',
   searchIndex: 'Search index is built',
-  terminology: 'Picker value sets are loaded',
+  terminology: 'Value Sets and Code Systems are loaded',
   lanternEndpoints: 'Lantern endpoint list is downloaded',
   endpointLinkage: 'Organizations are linked to their endpoints'
 };

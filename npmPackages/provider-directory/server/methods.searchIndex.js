@@ -86,25 +86,25 @@ async function runBackfill() {
 
 // Shared by the status method below and by server/methods.readiness.js.
 export async function readSearchIndexStatus() {
-  const collections = [];
-  for (const target of backfillTargets()) {
-    if (!target.collection) {
-      continue;
-    }
+  const targets = backfillTargets().filter(function (target) { return Boolean(target.collection); });
+  // Side by side: one slow collection no longer holds up the other four.
+  const collections = await Promise.all(targets.map(async function (target) {
     const raw = target.collection.rawCollection();
-    const total = await raw.estimatedDocumentCount().catch(function () { return 0; });
-    const missing = await raw.countDocuments(backfillFilter(target.resourceName), {
-      limit: MISSING_COUNT_CAP,
-      maxTimeMS: COUNT_TIMEOUT_MS
-    }).catch(function () { return -1; });
-    collections.push({
+    const [total, missing] = await Promise.all([
+      raw.estimatedDocumentCount().catch(function () { return 0; }),
+      raw.countDocuments(backfillFilter(target.resourceName), {
+        limit: MISSING_COUNT_CAP,
+        maxTimeMS: COUNT_TIMEOUT_MS
+      }).catch(function () { return -1; })
+    ]);
+    return {
       collection: target.label,
       total: total,
       missing: missing,
       missingCapped: missing >= MISSING_COUNT_CAP,
       ready: missing === 0
-    });
-  }
+    };
+  }));
 
   let progress = null;
   const ServerConfiguration = get(global, 'Collections.ServerConfiguration');
