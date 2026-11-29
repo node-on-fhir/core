@@ -138,6 +138,7 @@ import '../imports/api/importAttachment/methods.js';
 import '../imports/api/rxnorm/methods.js';
 import '../imports/api/oauthClients/methods.js';
 import '../imports/api/userApiKeys/methods.js';
+import '../imports/api/imageGeneration/ImageGeneration.js';
 import '../imports/methods/tasks.js';
 import '../imports/api/serverConfiguration/methods.js';
 
