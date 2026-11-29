@@ -145,6 +145,7 @@ import '../imports/methods/tasks.js';
 import '../imports/api/serverConfiguration/methods.js';
 import '../imports/api/contextStash/methods.js';
 import '../imports/api/contextStash/publications.js';
+import '../imports/api/patientHeader/methods.js';
 
 // Import test methods (for non-production environments)
 import '../imports/accounts/server/test-methods.js';
