@@ -106,12 +106,27 @@ export function AddKeyForm({ existingKeys = [], onSaved }) {
         )}
         <TextField
           size="small"
-          type={showValue ? 'text' : 'password'}
+          // A plain text field masked with CSS, not type="password": browsers
+          // and password managers fill password fields with saved logins, which
+          // put the wrong value in this box.
+          type="text"
+          name="service-api-key"
+          autoComplete="off"
           label="API key"
           value={value}
           onChange={function(e) { setValue(e.target.value.trim()); }}
           placeholder={placeholder}
           sx={{ flex: 1, minWidth: 220 }}
+          inputProps={{
+            autoCorrect: 'off',
+            autoCapitalize: 'off',
+            spellCheck: false,
+            'data-1p-ignore': 'true',
+            'data-lpignore': 'true',
+            'data-bwignore': 'true',
+            'data-form-type': 'other',
+            style: (showValue || !value) ? undefined : { WebkitTextSecurity: 'disc' }
+          }}
           InputProps={{
             endAdornment: (
               <IconButton size="small" onClick={function() { setShowValue(!showValue); }} edge="end">
