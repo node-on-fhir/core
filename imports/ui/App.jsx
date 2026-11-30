@@ -110,6 +110,8 @@ import { InstrumentChip } from '../ui-modules/InstrumentChip.jsx';
 import { ProportionBar } from '../ui-modules/ProportionBar.jsx';
 import { Redact } from '../ui-modules/Redact.jsx';
 import { LabPanelInstrument, LabPanelInstrumentView } from '../ui-modules/LabPanelInstrument.jsx';
+import { ClinicalPanelInstrument } from '../ui-modules/ClinicalPanelInstrument.jsx';
+import LabPanels from '../lib/labPanelCore.js';
 import { ObservationTrendInstrument } from '../ui-modules/ObservationTrendInstrument.jsx';
 import { MedicationTimelineInstrument } from '../ui-modules/MedicationTimelineInstrument.jsx';
 import { CbcInstrument } from '../ui-modules/CbcInstrument.jsx';
@@ -513,6 +515,10 @@ Meteor.InlineInstruments = {
   Redact,
   LabPanelInstrument,
   LabPanelInstrumentView,
+  // Clinical panels (metabolic, lipid, blood count, vitals, any report):
+  // the card, and the pure logic that names panels and builds their rows.
+  ClinicalPanelInstrument,
+  LabPanels,
   ObservationTrendInstrument,
   MedicationTimelineInstrument,
   CbcInstrument,

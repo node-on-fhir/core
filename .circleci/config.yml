@@ -701,6 +701,9 @@ jobs:
           name: Import time-range presets/resolver (calendar + rolling + custom)
           command: npm run test:import-time-range
       - run:
+          name: Clinical panel definitions, rows and intake survey
+          command: npm run test:lab-panels
+      - run:
           name: Ambiance background-value helpers
           command: npm run test:background-value
       - run:
