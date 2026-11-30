@@ -10,8 +10,16 @@ import {
   TableHead,
   TableRow,
   TableFooter,
-  TablePagination
+  TablePagination,
+  Tooltip
 } from '@mui/material';
+
+import ImageIcon from '@mui/icons-material/Image';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import ArticleIcon from '@mui/icons-material/Article';
+import CodeIcon from '@mui/icons-material/Code';
+import LinkIcon from '@mui/icons-material/Link';
+import AttachFileIcon from '@mui/icons-material/AttachFile';
 
 
 import moment from 'moment';
@@ -29,6 +37,60 @@ import { FhirDehydrator } from '../../lib/FhirDehydrator';
 // THEMING
 
 
+
+//===========================================================================
+// DATA COLUMN
+//
+// What a DocumentReference actually carries, read from its first attachment:
+// embedded data (base64) shown by kind — photo, PDF, text, code — or, when
+// there is no embedded data, a link. Returns null when it carries neither.
+
+export function describeDocumentReferenceData(documentReference){
+  const attachment = get(documentReference, 'content[0].attachment', {}) || {};
+  const contentType = String(get(attachment, 'contentType', '') || '').toLowerCase();
+  const hasData = typeof attachment.data === 'string' && attachment.data.length > 0;
+  const hasUrl = typeof attachment.url === 'string' && attachment.url.length > 0;
+
+  if(!hasData && !hasUrl){
+    return null;
+  }
+  if(!hasData){
+    return { kind: 'link', label: 'Link to an external file' + (contentType ? ' (' + contentType + ')' : '') };
+  }
+
+  let kind = 'file';
+  let label = 'Embedded file';
+  if(contentType.indexOf('image/') === 0){
+    kind = 'photo';
+    label = 'Embedded image';
+  } else if(contentType === 'application/pdf'){
+    kind = 'pdf';
+    label = 'Embedded PDF';
+  } else if(/json|xml|html|javascript|yaml/.test(contentType)){
+    kind = 'code';
+    label = 'Embedded structured document';
+  } else if(contentType.indexOf('text/') === 0){
+    kind = 'text';
+    label = 'Embedded text';
+  }
+
+  // Base64 is 4 characters per 3 bytes.
+  const bytes = Number(get(attachment, 'size', 0)) || Math.floor(attachment.data.length * 3 / 4);
+  const size = bytes >= 1048576
+    ? (bytes / 1048576).toFixed(1) + ' MB'
+    : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+
+  return { kind: kind, label: label + (contentType ? ' (' + contentType + ')' : '') + ', ' + size };
+}
+
+const DATA_KIND_ICONS = {
+  photo: ImageIcon,
+  pdf: PictureAsPdfIcon,
+  text: ArticleIcon,
+  code: CodeIcon,
+  link: LinkIcon,
+  file: AttachFileIcon
+};
 
 //===========================================================================
 // MAIN COMPONENT
@@ -65,6 +127,7 @@ function DocumentReferencesTable(props){
     hideContentTitle,
     hideContentFormat,
     hideContentSize,
+    hideData,
     hideBarcode,
   
     onCellClick,
@@ -89,6 +152,7 @@ function DocumentReferencesTable(props){
 
     page,
     onSetPage,
+    onSetRowsPerPage,
 
     ...otherProps 
   } = props;
@@ -427,6 +491,27 @@ function DocumentReferencesTable(props){
       );
     }
   }
+  function renderData(dataInfo){
+    if (!hideData) {
+      const DataIcon = dataInfo ? DATA_KIND_ICONS[dataInfo.kind] : null;
+      return (
+        <TableCell className='data' data-kind={dataInfo ? dataInfo.kind : 'none'} sx={{ width: 64, textAlign: 'center' }}>
+          { DataIcon ? (
+            <Tooltip title={dataInfo.label}>
+              <DataIcon fontSize="small" sx={{ color: 'text.secondary', verticalAlign: 'middle' }} />
+            </Tooltip>
+          ) : null }
+        </TableCell>
+      );
+    }
+  }
+  function renderDataHeader(){
+    if (!hideData) {
+      return (
+        <TableCell className='data' sx={{ width: 64, textAlign: 'center' }}>Data</TableCell>
+      );
+    }
+  }
   function renderContentFormat(contentFormat){
     if (!hideContentFormat) {
       return (
@@ -531,18 +616,23 @@ function DocumentReferencesTable(props){
         onSetPage(newPage);
       }
     }
+    function handleChangeRowsPerPage(event){
+      if(typeof onSetRowsPerPage === "function"){
+        onSetRowsPerPage(parseInt(event.target.value, 10));
+      }
+    }
   
     let paginationFooter;
     if(!disablePagination){
       paginationFooter = <TablePagination
         component="div"
-        // rowsPerPageOptions={[5, 10, 25, 100]}
-        rowsPerPageOptions={[5, 10, 25, 100]}
+        rowsPerPageOptions={[5, 10, 25, 100].indexOf(rowsPerPage) === -1 ? [5, 10, 25, 100].concat([rowsPerPage]).sort(function(a, b){ return a - b; }) : [5, 10, 25, 100]}
         colSpan={3}
         count={paginationCount}
         rowsPerPage={rowsPerPage}
         page={page}
         onPageChange={handleChangePage}
+        onRowsPerPageChange={handleChangeRowsPerPage}
         style={{float: 'right', border: 'none'}}
       />
     }
@@ -568,7 +658,10 @@ function DocumentReferencesTable(props){
 
       documentReferences.forEach(function(documentReference){
         if((count >= (page * rowsPerPage)) && (count < (page + 1) * rowsPerPage)){
-          documentReferencesToRender.push(FhirDehydrator.dehydrateDocumentReference(documentReference, internalDateFormat));
+          const dehydrated = FhirDehydrator.dehydrateDocumentReference(documentReference, internalDateFormat);
+          // The flattened row drops the attachment itself; note what it held.
+          dehydrated.dataInfo = describeDocumentReferenceData(documentReference);
+          documentReferencesToRender.push(dehydrated);
         }
         count++;
       });  
@@ -639,6 +732,7 @@ function DocumentReferencesTable(props){
             { renderContentTitle(get(documentReferencesToRender[i], "contentTitle", "")) }
             { renderContentFormat(get(documentReferencesToRender[i], "contentFormat", "")) }
             { renderContentSize(get(documentReferencesToRender[i], "contentSize", "")) }
+            { renderData(get(documentReferencesToRender[i], "dataInfo", null)) }
             { renderDate(get(documentReferencesToRender[i], "date", "")) }
             { renderBarcode(get(documentReferencesToRender[i], "_id", ""))}
             { renderActionButton(get(documentReferencesToRender[i], "_id", "")) }
@@ -677,6 +771,7 @@ function DocumentReferencesTable(props){
             { renderContentTitleHeader() }
             { renderContentFormatHeader() }
             { renderContentSizeHeader() }
+            { renderDataHeader() }
             { renderDateHeader() }
             { renderBarcodeHeader() }
             { renderActionButtonHeader() }
@@ -718,6 +813,7 @@ DocumentReferencesTable.propTypes = {
   hideContentTitle: PropTypes.bool,
   hideContentFormat: PropTypes.bool,
   hideContentSize: PropTypes.bool,
+  hideData: PropTypes.bool,
   hideBarcode: PropTypes.bool,
 
   defaultCheckboxValue: PropTypes.bool,
@@ -728,6 +824,7 @@ DocumentReferencesTable.propTypes = {
   onRemoveRecord: PropTypes.func,
   onActionButtonClick: PropTypes.func,
   onSetPage: PropTypes.func,
+  onSetRowsPerPage: PropTypes.func,
 
   page: PropTypes.number,
   hideActionButton: PropTypes.bool,
@@ -765,6 +862,7 @@ DocumentReferencesTable.defaultProps = {
   hideContentTitle: false,
   hideContentFormat: true,
   hideContentSize: true,
+  hideData: false,
   hideBarcode: true,
   hideActionButton: true,
   disablePagination: false,
