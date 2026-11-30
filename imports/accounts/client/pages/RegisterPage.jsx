@@ -31,6 +31,11 @@ export function RegisterPage() {
     navigate(returnTo || preferredHome || '/');
   };
 
+  const handleBeginSetup = function() {
+    // The checklist carries the originally requested page through to its exit
+    navigate(appendReturnTo('/onramping', returnTo));
+  };
+
   const handleForgotPassword = function() {
     // Reset flow round-trips through email; returnTo is lost anyway
     navigate('/forgot-password');
@@ -44,6 +49,7 @@ export function RegisterPage() {
             <AuthCard
               initialMode="signup"
               onSuccess={handleSuccess}
+              onBeginSetup={handleBeginSetup}
               onForgotPassword={handleForgotPassword}
             />
           </AuthThemeScope>

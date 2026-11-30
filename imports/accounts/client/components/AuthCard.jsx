@@ -57,7 +57,7 @@ function stepHeadline(step) {
   }
 }
 
-export function AuthCard({ initialMode = 'signin', initialEmail = '', initialStep, onSuccess, onForgotPassword }) {
+export function AuthCard({ initialMode = 'signin', initialEmail = '', initialStep, onSuccess, onForgotPassword, onBeginSetup }) {
   const [state, dispatch] = useReducer(
     authCardReducer,
     { mode: initialMode, email: initialEmail, step: initialStep },
@@ -255,6 +255,12 @@ export function AuthCard({ initialMode = 'signin', initialEmail = '', initialSte
   function handleOpenWorkstation() {
     dispatch({ type: 'OPEN_WORKSTATION' });
     if (onSuccess) { onSuccess(); }
+  }
+
+  // Leaves the card for the setup checklist instead of the workstation.
+  function handleBeginSetup() {
+    dispatch({ type: 'OPEN_WORKSTATION' });
+    if (onBeginSetup) { onBeginSetup(); }
   }
 
   // ---- shared bits ---------------------------------------------------------
@@ -651,17 +657,31 @@ export function AuthCard({ initialMode = 'signin', initialEmail = '', initialSte
           </Paper>
         )}
       </Stack>
-      <Stack direction="row" spacing={2} alignItems="center">
+      <Stack spacing={1.5}>
+        {onBeginSetup && (
+          <Button
+            type="button"
+            variant="contained"
+            color="primary"
+            size="large"
+            fullWidth
+            data-testid="welcome-setup"
+            onClick={handleBeginSetup}
+          >
+            Begin setup (recommended)
+          </Button>
+        )}
         <Button
           type="button"
-          variant="contained"
+          variant={onBeginSetup ? 'outlined' : 'contained'}
           color="primary"
+          size="large"
+          fullWidth
           data-testid="welcome-open"
           onClick={handleOpenWorkstation}
         >
-          Open my workstation →
+          Skip to workstation
         </Button>
-        <Button type="button" variant="text">Take the 60-second tour</Button>
       </Stack>
     </Box>
   );
@@ -686,7 +706,7 @@ export function AuthCard({ initialMode = 'signin', initialEmail = '', initialSte
       data-step={state.step}
       sx={{
         p: '36px',
-        width: { xs: '100%', md: 440 },
+        width: { xs: '100%', md: 520 },
         maxWidth: '100%',
         mx: 'auto',
         border: '1px solid',

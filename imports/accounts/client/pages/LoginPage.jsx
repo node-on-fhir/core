@@ -55,6 +55,11 @@ export function LoginPage() {
     navigate(returnTo || preferredHome || '/');
   };
 
+  const handleBeginSetup = function() {
+    // The checklist carries the originally requested page through to its exit
+    navigate(appendReturnTo('/onramping', returnTo));
+  };
+
   const handleForgotPasswordClick = function() {
     // returnTo intentionally NOT forwarded: the reset flow round-trips
     // through email -> /reset-password/:token, so the param is lost anyway
@@ -72,6 +77,7 @@ export function LoginPage() {
         initialEmail={navState.email || ''}
         initialStep={navState.step}
         onSuccess={handleSuccess}
+        onBeginSetup={handleBeginSetup}
         onForgotPassword={handleForgotPasswordClick}
       />
     </AuthThemeScope>
