@@ -87,6 +87,7 @@ import '../imports/api/conditions/methods.js';
 import '../imports/api/consents/methods.js';
 import '../imports/api/dicom/server/methods.js';
 import '../imports/api/documentReferences/methods.js';
+import '../imports/api/labPanels/methods.js';
 import '../imports/api/devices/methods.js'; // Import the methods
 import '../imports/api/encounters/methods.js';
 import '../imports/api/episodeOfCares/methods.js';
