@@ -18,6 +18,10 @@
 // signed-in person's patient-header display profile (chosen in
 // PatientHeaderDisplayDialog, the ID-card button in the Header) and are
 // rendered by ../components/PatientHeaderFields.jsx.
+//
+// The Clear Patient button sits at the right edge of the banner. Header.jsx
+// keeps its own copy for when this component is overridden, so an override
+// does not need to render one.
 
 import React, { useState, useEffect } from 'react';
 
@@ -29,6 +33,7 @@ import Divider from '@mui/material/Divider';
 import { useTheme as useMuiTheme } from '@mui/material/styles';
 
 import LinkedPatientBadge from '../components/LinkedPatientBadge.jsx';
+import { ClearPatientButton } from '../components/ClearPatientButton.jsx';
 
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
@@ -166,6 +171,10 @@ export function ProminentHeader({ patient, lastUpdated }){
             policy={headerDisplay.policy}
           />
         </Box>
+        {/* Right edge, on the same line as the name (the toolbar centers its
+            children vertically). */}
+        <Box sx={{ flex: 1, minWidth: 16 }} />
+        <ClearPatientButton />
       </Toolbar>
     </AppBar>
   );
