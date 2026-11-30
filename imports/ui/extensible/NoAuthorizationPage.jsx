@@ -382,7 +382,7 @@ export default function NoAuthorizationPage(props) {
             borderColor: 'divider',
           }}
         >
-          <Box sx={{ maxWidth: 320, width: '100%' }}>
+          <Box sx={{ maxWidth: 480, width: '100%' }}>
             <LandingDoors
               lastUser={lastUser}
               forget={forget}
@@ -530,7 +530,7 @@ export default function NoAuthorizationPage(props) {
           borderColor: borderColor,
         }}
       >
-        <Box sx={{ maxWidth: 320, width: '100%' }}>
+        <Box sx={{ maxWidth: 480, width: '100%' }}>
           <LandingDoors
               lastUser={lastUser}
               forget={forget}

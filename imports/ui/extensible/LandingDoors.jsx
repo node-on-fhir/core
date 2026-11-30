@@ -4,7 +4,7 @@
 // by all three NoAuthorizationPage layouts. Two states driven by the
 // chronicle.lastUser remembered-device contract:
 //   first visit  → "Welcome to {title}." + I'm-new-here / I-have-an-account
-//   returning    → "Welcome back, {firstName}." + Continue-as tile
+//   returning    → "Welcome back." + Continue-as tile (the name is on the tile)
 // Tiles are ButtonBase-wrapped Papers (whole tile = one focusable target).
 // Keyboard order: first-visit (new, existing); returning (continue,
 // password, switch).
@@ -71,7 +71,7 @@ export function LandingDoors({ lastUser, forget, signInPath, signUpPath, appTitl
     return (
       <AuthThemeScope>
         <Box>
-          <Typography variant="h4" sx={{ mb: 1 }}>
+          <Typography variant="h4" sx={{ mb: 1, whiteSpace: { xs: 'normal', sm: 'nowrap' } }}>
             Welcome to {appTitle}.
           </Typography>
           <Typography variant="body1" color="text.secondary" sx={{ mb: 4 }}>
@@ -130,14 +130,13 @@ export function LandingDoors({ lastUser, forget, signInPath, signUpPath, appTitl
     );
   }
 
-  const firstName = (lastUser.displayName || '').split(/\s+/)[0] || lastUser.username;
   const lastSeen = lastUser.lastLoginAt ? moment(lastUser.lastLoginAt).calendar() : null;
 
   return (
     <AuthThemeScope>
       <Box>
         <Typography variant="h4" sx={{ mb: 1 }}>
-          Welcome back, {firstName}.
+          Welcome back.
         </Typography>
         {lastSeen && (
           <Typography variant="body1" color="text.secondary" sx={{ mb: 4 }}>
@@ -176,7 +175,7 @@ export function LandingDoors({ lastUser, forget, signInPath, signUpPath, appTitl
             data-testid="landing-use-password"
             variant="outlined"
             onClick={continueAs}
-            sx={{ flex: 1 }}
+            sx={{ flex: 1, fontSize: 12, whiteSpace: 'nowrap', px: 1 }}
           >
             Use password instead
           </Button>
@@ -184,7 +183,7 @@ export function LandingDoors({ lastUser, forget, signInPath, signUpPath, appTitl
             data-testid="landing-switch"
             variant="outlined"
             onClick={function() { forget(); }}
-            sx={{ flex: 1 }}
+            sx={{ flex: 1, fontSize: 12, whiteSpace: 'nowrap', px: 1 }}
           >
             Not you? Switch account
           </Button>

@@ -64,7 +64,7 @@ describe('Accounts - One-door landing (guard fallback)', function() {
       .url('http://localhost:3000/oauth-clients')
       .pause(1500)
       .waitForElementVisible('[data-testid="landing-continue"]', 10000)
-      .assert.textContains('body', 'Welcome back, Abbie')
+      .assert.textContains('body', 'Welcome back.')
       .assert.textContains('[data-testid="landing-continue"]', 'Continue as Abbie Watson')
       .assert.textContains('[data-testid="landing-continue"]', 'abbie@chronicle.health')
       .click('[data-testid="landing-continue"]')
