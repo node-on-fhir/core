@@ -1,6 +1,7 @@
 // imports/ui/profile/cards/RolesIdentityCard.jsx
 //
-// Roles & identity: role chips in the header, barcode + mono id per identity,
+// Roles & identity: role chips in the header, one barcode per identity (hover
+// shows the full id, click copies it),
 // Practitioner/PractitionerRole ids only when present. The "Are you a
 // clinician?" add-row expands into the existing practitioner link/create flow
 // (no self-service role grant — linking a license sets profile.isPractitioner).
@@ -15,7 +16,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import { get } from 'lodash';
 
 import ProfileBarcode from '../ProfileBarcode.jsx';
-import { ProfileCardHeader, AddRow, Kicker, MonoCopyValue, AccentChip } from '../ProfilePrimitives.jsx';
+import { ProfileCardHeader, AddRow, Kicker, AccentChip } from '../ProfilePrimitives.jsx';
 
 export function userHasClinicianRole(user) {
   const roles = get(user, 'roles', []) || [];
@@ -31,9 +32,6 @@ function IdentityCell({ label, value, barcodeWidth = 160 }) {
     <Box sx={{ minWidth: 0 }}>
       <Kicker sx={{ display: 'block', mb: 0.5 }}>{label}</Kicker>
       <ProfileBarcode value={value} width={barcodeWidth} height={14} color="var(--pf-ink-dim)" />
-      <Box sx={{ display: 'block', mt: 0.25 }}>
-        <MonoCopyValue value={value} />
-      </Box>
     </Box>
   );
 }
