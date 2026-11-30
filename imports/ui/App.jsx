@@ -51,6 +51,7 @@ import DataGuard from './guards/DataGuard.jsx';
 import AmbianceZone from './guards/AmbianceZone.jsx';
 import ErrorBoundary from './ErrorBoundary.jsx';
 import WelcomeDialog from './components/WelcomeDialog.jsx';
+import OnrampingPage from './pages/OnrampingPage.jsx';
 import SessionInspectorDialog from './SessionInspectorDialog.jsx';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner.jsx';
 import { AnalyticsPageViews } from './components/AnalyticsPageViews.jsx';
@@ -1261,6 +1262,13 @@ pushFhirRoutes('Communications', [
 dynamicRoutes.push({
   path: "/my-profile",
   element: <MyProfilePage />,
+  requireAuth: true
+});
+
+// Setup checklist offered after sign-up (AuthCard → "Begin setup").
+dynamicRoutes.push({
+  path: "/onramping",
+  element: <OnrampingPage />,
   requireAuth: true
 });
 

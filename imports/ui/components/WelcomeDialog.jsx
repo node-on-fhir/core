@@ -254,7 +254,7 @@ function VerifyStep(props) {
 // ---------------------------------------------------------------------------
 // Step: Demographics (FHIR Patient form)
 // ---------------------------------------------------------------------------
-function DemographicsStep(props) {
+export function DemographicsStep(props) {
   const { user } = props;
   const hasPatient = !!get(user, 'patientId');
 

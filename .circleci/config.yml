@@ -683,6 +683,9 @@ jobs:
           name: Patient.link reciprocal write core (link/unlink)
           command: npm run test:patient-links
       - run:
+          name: Onramping setup checklist (steps and done-state)
+          command: npm run test:onramping-checklist
+      - run:
           name: Patient-header display profiles (resolution, readers, karyotype assumption)
           command: npm run test:patient-header-profiles
       - run:
