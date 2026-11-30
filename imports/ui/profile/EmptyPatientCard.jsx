@@ -1,7 +1,7 @@
 // imports/ui/profile/EmptyPatientCard.jsx
 //
 // The 1g on-ramp card: account exists, no patient record linked. Same
-// 148px | 1fr frame as the badge PatientCard, but dashed accent border and a
+// 190px | 1fr frame as the badge PatientCard, but dashed accent border and a
 // ghost barcode — the card itself is the call to action.
 
 import React from 'react';
@@ -18,7 +18,7 @@ export default function EmptyPatientCard({ email, onCreate, onFind }) {
       className="pf-card--patient"
       sx={{
         display: 'grid',
-        gridTemplateColumns: '148px minmax(0, 1fr)',
+        gridTemplateColumns: '190px minmax(0, 1fr)',
         border: '1px dashed var(--pf-accent-deep)',
         borderRadius: '8px',
         overflow: 'hidden'

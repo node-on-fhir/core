@@ -615,9 +615,9 @@ function PatientCard({
       );
     }
 
-    // ── badge (1a, default): 148px photo column | text column ────────────
+    // ── badge (1a, default): square 190px photo column | text column ────────────
     return (
-      <Box className="pf-card pf-card--patient" sx={{ ...pfCardSx, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '148px minmax(0, 1fr)' } }}>
+      <Box className="pf-card pf-card--patient" sx={{ ...pfCardSx, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '190px minmax(0, 1fr)' } }}>
         <Box className="pf-photo-col" sx={{ position: 'relative', minHeight: 190, bgcolor: 'var(--pf-well)' }}>
           {photoUrl ? (
             <>
