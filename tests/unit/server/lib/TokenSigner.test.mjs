@@ -109,3 +109,201 @@ test('decodeJwt reads without verifying', function() {
   assert.equal(decodeJwt(token, { complete: true }).header.kid, 'k1');
   assert.equal(decodeJwt('not-a-token'), null);
 });
+
+// --- 3.3: ML-DSA (FIPS 204) signatures, JOSE algorithm names from RFC 9964
+
+const { ML_DSA_ALGORITHMS } = require('../../../../server/lib/TokenSigner.js');
+const { generateKeyPairSync: generateKeys, createHmac } = require('node:crypto');
+const jose = await import('jose');
+
+const mlDsa = {};
+for (const alg of ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']) {
+  mlDsa[alg] = generateKeys(alg.toLowerCase());
+}
+const SIGNATURE_BYTES = { 'ML-DSA-44': 2420, 'ML-DSA-65': 3309, 'ML-DSA-87': 4627 };
+
+test('ML-DSA algorithm names', function() {
+  assert.deepEqual(ML_DSA_ALGORITHMS, ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']);
+});
+
+for (const alg of ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']) {
+  test(alg + ' round trip: sign, then verify', async function(t) {
+    const keys = mlDsa[alg];
+    const token = signJwt({ sub: 'user-1', scope: 'system/*.read' }, keys.privateKey, { algorithm: alg, keyid: 'key-' + alg });
+
+    await t.test('compact JWS with the right header and signature size', function() {
+      const parts = token.split('.');
+      assert.equal(parts.length, 3);
+      const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
+      assert.deepEqual(header, { alg: alg, typ: 'JWT', kid: 'key-' + alg });
+      assert.equal(Buffer.from(parts[2], 'base64url').length, SIGNATURE_BYTES[alg]);
+      assert.equal(/[+/=]/.test(token), false, 'base64url without padding');
+    });
+
+    await t.test('verifies with the public key', function() {
+      const payload = verifyJwt(token, keys.publicKey, { algorithms: [alg] });
+      assert.equal(payload.sub, 'user-1');
+      assert.equal(payload.scope, 'system/*.read');
+      assert.equal(typeof payload.iat, 'number');
+    });
+
+    await t.test('keys given as PEM and as JWK work too', function() {
+      const privatePem = keys.privateKey.export({ type: 'pkcs8', format: 'pem' });
+      const publicPem = keys.publicKey.export({ type: 'spki', format: 'pem' });
+      const publicJwk = keys.publicKey.export({ format: 'jwk' });
+      const fromPem = signJwt({ sub: 'pem' }, privatePem, { algorithm: alg });
+      assert.equal(verifyJwt(fromPem, publicPem, { algorithms: [alg] }).sub, 'pem');
+      assert.equal(verifyJwt(fromPem, publicJwk, { algorithms: [alg] }).sub, 'pem');
+      const fromJwk = signJwt({ sub: 'jwk' }, keys.privateKey.export({ format: 'jwk' }), { algorithm: alg });
+      assert.equal(verifyJwt(fromJwk, keys.publicKey, { algorithms: [alg] }).sub, 'jwk');
+    });
+
+    await t.test('interoperates with jose in both directions', async function() {
+      const josePublic = await jose.importJWK(keys.publicKey.export({ format: 'jwk' }), alg);
+      const verified = await jose.jwtVerify(token, josePublic, { algorithms: [alg] });
+      assert.equal(verified.payload.sub, 'user-1');
+      assert.equal(verified.protectedHeader.alg, alg);
+
+      const josePrivate = await jose.importJWK(keys.privateKey.export({ format: 'jwk' }), alg);
+      const fromJose = await new jose.SignJWT({ sub: 'made-by-jose' }).setProtectedHeader({ alg: alg, typ: 'JWT' }).setIssuedAt().sign(josePrivate);
+      assert.equal(verifyJwt(fromJose, keys.publicKey, { algorithms: [alg] }).sub, 'made-by-jose');
+    });
+  });
+}
+
+test('ML-DSA: a tampered token is rejected', async function(t) {
+  const keys = mlDsa['ML-DSA-65'];
+  const token = signJwt({ sub: 'user-1', role: 'user' }, keys.privateKey, { algorithm: 'ML-DSA-65' });
+  const [header, payload, signature] = token.split('.');
+
+  await t.test('tampered signature', function() {
+    const bytes = Buffer.from(signature, 'base64url');
+    bytes[100] = bytes[100] ^ 0x01;
+    assert.throws(function() { verifyJwt(header + '.' + payload + '.' + bytes.toString('base64url'), keys.publicKey, { algorithms: ['ML-DSA-65'] }); }, /invalid signature/);
+  });
+
+  await t.test('tampered payload', function() {
+    const forged = Buffer.from(JSON.stringify({ sub: 'user-1', role: 'admin' })).toString('base64url');
+    assert.throws(function() { verifyJwt(header + '.' + forged + '.' + signature, keys.publicKey, { algorithms: ['ML-DSA-65'] }); }, /invalid signature/);
+  });
+
+  await t.test('tampered header', function() {
+    const forged = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65', typ: 'JWT', kid: 'other' })).toString('base64url');
+    assert.throws(function() { verifyJwt(forged + '.' + payload + '.' + signature, keys.publicKey, { algorithms: ['ML-DSA-65'] }); }, /invalid signature/);
+  });
+
+  await t.test('truncated or empty signature, and a malformed token', function() {
+    assert.throws(function() { verifyJwt(header + '.' + payload + '.' + signature.slice(0, 100), keys.publicKey, { algorithms: ['ML-DSA-65'] }); });
+    assert.throws(function() { verifyJwt(header + '.' + payload + '.', keys.publicKey, { algorithms: ['ML-DSA-65'] }); });
+    assert.throws(function() { verifyJwt(header + '.' + payload, keys.publicKey, { algorithms: ['ML-DSA-65'] }); });
+  });
+});
+
+test('ML-DSA: the wrong key is rejected', async function(t) {
+  const token = signJwt({ sub: 'user-1' }, mlDsa['ML-DSA-65'].privateKey, { algorithm: 'ML-DSA-65' });
+
+  await t.test('another ML-DSA-65 key', function() {
+    const other = generateKeys('ml-dsa-65');
+    assert.throws(function() { verifyJwt(token, other.publicKey, { algorithms: ['ML-DSA-65'] }); }, /invalid signature/);
+  });
+
+  await t.test('a key of another parameter set', function() {
+    assert.throws(function() { verifyJwt(token, mlDsa['ML-DSA-87'].publicKey, { algorithms: ['ML-DSA-65', 'ML-DSA-87'] }); }, /key/);
+  });
+
+  await t.test('an RSA key or a shared secret', function() {
+    assert.throws(function() { verifyJwt(token, rsa.publicKey, { algorithms: ['ML-DSA-65', 'RS256'] }); }, /key/);
+    assert.throws(function() { verifyJwt(token, SECRET, { algorithms: ['ML-DSA-65', 'HS256'] }); });
+  });
+});
+
+test('ML-DSA: algorithm rules', async function(t) {
+  const keys = mlDsa['ML-DSA-65'];
+  const token = signJwt({ sub: 'user-1' }, keys.privateKey, { algorithm: 'ML-DSA-65' });
+
+  await t.test('refused when the verifier does not list ML-DSA-65', function() {
+    assert.throws(function() { verifyJwt(token, keys.publicKey, { algorithms: ['RS256'] }); }, /invalid algorithm/);
+    assert.throws(function() { verifyJwt(token, keys.publicKey, { algorithms: ['ML-DSA-87'] }); }, /invalid algorithm/);
+  });
+
+  await t.test('a verifier may accept both families: an RS256 token still verifies', function() {
+    const classic = signJwt({ sub: 'rsa-user' }, rsa.privateKey, { algorithm: 'RS256' });
+    assert.equal(verifyJwt(classic, rsa.publicKey, { algorithms: ['RS256', 'ML-DSA-65'] }).sub, 'rsa-user');
+    assert.equal(verifyJwt(token, keys.publicKey, { algorithms: ['RS256', 'ML-DSA-65'] }).sub, 'user-1');
+  });
+
+  await t.test('a header naming ML-DSA over a classic signature does not verify', function() {
+    const classic = signJwt({ sub: 'rsa-user' }, rsa.privateKey, { algorithm: 'RS256' });
+    const parts = classic.split('.');
+    parts[0] = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65', typ: 'JWT' })).toString('base64url');
+    assert.throws(function() { verifyJwt(parts.join('.'), keys.publicKey, { algorithms: ['RS256', 'ML-DSA-65'] }); });
+    assert.throws(function() { verifyJwt(parts.join('.'), rsa.publicKey, { algorithms: ['RS256', 'ML-DSA-65'] }); });
+  });
+
+  await t.test('an HS256 token keyed with the ML-DSA public key is refused', function() {
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const body = Buffer.from(JSON.stringify({ sub: 'admin' })).toString('base64url');
+    const publicPem = keys.publicKey.export({ type: 'spki', format: 'pem' });
+    const mac = createHmac('sha256', publicPem).update(header + '.' + body).digest('base64url');
+    assert.throws(function() { verifyJwt(header + '.' + body + '.' + mac, publicPem, { algorithms: ['ML-DSA-65'] }); });
+  });
+
+  await t.test('signing with a key of the wrong type or parameter set throws', function() {
+    assert.throws(function() { signJwt({ sub: 'x' }, rsa.privateKey, { algorithm: 'ML-DSA-65' }); }, /key/);
+    assert.throws(function() { signJwt({ sub: 'x' }, mlDsa['ML-DSA-44'].privateKey, { algorithm: 'ML-DSA-65' }); }, /key/);
+    assert.throws(function() { signJwt({ sub: 'x' }, keys.publicKey, { algorithm: 'ML-DSA-65' }); });
+  });
+
+  await t.test('the caller cannot change alg through the header option', function() {
+    const signed = signJwt({ sub: 'x' }, keys.privateKey, { algorithm: 'ML-DSA-65', header: { alg: 'none', typ: 'JWT', x5c: ['MIIB'] } });
+    const header = JSON.parse(Buffer.from(signed.split('.')[0], 'base64url').toString());
+    assert.equal(header.alg, 'ML-DSA-65');
+    assert.deepEqual(header.x5c, ['MIIB']);
+  });
+});
+
+test('ML-DSA: claims are checked like the classic path', async function(t) {
+  const keys = mlDsa['ML-DSA-44'];
+  const now = Math.floor(Date.now() / 1000);
+
+  await t.test('expiresIn sets exp; an expired token is refused', function() {
+    const fresh = signJwt({ sub: 'u' }, keys.privateKey, { algorithm: 'ML-DSA-44', expiresIn: 300 });
+    const payload = verifyJwt(fresh, keys.publicKey, { algorithms: ['ML-DSA-44'] });
+    assert.equal(payload.exp - payload.iat, 300);
+    assert.equal(verifyJwt(signJwt({ sub: 'u' }, keys.privateKey, { algorithm: 'ML-DSA-44', expiresIn: '1h' }), keys.publicKey, { algorithms: ['ML-DSA-44'] }).exp - now >= 3599, true);
+
+    const expired = signJwt({ sub: 'u', iat: now - 600, exp: now - 60 }, keys.privateKey, { algorithm: 'ML-DSA-44' });
+    assert.throws(function() { verifyJwt(expired, keys.publicKey, { algorithms: ['ML-DSA-44'] }); }, /jwt expired/);
+    assert.equal(verifyJwt(expired, keys.publicKey, { algorithms: ['ML-DSA-44'], ignoreExpiration: true }).sub, 'u');
+  });
+
+  await t.test('a token not yet valid is refused', function() {
+    const early = signJwt({ sub: 'u', nbf: now + 600 }, keys.privateKey, { algorithm: 'ML-DSA-44' });
+    assert.throws(function() { verifyJwt(early, keys.publicKey, { algorithms: ['ML-DSA-44'] }); }, /jwt not active/);
+  });
+
+  await t.test('an unsupported signing option is an error, not silently ignored', function() {
+    assert.throws(function() { signJwt({ sub: 'u' }, keys.privateKey, { algorithm: 'ML-DSA-44', expiresIn: 'soon' }); });
+    assert.throws(function() { signJwt({ sub: 'u' }, keys.privateKey, { algorithm: 'ML-DSA-44', mutatePayload: true }); }, /not supported/);
+  });
+
+  await t.test('a string payload is signed as given', function() {
+    const text = JSON.stringify({ resourceType: 'Organization', id: 'o1' });
+    const signed = signJwt(text, keys.privateKey, { algorithm: 'ML-DSA-44' });
+    assert.equal(Buffer.from(signed.split('.')[1], 'base64url').toString(), text);
+    assert.deepEqual(verifyJwt(signed, keys.publicKey, { algorithms: ['ML-DSA-44'] }), { resourceType: 'Organization', id: 'o1' });
+  });
+
+  await t.test('the callback form works for ML-DSA', function(_, done) {
+    const signed = signJwt({ sub: 'cb' }, keys.privateKey, { algorithm: 'ML-DSA-44' });
+    verifyJwt(signed, keys.publicKey, { algorithms: ['ML-DSA-44'] }, function(error, payload) {
+      assert.equal(error, null);
+      assert.equal(payload.sub, 'cb');
+      verifyJwt(signed, mlDsa['ML-DSA-65'].publicKey, { algorithms: ['ML-DSA-44'] }, function(secondError, secondPayload) {
+        assert.ok(secondError);
+        assert.equal(secondPayload, undefined);
+        done();
+      });
+    });
+  });
+});

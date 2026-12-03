@@ -7,17 +7,190 @@
 //
 // For the classic algorithms (RS256, RS384, ES256, HS256, ...) this delegates
 // to jsonwebtoken, unchanged: same inputs, same tokens, same errors.
+// ML-DSA-44 / 65 / 87 (RFC 9964) are signed and verified here with
+// node:crypto; they need Node 24.7 or later.
 //
 // CommonJS: loaded by the Meteor server bundle and by `node --test`
 // (tests/unit/server/lib/TokenSigner.test.mjs).
 
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+
+// ML-DSA (FIPS 204) signature algorithms, by their JOSE names (RFC 9964).
+const ML_DSA_ALGORITHMS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+
+// Signing options the ML-DSA path understands. Anything else is refused
+// rather than silently ignored.
+const ML_DSA_SIGN_OPTIONS = ['algorithm', 'header', 'keyid', 'expiresIn', 'noTimestamp'];
+
+function isMlDsa(algorithm) {
+  return typeof algorithm === 'string' && ML_DSA_ALGORITHMS.includes(algorithm);
+}
+
+function base64url(input) {
+  return Buffer.from(input).toString('base64url');
+}
+
+// A key given as a KeyObject, a PEM string or a JWK object, as a KeyObject of
+// the wanted kind. Throws when it cannot be read.
+function toKeyObject(key, kind) {
+  if (key instanceof crypto.KeyObject) {
+    if (kind === 'public' && key.type === 'private') {
+      return crypto.createPublicKey(key);
+    }
+    return key;
+  }
+  const isJwk = key && typeof key === 'object' && !Buffer.isBuffer(key) && typeof key.kty === 'string';
+  const input = isJwk ? { key: key, format: 'jwk' } : key;
+  return kind === 'private' ? crypto.createPrivateKey(input) : crypto.createPublicKey(input);
+}
+
+// The key must be an ML-DSA key of exactly the parameter set the algorithm
+// names: an ML-DSA-65 token is never checked with an ML-DSA-87 or RSA key.
+function mlDsaKey(key, kind, algorithm) {
+  let keyObject;
+  try {
+    keyObject = toKeyObject(key, kind);
+  } catch (keyError) {
+    throw new jwt.JsonWebTokenError('the key cannot be used for ' + algorithm);
+  }
+  if (keyObject.type !== kind || keyObject.asymmetricKeyType !== algorithm.toLowerCase()) {
+    throw new jwt.JsonWebTokenError('the key is not an ' + algorithm + ' ' + kind + ' key');
+  }
+  return keyObject;
+}
+
+// "300", 300, "5m", "1h", "30s", "7d" -> seconds
+function secondsFrom(expiresIn) {
+  if (typeof expiresIn === 'number' && Number.isFinite(expiresIn) && expiresIn > 0) {
+    return Math.floor(expiresIn);
+  }
+  const match = typeof expiresIn === 'string' ? /^(\d+)\s*(s|m|h|d)?$/.exec(expiresIn.trim()) : null;
+  if (!match) {
+    throw new Error('"expiresIn" should be a number of seconds or a string such as "5m", "1h", "7d"');
+  }
+  return parseInt(match[1], 10) * { s: 1, m: 60, h: 3600, d: 86400 }[match[2] || 's'];
+}
+
+function signMlDsa(payload, key, options) {
+  const algorithm = options.algorithm;
+  Object.keys(options).forEach(function(name) {
+    if (!ML_DSA_SIGN_OPTIONS.includes(name)) {
+      throw new Error('signing option "' + name + '" is not supported for ' + algorithm);
+    }
+  });
+  const privateKey = mlDsaKey(key, 'private', algorithm);
+
+  const isObjectPayload = payload !== null && typeof payload === 'object' && !Buffer.isBuffer(payload);
+  let body;
+  if (isObjectPayload) {
+    const claims = Object.assign({}, payload);
+    const now = Math.floor(Date.now() / 1000);
+    if (claims.iat === undefined && options.noTimestamp !== true) {
+      claims.iat = now;
+    }
+    if (options.expiresIn !== undefined) {
+      if (claims.exp !== undefined) {
+        throw new Error('Bad "options.expiresIn" option the payload already has an "exp" property.');
+      }
+      claims.exp = (typeof claims.iat === 'number' ? claims.iat : now) + secondsFrom(options.expiresIn);
+    }
+    body = JSON.stringify(claims);
+  } else if (typeof payload === 'string' || Buffer.isBuffer(payload)) {
+    if (options.expiresIn !== undefined) {
+      throw new Error('invalid expiresIn option for string payload');
+    }
+    body = payload;
+  } else {
+    throw new Error('payload is required');
+  }
+
+  // The caller may add header fields; `alg` is always the signer's.
+  const header = Object.assign({}, isObjectPayload ? { typ: 'JWT' } : {}, options.keyid !== undefined ? { kid: options.keyid } : {}, options.header || {});
+  const ordered = Object.assign({ alg: algorithm }, header, { alg: algorithm });
+
+  const signingInput = base64url(JSON.stringify(ordered)) + '.' + base64url(body);
+  const signature = crypto.sign(null, Buffer.from(signingInput), privateKey);
+  return signingInput + '.' + base64url(signature);
+}
+
+function verifyMlDsa(token, key, options, header, parts) {
+  const algorithm = header.alg;
+  const publicKey = mlDsaKey(key, 'public', algorithm);
+  const signature = Buffer.from(parts[2], 'base64url');
+  let valid = false;
+  try {
+    valid = signature.length > 0 && crypto.verify(null, Buffer.from(parts[0] + '.' + parts[1]), publicKey, signature);
+  } catch (verifyError) {
+    valid = false;
+  }
+  if (valid !== true) {
+    throw new jwt.JsonWebTokenError('invalid signature');
+  }
+
+  const text = Buffer.from(parts[1], 'base64url').toString('utf8');
+  let payload = text;
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed !== null && typeof parsed === 'object') {
+      payload = parsed;
+    }
+  } catch (notJson) {
+    // a non-JSON payload is returned as text, as jsonwebtoken does
+  }
+
+  if (payload !== null && typeof payload === 'object') {
+    const now = Math.floor(Date.now() / 1000);
+    const tolerance = typeof options.clockTolerance === 'number' ? options.clockTolerance : 0;
+    if (payload.nbf !== undefined && options.ignoreNotBefore !== true) {
+      if (typeof payload.nbf !== 'number') {
+        throw new jwt.JsonWebTokenError('invalid nbf value');
+      }
+      if (payload.nbf > now + tolerance) {
+        throw new jwt.NotBeforeError('jwt not active', new Date(payload.nbf * 1000));
+      }
+    }
+    if (payload.exp !== undefined && options.ignoreExpiration !== true) {
+      if (typeof payload.exp !== 'number') {
+        throw new jwt.JsonWebTokenError('invalid exp value');
+      }
+      if (now >= payload.exp + tolerance) {
+        throw new jwt.TokenExpiredError('jwt expired', new Date(payload.exp * 1000));
+      }
+    }
+  }
+  return payload;
+}
+
+// The protected header of a compact JWS, or null when the token is not one.
+function readHeader(token) {
+  if (typeof token !== 'string') {
+    return null;
+  }
+  const parts = token.split('.');
+  if (parts.length !== 3) {
+    return null;
+  }
+  try {
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    return header !== null && typeof header === 'object' ? { header: header, parts: parts } : null;
+  } catch (headerError) {
+    return null;
+  }
+}
 
 // Sign a JWT. `options` are jsonwebtoken's (algorithm, header, keyid,
 // expiresIn, ...). Synchronous; throws what jsonwebtoken throws. With no
 // algorithm the default is jsonwebtoken's (HS256), which is what the
 // symmetric session-token call sites rely on.
+//
+// With algorithm ML-DSA-44, ML-DSA-65 or ML-DSA-87 the token is a compact JWS
+// signed with node:crypto (RFC 9964). The key is an ML-DSA private key of
+// that parameter set (KeyObject, PKCS#8 PEM or AKP JWK).
 function signJwt(payload, key, options) {
+  if (options && isMlDsa(options.algorithm)) {
+    return signMlDsa(payload, key, options);
+  }
   return jwt.sign(payload, key, options || {});
 }
 
@@ -25,6 +198,10 @@ function signJwt(payload, key, options) {
 // that lets the token's own header choose is how algorithm-confusion attacks
 // work. With a callback this behaves like jsonwebtoken's callback form;
 // without one it returns the payload or throws.
+//
+// A token whose header names an ML-DSA algorithm is verified with node:crypto
+// when (and only when) that algorithm is on the caller's list and the key is
+// an ML-DSA public key of that parameter set.
 function verifyJwt(token, key, options, callback) {
   const algorithms = options && options.algorithms;
   if (!Array.isArray(algorithms) || algorithms.length === 0 || algorithms.some(function(name) { return typeof name !== 'string' || name.length === 0 || name.toLowerCase() === 'none'; })) {
@@ -35,10 +212,43 @@ function verifyJwt(token, key, options, callback) {
     }
     throw error;
   }
-  if (typeof callback === 'function') {
-    return jwt.verify(token, key, Object.assign({}, options, { algorithms: algorithms.slice() }), callback);
+
+  const compact = readHeader(token);
+  if (compact && isMlDsa(compact.header.alg)) {
+    try {
+      if (!algorithms.includes(compact.header.alg)) {
+        throw new jwt.JsonWebTokenError('invalid algorithm');
+      }
+      const payload = verifyMlDsa(token, key, options, compact.header, compact.parts);
+      if (typeof callback === 'function') {
+        callback(null, payload);
+        return undefined;
+      }
+      return payload;
+    } catch (mlDsaError) {
+      if (typeof callback === 'function') {
+        callback(mlDsaError);
+        return undefined;
+      }
+      throw mlDsaError;
+    }
   }
-  return jwt.verify(token, key, Object.assign({}, options, { algorithms: algorithms.slice() }));
+
+  // Classic algorithms: jsonwebtoken, with only the classic names from the
+  // caller's list (an ML-DSA key can never satisfy them).
+  const classicAlgorithms = algorithms.filter(function(name) { return !isMlDsa(name); });
+  if (classicAlgorithms.length === 0) {
+    const error = new jwt.JsonWebTokenError('invalid algorithm');
+    if (typeof callback === 'function') {
+      callback(error);
+      return undefined;
+    }
+    throw error;
+  }
+  if (typeof callback === 'function') {
+    return jwt.verify(token, key, Object.assign({}, options, { algorithms: classicAlgorithms }), callback);
+  }
+  return jwt.verify(token, key, Object.assign({}, options, { algorithms: classicAlgorithms }));
 }
 
 // Decode without verifying. The result proves nothing about who made the
@@ -47,4 +257,4 @@ function decodeJwt(token, options) {
   return jwt.decode(token, options);
 }
 
-module.exports = { signJwt, verifyJwt, decodeJwt };
+module.exports = { ML_DSA_ALGORITHMS, signJwt, verifyJwt, decodeJwt };
