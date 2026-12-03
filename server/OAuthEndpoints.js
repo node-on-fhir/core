@@ -735,10 +735,7 @@ async function handleAuthorize(req, res, method) {
 
   // _id first, then the client_id field: ids are never OR-matched across the
   // two (see .claude/rules/anti-patterns/id-lookup.md).
-  let client = await OAuthClients.findOneAsync({ _id: clientId });
-  if (!client) {
-    client = await OAuthClients.findOneAsync({ client_id: clientId });
-  }
+  const client = await findRegisteredClient(clientId);
 
   // What this request may do (server/lib/authorizeRules.js). This endpoint is
   // reached by a plain browser navigation with no login, so it issues a code
@@ -946,10 +943,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         // Check if client is registered in our system
         // Security: Try _id first (original owner wins), then fall back to client_id field
         // This prevents impersonation if attacker registers client_id matching existing _id
-        let registeredClient = await OAuthClients.findOneAsync({ _id: clientId });
-        if (!registeredClient) {
-          registeredClient = await OAuthClients.findOneAsync({ client_id: clientId });
-        }
+        let registeredClient = await findRegisteredClient(clientId);
         
         if (!registeredClient) {
           res.status(400).json({
@@ -1076,7 +1070,10 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     log.debug('Processing refresh_token grant type');
 
     let incomingRefreshToken = get(req.body, 'refresh_token');
-    if (!incomingRefreshToken) {
+    // Only a non-empty string can be a refresh token. A JSON body can carry an
+    // object here, and an object used as a query value would match records
+    // (for example { "$ne": null } matches any client that holds a token).
+    if (typeof incomingRefreshToken !== 'string' || incomingRefreshToken.length === 0) {
       res.status(400).json({
         "error": "invalid_request",
         "error_description": "refresh_token is required"
@@ -1508,10 +1505,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         }
 
         // Look up the client to get their JWKS
-        let asymmetricClient = await OAuthClients.findOneAsync({ _id: clientId });
-        if (!asymmetricClient) {
-          asymmetricClient = await OAuthClients.findOneAsync({ client_id: clientId });
-        }
+        let asymmetricClient = await findRegisteredClient(clientId);
 
         if (!asymmetricClient) {
           log.error('SMART asymmetric - client not found', { clientId });
@@ -1689,10 +1683,7 @@ async function identifyIntrospectionCaller(req) {
 
   const basicCredentials = tokenClientAuthentication.parseBasicCredentials(authorization);
   if (basicCredentials) {
-    let callingClient = await OAuthClients.findOneAsync({ _id: basicCredentials.clientId });
-    if (!callingClient) {
-      callingClient = await OAuthClients.findOneAsync({ client_id: basicCredentials.clientId });
-    }
+    const callingClient = await findRegisteredClient(basicCredentials.clientId);
     if (callingClient && basicAuthSecrets.storedSecretMatches(basicCredentials.clientSecret, callingClient.client_secret)) {
       return { kind: 'client', recordId: callingClient._id };
     }
@@ -1735,7 +1726,7 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
   const token = get(req.body, 'token');
   const tokenTypeHint = get(req.body, 'token_type_hint'); // optional: 'access_token' or 'refresh_token'
 
-  log.debug('Token introspection request', { tokenPrefix: token ? token.substring(0, 8) + '...' : 'none', tokenTypeHint });
+  log.debug('Token introspection request', { hasToken: typeof token === 'string' && token.length > 0, tokenTypeHint: typeof tokenTypeHint === 'string' ? tokenTypeHint : undefined });
 
   // RFC 7662 section 2.1: the caller must authenticate. Without that, anyone
   // holding (or guessing at) a token value could read its scope and patient.
@@ -1974,6 +1965,22 @@ WebApp.handlers.get("/oauth/getIdentity", async (req, res) => {
 // invalid_client validation is kept verbatim (no strict schemaObject) so
 // OAuth error semantics are unchanged.
 
+// Look a client up by its Mongo _id first, then by its client_id field. The
+// two are never OR-matched in one query (a value can be one record's _id and
+// another's client_id; see .claude/rules/anti-patterns/id-lookup.md), and only
+// a non-empty string is ever used as a query value (anything else, such as a
+// Mongo operator object sent as JSON, finds nothing).
+async function findRegisteredClient(clientId) {
+  if (typeof clientId !== 'string' || clientId.length === 0) {
+    return null;
+  }
+  const byMongoId = await OAuthClients.findOneAsync({ _id: clientId });
+  if (byMongoId) {
+    return byMongoId;
+  }
+  return await OAuthClients.findOneAsync({ client_id: clientId });
+}
+
 // Refuses unless the signed-in caller may authorize an app for the patient
 // whose id is about to be bound (server/lib/patientAuthorizationRules.js).
 async function requirePatientAuthority(context, boundPatientId, methodName) {
@@ -2026,9 +2033,7 @@ ServerMethods.define('oauth.completeWithPatient', {
     await requirePatientAuthority(context, patientFhirId || patientId, 'oauth.completeWithPatient');
 
     // Find the OAuth client record
-    const client = await OAuthClients.findOneAsync({
-      $or: [{ _id: clientId }, { client_id: clientId }]
-    });
+    const client = await findRegisteredClient(clientId);
 
     if (!client) {
       log.error('OAuth.completeWithPatient - No client found with client_id:', { clientId });
@@ -2131,9 +2136,7 @@ ServerMethods.define('oauth.createEhrLaunchContext', {
     await requirePatientAuthority(context, patientIdToBind, 'oauth.createEhrLaunchContext');
 
     // Find the OAuth client record
-    const client = await OAuthClients.findOneAsync({
-      $or: [{ _id: clientId }, { client_id: clientId }]
-    });
+    const client = await findRegisteredClient(clientId);
 
     if (!client) {
       log.error('OAuth.createEhrLaunchContext - No client found with client_id', { clientId });
