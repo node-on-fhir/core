@@ -218,12 +218,13 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
     try {
       // Fetch the certificate from the URL using meteor/http
 
-      await fetch(certificateUrl, {
+      // Redirect hops and the resolved address are checked as well.
+      await outboundUrlGuardModule.safeFetch(certificateUrl, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/x-x509-ca-cert'
         }
-      })
+      }, fetch, outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env, 'udapFetchAllowlist'))
       .then(response => {
         if (!response.ok) {
           throw new Error(`Failed to fetch ${certificateUrl}: ${response.statusText}`);
@@ -2581,12 +2582,13 @@ export async function fetchRevokationList(revokationUrl) {
 
     let revokedSerialNumbers = [];
 
-    await fetch(revokationUrl, {
+    // Redirect hops and the resolved address are checked as well.
+    await outboundUrlGuardModule.safeFetch(revokationUrl, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/x-x509-ca-cert'
       }
-    })
+    }, fetch, outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env, 'udapFetchAllowlist'))
     .then(response => {
       if (!response.ok) {
         throw new Error(`Failed to fetch ${url}: ${response.statusText}`);

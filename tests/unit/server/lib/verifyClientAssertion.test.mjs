@@ -118,7 +118,10 @@ test('resolves JWKS from jwks_uri via the injected fetch and verifies', async ()
     return { ok: true, json: async () => ({ keys: [kp.publicJwk] }) };
   };
 
-  const result = await verifyClientAssertionSignature({ client, clientAssertion: assertion, fetchImpl });
+  // The verifier now also checks what the jwks_uri host resolves to; the
+  // resolver is injected so the test stays offline.
+  const lookup = async function() { return [{ address: '93.184.216.34', family: 4 }]; };
+  const result = await verifyClientAssertionSignature({ client, clientAssertion: assertion, fetchImpl, urlGuardOptions: { lookup } });
   assert.equal(result.verified, true, result.reason);
 });
 
@@ -164,6 +167,37 @@ test('the development opt-in allows a local jwks_uri; an allowlist limits the ho
   assert.equal((await verifyClientAssertionSignature({ client: local, clientAssertion: assertion, fetchImpl, urlGuardOptions: { allowPrivate: false } })).verified, false);
 
   const remote = { _id: 'c1', jwks_uri: 'https://client.example/jwks.json' };
-  assert.equal((await verifyClientAssertionSignature({ client: remote, clientAssertion: assertion, fetchImpl, urlGuardOptions: { allowlist: ['client.example'] } })).verified, true);
-  assert.equal((await verifyClientAssertionSignature({ client: remote, clientAssertion: assertion, fetchImpl, urlGuardOptions: { allowlist: ['other.example'] } })).verified, false);
+  const lookup = async function() { return [{ address: '93.184.216.34', family: 4 }]; };
+  assert.equal((await verifyClientAssertionSignature({ client: remote, clientAssertion: assertion, fetchImpl, urlGuardOptions: { allowlist: ['client.example'], lookup } })).verified, true);
+  assert.equal((await verifyClientAssertionSignature({ client: remote, clientAssertion: assertion, fetchImpl, urlGuardOptions: { allowlist: ['other.example'], lookup } })).verified, false);
+});
+
+// --- H1.17: a jwks_uri that redirects to an internal address is not followed
+
+test('does not follow a jwks_uri redirect to an internal address', async () => {
+  const kp = makeKeypair('kid-redirect');
+  const assertion = signAssertion(kp.privateKey, 'kid-redirect');
+  const fetched = [];
+  const fetchImpl = async function(url) {
+    fetched.push(url);
+    if (url === 'https://client.example/jwks.json') {
+      return { status: 302, ok: false, headers: { get: function() { return 'http://169.254.169.254/latest/meta-data/'; } } };
+    }
+    return { status: 200, ok: true, json: async () => ({ keys: [kp.publicJwk] }) };
+  };
+  const lookup = async function() { return [{ address: '93.184.216.34', family: 4 }]; };
+  const result = await verifyClientAssertionSignature({ client: { _id: 'c1', jwks_uri: 'https://client.example/jwks.json' }, clientAssertion: assertion, fetchImpl, urlGuardOptions: { lookup } });
+  assert.equal(result.verified, false);
+  assert.deepEqual(fetched, ['https://client.example/jwks.json']);
+});
+
+test('does not fetch a jwks_uri whose hostname resolves to a private address', async () => {
+  const kp = makeKeypair('kid-rebind');
+  const assertion = signAssertion(kp.privateKey, 'kid-rebind');
+  let fetched = false;
+  const fetchImpl = async function() { fetched = true; return { status: 200, ok: true, json: async () => ({ keys: [kp.publicJwk] }) }; };
+  const lookup = async function() { return [{ address: '127.0.0.1', family: 4 }]; };
+  const result = await verifyClientAssertionSignature({ client: { _id: 'c1', jwks_uri: 'https://looks-public.example/jwks.json' }, clientAssertion: assertion, fetchImpl, urlGuardOptions: { lookup } });
+  assert.equal(result.verified, false);
+  assert.equal(fetched, false);
 });

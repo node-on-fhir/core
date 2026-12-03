@@ -26,7 +26,7 @@
 // dual-context-lib-must-be-cjs. Confirm the CI node version before reverting.
 const jwt = require('jsonwebtoken');
 const { createPublicKey } = require('crypto');
-const { isSafeOutboundUrl } = require('./outboundUrlGuard.js');
+const { isSafeOutboundUrl, safeFetch } = require('./outboundUrlGuard.js');
 
 // Asymmetric signature algorithms only. Deliberately excludes 'none' and the
 // HS* family — a client_assertion is proof-of-possession of a PRIVATE key, so
@@ -51,7 +51,8 @@ async function resolveJwks(client, fetchImpl, urlGuardOptions) {
       return null;
     }
     try {
-      const response = await fetchImpl(client.jwks_uri);
+      // Checks what the host resolves to and every redirect hop.
+      const response = await safeFetch(client.jwks_uri, {}, fetchImpl, urlGuardOptions || {});
       if (response && response.ok) {
         const body = await response.json();
         if (body && Array.isArray(body.keys)) {

@@ -4,7 +4,7 @@ import { Meteor } from 'meteor/meteor';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import signingRole from '/server/lib/signingRole.js';
 import clientAssertionTargets from '/server/lib/clientAssertionTargets.js';
-import { assertSafeOutboundUrl } from '/imports/lib/outboundUrlPolicy.js';
+import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
 import { Random } from 'meteor/random';
 import { fetch } from 'meteor/fetch';
@@ -283,7 +283,7 @@ if(Meteor.isServer){
 
             let response;
             try {
-                response = await fetch(options.url, {
+                response = await safeOutboundFetch(options.url, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -325,7 +325,7 @@ if(Meteor.isServer){
 
             let response;
             try {
-                response = await fetch(wellKnownUdapUrl);
+                response = await safeOutboundFetch(wellKnownUdapUrl, {}, 'udapCore.fetchWellKnown');
             } catch (error) {
                 throw new Meteor.Error('fetch-failed', 'Unable to fetch .well-known/udap from ' + wellKnownUdapUrl + ': ' + error.message);
             }

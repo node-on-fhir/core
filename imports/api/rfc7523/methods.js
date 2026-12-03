@@ -10,7 +10,7 @@ import { fetch } from 'meteor/fetch';
 import { get } from 'lodash';
 import jwt from 'jsonwebtoken';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
-import { assertSafeOutboundUrl } from '/imports/lib/outboundUrlPolicy.js';
+import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 
 // Public by pre-migration behavior (no auth guard): returns only whether a
 // private key is configured plus its key id — no key material leaks.
@@ -100,7 +100,7 @@ Meteor.ServerMethods.define('rfc7523.exchangeBackendToken', {
   try {
     context.log.debug('Making POST request to token endpoint...');
 
-    const response = await fetch(params.tokenEndpoint, {
+    const response = await safeOutboundFetch(params.tokenEndpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -168,7 +168,7 @@ Meteor.ServerMethods.define('rfc7523.makeFhirRequest', {
   try {
     context.log.info('Making FHIR request', { url: params.url });
 
-    const response = await fetch(params.url, {
+    const response = await safeOutboundFetch(params.url, {
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${params.accessToken}`,

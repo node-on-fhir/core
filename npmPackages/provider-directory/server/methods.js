@@ -51,7 +51,7 @@ import {
 import { requireSysadmin } from './requireSysadmin.js';
 import { Roles } from 'meteor/alanning:roles';
 import { hasRole } from '../lib/roleCheck.mjs';
-import { assertSafeOutboundUrl } from '/imports/lib/outboundUrlPolicy.js';
+import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('methods') : console);
 
@@ -323,7 +323,7 @@ const __pdMethods = {
         assertSafeOutboundUrl(wellKnownUdapUrl, 'udap.fetchWellKnown');
 
         try {
-            const response = await fetch(wellKnownUdapUrl);
+            const response = await safeOutboundFetch(wellKnownUdapUrl, {}, 'udap.fetchWellKnown');
             return await response.json();
         } catch (error) {
             // node-fetch throws TypeError on malformed URLs; response.json()
@@ -337,7 +337,7 @@ const __pdMethods = {
         assertSafeOutboundUrl(get(options, 'url'), 'udap.sendSoftwareStatement');
 
         try {
-            const response = await fetch(options.url, {
+            const response = await safeOutboundFetch(options.url, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
