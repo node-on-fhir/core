@@ -49,6 +49,8 @@ import {
   loadStructureDefinitions
 } from './terminologyLoader.js';
 import { requireSysadmin } from './requireSysadmin.js';
+import { Roles } from 'meteor/alanning:roles';
+import { hasRole } from '../lib/roleCheck.mjs';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('methods') : console);
 
@@ -461,13 +463,35 @@ const __pdMethods = {
 // Auth notes: the init/sync/config methods mutate server data. They require a
 // signed-in user (requireAuth: true) and the sysadmin role
 // (requireSysadmin, server/requireSysadmin.js).
-// udap.signJwt stays requireAuth: false: it is invoked server-side by the
-// PUBLIC UDAP registration endpoints (server/RestEndpoints.js,
-// provider-directory/server/https.js) with no user context — flagged for a
-// dedicated security review rather than silently broken.
+// udap.signJwt signs with the server key, so it requires a signed-in admin or
+// sysadmin (requireSigningRole below).
 
 // Legacy alias only when the app core hasn't already claimed the name
 // (core UDAP / search-parameter / vault-server methods win, as before).
+// Role gate for signing with the server key: `admin` or `sysadmin`, read from
+// the user document's `roles` array or from alanning:roles (an account can
+// hold a role in either store).
+const SIGNING_ROLES = ['admin', 'sysadmin'];
+async function requireSigningRole(context){
+  const userId = get(context, 'userId');
+  if (userId && typeof userId === 'string') {
+    const user = await Meteor.users.findOneAsync({ _id: userId }, { fields: { roles: 1 } });
+    const roles = get(user, 'roles');
+    if (SIGNING_ROLES.some(function(role){ return hasRole(roles, role); })) {
+      return;
+    }
+    try {
+      if ((await Roles.userIsInRoleAsync(userId, SIGNING_ROLES)) === true) {
+        return;
+      }
+    } catch (error) {
+      log.warn('role lookup through alanning:roles failed; treating as not permitted', { error: error.message });
+    }
+  }
+  log.warn('signing refused: caller is not an admin or sysadmin', { userId: userId || null });
+  throw new Meteor.Error('not-authorized', 'This action requires the admin or sysadmin role.');
+}
+
 function aliasIfFree(legacyName){
   const handlers = (Meteor.server && Meteor.server.method_handlers) || {};
   if (handlers[legacyName]) {
@@ -488,10 +512,10 @@ Meteor.ServerMethods.define('certificates.generate', {
 Meteor.ServerMethods.define('udap.signJwt', {
   description: 'Sign a JWT payload with the server x509 key (UDAP software statements)',
   aliases: aliasIfFree('generateAndSignJwt'),
-  // Public by PRE-MIGRATION design: invoked server-side by the public UDAP
-  // registration endpoints with no user context. Flagged for security review.
-  requireAuth: false
+  // Signs with the server key: signed-in admin or sysadmin only.
+  requireAuth: true
 }, async function(params, context){
+  await requireSigningRole(context);
   return await __pdMethods.generateAndSignJwt(params);
 });
 

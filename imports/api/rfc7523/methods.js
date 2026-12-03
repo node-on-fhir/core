@@ -1,14 +1,15 @@
 // /imports/api/rfc7523/methods.js  (formerly /imports/api/epic/methods.js)
 //
-// RFC 7523 JWT-bearer backend-services auth flow (Epic-style). AUTH-ADJACENT:
-// pre-migration NONE of these methods had a this.userId guard (they are used
-// by the BackendAuthPage flow, which may run before an app login exists), so
-// each keeps requireAuth: false to preserve the exact pre-migration posture.
-// Flagged for security review — see the rpc migration notes.
+// RFC 7523 JWT-bearer backend-services auth flow (Epic-style).
+// rfc7523.generateJwtAssertion signs with the server key, so it requires a
+// signed-in admin or sysadmin (server/lib/requireSigningRole.js). The other
+// methods keep requireAuth: false (pre-migration posture, used by the
+// BackendAuthPage flow).
 import { Meteor } from 'meteor/meteor';
 import { fetch } from 'meteor/fetch';
 import { get } from 'lodash';
 import jwt from 'jsonwebtoken';
+import { requireSigningRole } from '/server/lib/requireSigningRole.js';
 
 // Public by pre-migration behavior (no auth guard): returns only whether a
 // private key is configured plus its key id — no key material leaks.
@@ -25,18 +26,19 @@ Meteor.ServerMethods.define('rfc7523.checkPrivateKeyExists', {
   };
 });
 
-// Public by pre-migration behavior (no auth guard — auth-adjacent: this mints
-// the client-assertion JWT that BOOTSTRAPS the backend auth flow, so it cannot
-// depend on an existing login). Preserved exactly; flagged for review.
+// Signs a client assertion with the server key: signed-in admin or sysadmin
+// only. The role check sits outside the try block so a refusal is reported as
+// not-authorized, not as a signing failure.
 Meteor.ServerMethods.define('rfc7523.generateJwtAssertion', {
   description: 'Sign an RFC 7523 client-assertion JWT with the server private key',
-  requireAuth: false,
+  requireAuth: true,
   schemaObject: {
     type: 'object',
     properties: { clientId: { type: 'string' }, tokenEndpoint: { type: 'string' } },
     required: ['clientId', 'tokenEndpoint']
   }
 }, async function(params, context) {
+  await requireSigningRole(context, 'rfc7523.generateJwtAssertion');
   try {
     // Get private key from server settings
     const privateKeyRaw = get(Meteor, 'settings.private.x509.privateKey', '');

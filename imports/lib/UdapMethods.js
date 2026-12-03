@@ -2,6 +2,8 @@
 
 import { Meteor } from 'meteor/meteor';
 import ServerMethods from '/imports/lib/ServerMethods.js';
+import signingRole from '/server/lib/signingRole.js';
+import { requireSigningRole } from '/server/lib/requireSigningRole.js';
 import { Random } from 'meteor/random';
 import { fetch } from 'meteor/fetch';
 import { get, has, set } from 'lodash';
@@ -127,12 +129,12 @@ let UdapUtilities = {
 // legacy map below, each method gets a declarative
 // ServerMethods.define() at the bottom of the file.
 //
-// AUTH POSTURE PRESERVED EXACTLY: pre-migration none of these methods had an
-// auth guard. Several are invoked from pre-login / server-side contexts
-// (SmartAuthManager calls generateClientAssertionJwt during SMART token
-// exchange; UDAP registration flows run without a signed-in user), so every
-// method keeps requireAuth: false. Flagged for a dedicated security review
-// rather than silently changing behavior.
+// AUTH POSTURE: the methods that sign with the server key or mint a
+// certificate from it (udapCore.signJwt, udapCore.generateCertificate)
+// require a signed-in admin or sysadmin (server/lib/requireSigningRole.js).
+// The rest keep requireAuth: false: several are invoked from pre-login
+// contexts (SmartAuthManager calls generateClientAssertionJwt during SMART
+// token exchange).
 if(Meteor.isServer){
 
     const __udapMethods = {
@@ -342,7 +344,8 @@ if(Meteor.isServer){
 
             await jwt.sign(get(jwtObject, 'jwtPayload'), privateKeyPem.trim(), {
                 algorithm: 'RS256',
-                header: get(jwtObject, 'jwtHeader')
+                // The caller may set typ, kid and x5c only; alg is fixed here.
+                header: signingRole.buildSignedHeader(get(jwtObject, 'jwtHeader'), 'RS256')
             }, function(error, token){
                 if(error){
                     console.error('error', error)
@@ -634,13 +637,14 @@ if(Meteor.isServer){
     ServerMethods.define('udapCore.signJwt', {
         description: 'Sign a JWT payload (with optional header) using the server x509 private key',
         aliases: aliasIfFree('generateAndSignJwt'),
-        // Public by pre-migration design: invoked by UDAP flows without a user context; flagged for security review.
-        requireAuth: false,
+        // Signs with the server key: signed-in admin or sysadmin only.
+        requireAuth: true,
         schemaObject: {
             type: 'object',
             properties: { jwtHeader: { type: 'object' }, jwtPayload: { type: 'object' } }
         }
     }, async function(params, context){
+        await requireSigningRole(context, 'udapCore.signJwt');
         return await __udapMethods.generateAndSignJwt(params);
     });
 
@@ -713,9 +717,10 @@ if(Meteor.isServer){
     ServerMethods.define('udapCore.generateCertificate', {
         description: 'Generate a self-signed x509 certificate from the configured server key pair',
         aliases: aliasIfFree('generateCertificate'),
-        // Public by pre-migration design (no auth guard historically); flagged for security review.
-        requireAuth: false
+        // Mints a certificate from the server key: signed-in admin or sysadmin only.
+        requireAuth: true
     }, async function(params, context){
+        await requireSigningRole(context, 'udapCore.generateCertificate');
         return __udapMethods.generateCertificate();
     });
 }
