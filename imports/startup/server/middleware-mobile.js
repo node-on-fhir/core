@@ -36,7 +36,7 @@ WebApp.connectHandlers.use(mobileConfig.apiPrefix, (req, res, next) => {
     
     try {
       // Verify JWT token
-      const decoded = jwt.verify(token, mobileConfig.jwtSecret);
+      const decoded = jwt.verify(token, mobileConfig.jwtSecret, { algorithms: ['HS256'] });
       
       // Check if token is in database (not revoked)
       const tokenRecord = MobileTokens.findOne({ 
@@ -160,7 +160,7 @@ WebApp.connectHandlers.use(`${mobileConfig.apiPrefix}/auth/refresh`, async (req,
     }
     
     // Verify refresh token
-    const decoded = jwt.verify(refreshToken, mobileConfig.jwtSecret);
+    const decoded = jwt.verify(refreshToken, mobileConfig.jwtSecret, { algorithms: ['HS256'] });
     
     // Check if refresh token is valid
     const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
@@ -230,7 +230,7 @@ WebApp.connectHandlers.use(`${mobileConfig.apiPrefix}/auth/logout`, async (req, 
     }
     
     const token = authHeader.substring(7);
-    const decoded = jwt.verify(token, mobileConfig.jwtSecret);
+    const decoded = jwt.verify(token, mobileConfig.jwtSecret, { algorithms: ['HS256'] });
     
     // Revoke all tokens for this device
     MobileTokens.update({

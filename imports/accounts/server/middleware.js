@@ -136,7 +136,7 @@ export const AuthMiddleware = {
         const token = authHeader.substring(7);
         
         try {
-          const decoded = jwt.verify(token, jwtSecret);
+          const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
           req.jwtAuth = decoded;
           req.userId = decoded.sub || decoded.userId;
           
@@ -318,7 +318,7 @@ export const AuthMiddleware = {
     const mobileSecret = get(Meteor, 'settings.private.accounts.mobileSecret');
     
     try {
-      return jwt.verify(token, mobileSecret);
+      return jwt.verify(token, mobileSecret, { algorithms: ['HS256'] });
     } catch (error) {
       throw new Error('Invalid mobile token');
     }
