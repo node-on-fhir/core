@@ -317,3 +317,35 @@ with `private.mlDsa.keys.auditEvent`, and the key id is that key's `kid`.
 An ML-DSA-87 signature is about 6.5 KB of text per event, against about 350
 characters for RSA. Use a smaller parameter set for the audit key if the
 size of the audit log matters more than the security margin.
+
+### Provenance signatures
+
+A FHIR read can return an `x-provenance` response header: a Provenance
+resource whose `signature[0].data` is a compact JWS over the record. With the
+`provenance` flow on its default the JWS is `RS256` from
+`private.x509.privateKey`, as before. With the flow switched to ML-DSA it is
+signed with `private.mlDsa.keys.provenance` and its header names that key's
+`kid`.
+
+Inbound Provenance signatures verify against:
+
+- `private.x509.publicKey` (RS256);
+- this server's own ML-DSA provenance key;
+- every entry of `private.fhir.provenanceTrustedPublicKeys`, which may be PEM
+  public keys (RS256) or public AKP JWKs (ML-DSA):
+
+```json
+{ "private": { "fhir": { "provenanceTrustedPublicKeys": [
+  "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----",
+  { "kty": "AKP", "alg": "ML-DSA-65", "pub": "..." }
+] } } }
+```
+
+RS256 Provenances keep verifying whatever the flow is set to. A key verifies
+only its own algorithm.
+
+Size: an ML-DSA-87 Provenance for a small record is close to 9 KB, and it
+travels in a response header. Many proxies and clients refuse headers over
+8 KB. Check what sits in front of the server, or use a smaller parameter set
+for the provenance key, before switching this flow where clients read the
+header.

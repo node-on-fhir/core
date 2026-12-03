@@ -16,6 +16,8 @@ const { isCompartmentExempt, recordMatchesCompartment, buildPatientCompartmentQu
 import writeSanitizationModule from './lib/writeSanitization.js';
 import inboundRequestRedaction from './lib/inboundRequestRedaction.js';
 import provenanceVerification from './lib/provenanceVerification.js';
+import { currentSigningAlgorithm } from './lib/signingAlgorithmStore.js';
+import { getMlDsaSigningKey } from './lib/mlDsaKeyStore.js';
 const { governSecurityLabels } = writeSanitizationModule;
 
 import { get, has, set, unset, cloneDeep, capitalize, findIndex, countBy } from 'lodash';
@@ -338,9 +340,33 @@ async function logToInboundQueue(request){
 
   return request;
 }
+// The keys an inbound Provenance signature may verify against: the settings
+// keys plus this server's own ML-DSA provenance key.
+function trustedProvenanceKeys(){
+  const ownMlDsaKey = getMlDsaSigningKey('provenance');
+  return provenanceVerification.trustedProvenanceKeys(get(Meteor, 'settings.private'), ownMlDsaKey ? ownMlDsaKey.publicJwk : null);
+}
+
+// The signature token for an outgoing Provenance, by the `provenance` flow's
+// current algorithm (RS256 unless switched; docs/SIGNING-CONFIGURATION.md).
+// Returns null when there is no key to sign with.
+function signProvenancePayload(record){
+  const rsaPrivateKeyPem = get(Meteor, 'settings.private.x509.privateKey');
+  const algorithm = currentSigningAlgorithm('provenance').algorithm;
+  if(algorithm !== 'RS256'){
+    try {
+      return provenanceVerification.signProvenanceToken({ record: record, algorithm: algorithm, mlDsaKey: getMlDsaSigningKey('provenance') });
+    } catch (signError) {
+      log.error('ML-DSA Provenance signature failed; falling back to RS256', { algorithm: algorithm, message: signError.message });
+    }
+  }
+  if(rsaPrivateKeyPem){
+    return provenanceVerification.signProvenanceToken({ record: record, algorithm: 'RS256', rsaPrivateKeyPem: rsaPrivateKeyPem });
+  }
+  return null;
+}
+
 async function signProvenance(record){
-  let publicKey = get(Meteor, 'settings.private.x509.publicKey');
-  let privateKey = get(Meteor, 'settings.private.x509.privateKey');
 
   if(record){
     delete record._document;
@@ -349,8 +375,8 @@ async function signProvenance(record){
     log.debug('signProvenance', record);  
   }
 
-  if(privateKey){
-    var token = tokenSigner.signJwt(JSON.stringify(record), privateKey, { algorithm: 'RS256'})
+  const token = signProvenancePayload(record);
+  if(token){
 
     let provenanceRecord = {
       resourceType: "Provenance",                  
@@ -1769,7 +1795,7 @@ if(typeof serverRouteManifest === "object"){
                 if(xProvenance){
                   const headerCheck = provenanceVerification.verifyProvenanceSignature(
                     xProvenance,
-                    provenanceVerification.trustedProvenanceKeys(get(Meteor, 'settings.private'))
+                    trustedProvenanceKeys()
                   );
                   if(headerCheck.verified && Collections["Provenances"]){
                     log.debug("Received a signed x-provenance record.  Writing it to the Provenances collection....");
@@ -1852,7 +1878,7 @@ if(typeof serverRouteManifest === "object"){
                           // alone proves nothing about who signed it.
                           const provenanceCheck = provenanceVerification.verifyProvenanceSignature(
                             newRecord,
-                            provenanceVerification.trustedProvenanceKeys(get(Meteor, 'settings.private'))
+                            trustedProvenanceKeys()
                           );
                           const provenancePayload = provenanceCheck.verified ? provenanceCheck.payload : null;
                           const provenancePayloadResourceType = provenanceVerification.payloadInsertTarget(provenancePayload);
