@@ -45,6 +45,7 @@ import forge from 'node-forge';
 import base64 from 'base-64';
 
 import moment from 'moment';
+import softwareStatementTimes from '/imports/lib/softwareStatementTimes.js';
 import { useNavigate } from "react-router-dom";
 
 let pki = forge.pki;
@@ -75,21 +76,17 @@ function UdapRegistrationPage(props){
   let [ isSmartMode, setIsSmartMode ] = useState(false);
   let [ hasPublicKey, setHasPublicKey ] = useState(false);
 
-  // Example: Set expiration time to 1 hour from now
-  const expirationTime = moment().add(1, 'year');
-
-  // Convert to NumericDate (seconds since Unix epoch)
-  const expirationNumericDate = Math.floor(expirationTime.valueOf() / 1000);
-
-  console.log('Expiration NumericDate:', expirationNumericDate);
+  // A software statement is issued now and expires within five minutes
+  // (imports/lib/softwareStatementTimes.js).
+  const initialStatementTimes = softwareStatementTimes.freshStatementTimes();
 
   const formik = useFormik({
     initialValues: {
       iss: 'http://example.com/my-b2b-app',
       sub: 'http://example.com/my-b2b-app',
       aud: 'https://oauth.example.net/register',
-      exp: expirationNumericDate,
-      iat: expirationNumericDate,
+      exp: initialStatementTimes.exp,
+      iat: initialStatementTimes.iat,
       jti: 'random-value-109a3bd72',
       client_name: 'Acme B2B App',
       redirect_uris: '',
@@ -147,8 +144,9 @@ function UdapRegistrationPage(props){
         iss: get(values, 'iss'),
         sub: get(values, 'sub'),
         aud: get(values, 'aud'),
-        exp: parseInt(get(values, 'exp')),
-        iat: parseInt(get(values, 'iat')),
+        // The form may have sat open: values that are stale, future-dated or
+        // longer-lived than five minutes are replaced with fresh ones.
+        ...softwareStatementTimes.statementTimesToSign(values),
         jti: get(values, 'jti'),
         client_name: get(values, 'client_name'),
         redirect_uris: get(values, 'redirect_uris'),

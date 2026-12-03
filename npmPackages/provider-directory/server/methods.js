@@ -170,7 +170,8 @@ const __pdMethods = {
             }];
             // cert.setSubject(attrs);
             cert.setIssuer(attrs);
-            cert.sign(privateKey);
+            // SHA-256, not forge's SHA-1 default.
+            cert.sign(privateKey, forge.md.sha256.create());
 
             console.log('cert', cert);
 

@@ -4,6 +4,7 @@ import { Meteor } from 'meteor/meteor';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import signingRole from '/server/lib/signingRole.js';
 import clientAssertionTargets from '/server/lib/clientAssertionTargets.js';
+import certificateSigning from '/server/lib/certificateSigning.js';
 import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
 import { Random } from 'meteor/random';
@@ -524,7 +525,8 @@ if(Meteor.isServer){
                 }];
                 // cert.setSubject(attrs);
                 cert.setIssuer(attrs);
-                cert.sign(privateKey);
+                // SHA-256, not forge's SHA-1 default.
+                certificateSigning.signCertificateSha256(cert, privateKey);
 
                 certificatePem = pki.certificateToPem(cert);
                 log.info('certificate generated from the server key pair');
