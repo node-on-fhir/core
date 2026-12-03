@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BASE_URL } from '../lib/rpcClient.mjs';
+import { approveAtPicker } from '../lib/oauthCode.mjs';
 
 const REDIRECT_URI = 'https://rpc-test.example/cb';
 const OTHER_REGISTERED_URI = 'https://rpc-test.example/other';
@@ -29,18 +30,7 @@ async function registerPublicClient() {
 }
 
 async function authorize(clientId, scope) {
-  const query = new URLSearchParams({
-    response_type: 'code',
-    client_id: clientId,
-    redirect_uri: REDIRECT_URI,
-    state: 'rpc-test-state',
-    scope: scope || 'patient/Observation.rs',
-    patient: 'rpc-test-patient'
-  });
-  const response = await fetch(BASE_URL + '/oauth/authorize?' + query, { redirect: 'manual' });
-  const location = response.headers.get('location') || '';
-  if (!location.startsWith(REDIRECT_URI)) { return null; }
-  return new URL(location).searchParams.get('code');
+  return approveAtPicker(clientId, REDIRECT_URI, scope);
 }
 
 async function token(params) {
@@ -62,10 +52,7 @@ function assertInvalidGrant(result) {
 test('an authorization code is bound to its redirect_uri and redeemed once', async function(t) {
   const client = await registerPublicClient();
   const code = await authorize(client.client_id);
-  if (!code) {
-    t.skip('this server does not issue an authorization code to an unattended request');
-    return;
-  }
+  assert.ok(code, 'the picker approval must yield an authorization code');
   const base = { grant_type: 'authorization_code', code: code, client_id: client.client_id };
 
   await t.test('a different registered redirect_uri: refused', async function() {
@@ -96,10 +83,7 @@ test('an authorization code is bound to its redirect_uri and redeemed once', asy
 test('a refresh token keeps working for an active authorization', async function(t) {
   const client = await registerPublicClient();
   const code = await authorize(client.client_id, 'patient/Observation.rs offline_access');
-  if (!code) {
-    t.skip('this server does not issue an authorization code to an unattended request');
-    return;
-  }
+  assert.ok(code, 'the picker approval must yield an authorization code');
   const issued = await token({ grant_type: 'authorization_code', code: code, client_id: client.client_id, redirect_uri: REDIRECT_URI });
   assert.equal(issued.status, 200);
   assert.equal(typeof issued.json.refresh_token, 'string', 'offline_access must yield a refresh token');

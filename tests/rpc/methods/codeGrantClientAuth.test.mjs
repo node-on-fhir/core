@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BASE_URL } from '../lib/rpcClient.mjs';
+import { approveAtPicker } from '../lib/oauthCode.mjs';
 
 const REDIRECT_URI = 'https://rpc-test.example/cb';
 
@@ -27,21 +28,10 @@ async function register(authMethod) {
   return response.json();
 }
 
-// Returns an authorization code, or null when this server will not issue one
-// to an unattended request (then the exchange cannot be exercised from here).
+// An authorization code, obtained as a signed-in clinician approving the app
+// at the patient picker.
 async function authorize(clientId) {
-  const query = new URLSearchParams({
-    response_type: 'code',
-    client_id: clientId,
-    redirect_uri: REDIRECT_URI,
-    state: 'rpc-test-state',
-    scope: 'patient/Observation.rs',
-    patient: 'rpc-test-patient'
-  });
-  const response = await fetch(BASE_URL + '/oauth/authorize?' + query, { redirect: 'manual' });
-  const location = response.headers.get('location') || '';
-  if (!location.startsWith(REDIRECT_URI)) { return null; }
-  return new URL(location).searchParams.get('code');
+  return approveAtPicker(clientId, REDIRECT_URI);
 }
 
 async function exchange(code, options) {
@@ -70,10 +60,7 @@ test('confidential client must authenticate at the token endpoint', async functi
   const client = await register('client_secret_basic');
   assert.ok(client.client_secret, 'registration must issue a secret');
   const code = await authorize(client.client_id);
-  if (!code) {
-    t.skip('this server does not issue an authorization code to an unattended request');
-    return;
-  }
+  assert.ok(code, 'the picker approval must yield an authorization code');
 
   await t.test('no client named: refused', async function() {
     assertRefused(await exchange(code, {}));
@@ -104,10 +91,7 @@ test('public client: its id is enough, no id is not', async function(t) {
   const client = await register('none');
   assert.equal(client.client_secret, undefined);
   const code = await authorize(client.client_id);
-  if (!code) {
-    t.skip('this server does not issue an authorization code to an unattended request');
-    return;
-  }
+  assert.ok(code, 'the picker approval must yield an authorization code');
 
   await t.test('no client named: refused', async function() {
     assertRefused(await exchange(code, {}));
@@ -149,10 +133,7 @@ test('asymmetric client: the assertion is verified before a token is issued', as
   assert.equal(registration.status, 201);
   const client = await registration.json();
   const code = await authorize(client.client_id);
-  if (!code) {
-    t.skip('this server does not issue an authorization code to an unattended request');
-    return;
-  }
+  assert.ok(code, 'the picker approval must yield an authorization code');
 
   function assertion(privateKey, issuer) {
     const now = Math.floor(Date.now() / 1000);

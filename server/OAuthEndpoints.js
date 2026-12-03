@@ -92,6 +92,7 @@ import tokenClientAuthentication from '/server/lib/tokenClientAuthentication.js'
 import authorizationCodeRules from '/server/lib/authorizationCodeRules.js';
 import clientAssertionClaims from '/server/lib/clientAssertionClaims.js';
 import patientAuthorizationRules from '/server/lib/patientAuthorizationRules.js';
+import authorizeRules from '/server/lib/authorizeRules.js';
 import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
 import requestBodyLimit from '/server/lib/requestBodyLimit.js';
 
@@ -713,163 +714,135 @@ async function handleAuthorize(req, res, method) {
   // SMART 2.x parameters
   let requestedScope = get(req, 'query.scope') || get(req, 'body.scope');
   let launchContext = get(req, 'query.launch') || get(req, 'body.launch');
-  let patientId = get(req, 'query.patient') || get(req, 'body.patient');
   let codeChallenge = get(req, 'query.code_challenge') || get(req, 'body.code_challenge');
   let codeChallengeMethod = get(req, 'query.code_challenge_method') || get(req, 'body.code_challenge_method');
   let aud = get(req, 'query.aud') || get(req, 'body.aud');
 
-  // SMART on FHIR 2.x: Validate aud parameter if provided (ONC 9.4.04)
-  // The aud must match the FHIR server base URL
-  if (aud) {
-    const fhirPath = get(Meteor, 'settings.private.fhir.fhirPath', 'baseR4');
-    const expectedAud = Meteor.absoluteUrl() + fhirPath;
-
-    // Normalize both URLs (remove trailing slashes for comparison)
-    const normalizedAud = aud.replace(/\/$/, '');
-    const normalizedExpected = expectedAud.replace(/\/$/, '');
-
-    if (normalizedAud !== normalizedExpected) {
-      log.error('OAuth authorize - Invalid aud parameter', { aud, expectedAud });
-
-      // Return error per OAuth 2.0 spec
-      if (redirectUri) {
-        const errorUrl = new URL(redirectUri);
-        errorUrl.searchParams.set('error', 'invalid_request');
-        errorUrl.searchParams.set('error_description', 'Invalid aud parameter - must match FHIR server base URL');
-        if (appState) {
-          errorUrl.searchParams.set('state', appState);
-        }
-        return res.redirect(errorUrl.toString());
-      } else {
-        return res.status(400).json({
-          error: 'invalid_request',
-          error_description: 'Invalid aud parameter - must match FHIR server base URL'
-        }).end();
-      }
-    }
-    log.debug('OAuth authorize - aud parameter validated', { aud });
-  }
-
   if (process.env.DEBUG_OAUTH) {
-    log.debug('SMART 2.x params', { requestedScope, launchContext, patientId });
+    log.debug('SMART 2.x params', { requestedScope, hasLaunch: !!launchContext });
     log.debug('PKCE params', { codeChallenge, codeChallengeMethod });
   }
 
-  if (redirectUri && appState.length === 0) {
-    res.setHeader("Location", `${redirectUri}?state=unspecified&error=invalid_request`);
-
+  if (!clientId || typeof clientId !== 'string') {
     if (!res.headersSent){
-      res.status(301).json(returnPayload).end();
+      res.status(400).json({ "error_message": 'No client_id in request.  Malformed request.' }).end();
     }
+    return;
+  }
+
+  // _id first, then the client_id field: ids are never OR-matched across the
+  // two (see .claude/rules/anti-patterns/id-lookup.md).
+  let client = await OAuthClients.findOneAsync({ _id: clientId });
+  if (!client) {
+    client = await OAuthClients.findOneAsync({ client_id: clientId });
+  }
+
+  // What this request may do (server/lib/authorizeRules.js). This endpoint is
+  // reached by a plain browser navigation with no login, so it issues a code
+  // directly only for a fresh EHR launch token created by a signed-in user;
+  // everything else goes to the patient picker, where the user signs in. The
+  // browser is only ever redirected to a redirect_uri the client registered.
+  // A `patient` request parameter is never trusted.
+  const decision = authorizeRules.decideAuthorization({
+    client: client,
+    redirectUri: redirectUri,
+    state: appState,
+    responseType: responseType,
+    aud: aud,
+    expectedAud: Meteor.absoluteUrl() + get(Meteor, 'settings.private.fhir.fhirPath', 'baseR4'),
+    launch: launchContext,
+    now: new Date()
+  });
+
+  if (decision.action === 'reject') {
+    log.warn('OAuth authorize refused', { clientId: clientId, status: decision.status, error: decision.body.error });
+    if (!res.headersSent){
+      res.status(decision.status).json(Object.assign({ error_message: decision.body.error_description }, decision.body)).end();
+    }
+    return;
+  }
+
+  if (decision.action === 'redirect-error') {
+    log.warn('OAuth authorize error returned to the client', { clientId: clientId, error: decision.error });
+    res.setHeader('Location', decision.location);
+    if (!res.headersSent){
+      res.status(302).end();
+    }
+    return;
+  }
+
+  if (decision.action === 'picker') {
+    log.info('OAuth authorize - sending the user to the patient picker to sign in and approve'); // phi-audit: ok
+
+    const patientPickerUrl = new URL(Meteor.absoluteUrl() + 'oauth-patient-picker');
+    patientPickerUrl.searchParams.set('client_id', clientId);
+    patientPickerUrl.searchParams.set('state', appState);
+    patientPickerUrl.searchParams.set('redirect_uri', decision.redirectUri);
+    patientPickerUrl.searchParams.set('scope', typeof requestedScope === 'string' ? requestedScope : '');
+    patientPickerUrl.searchParams.set('response_type', 'code');
+    if (codeChallenge) {
+      patientPickerUrl.searchParams.set('code_challenge', codeChallenge);
+      patientPickerUrl.searchParams.set('code_challenge_method', codeChallengeMethod || 'S256');
+    }
+    if (aud) {
+      patientPickerUrl.searchParams.set('aud', aud);
+    }
+
+    res.setHeader('Location', patientPickerUrl.toString());
+    if (!res.headersSent) {
+      res.status(302).end();
+    }
+    return;
+  }
+
+  // decision.action === 'issue': an EHR launch. The patient, encounter and
+  // imaging context were stored with the launch token by
+  // oauth.createEhrLaunchContext and are left as they are.
+  const newAuthorizationCode = Random.id();
+  const issueFields = Object.assign(
+    {
+      authorization_code: newAuthorizationCode,
+      launch_type: 'ehr'
+    },
+    authorizationCodeRules.codeIssueFields(new Date(), decision.redirectUri)
+  );
+  if (requestedScope) {
+    issueFields.requested_scope = requestedScope;
+  }
+  const issueUnset = { launch_context: '', launch_context_created_at: '' };
+  if (codeChallenge) {
+    issueFields.code_challenge = codeChallenge;
+    issueFields.code_challenge_method = codeChallengeMethod || 'S256';
   } else {
-    if (clientId) {
-      const client = await OAuthClients.findOneAsync({ $or: [{ _id: clientId }, { client_id: clientId }] });
-      if (client) {
-        // Check if this is a standalone launch that requires patient selection
-        // If launch/patient scope is requested but no patient ID is provided and no launch context,
-        // redirect to the patient picker page
-        const needsPatientPicker = requestedScope &&
-                                   requestedScope.includes('launch/patient') &&
-                                   !patientId &&
-                                   !launchContext;
+    issueUnset.code_challenge = '';
+    issueUnset.code_challenge_method = '';
+  }
 
-        if (needsPatientPicker) {
-          log.info('Standalone launch with launch/patient scope - redirecting to patient picker'); // phi-audit: ok
-
-          // Validate redirect_uri before proceeding
-          if (redirectUri && Array.isArray(client.redirect_uris) && !client.redirect_uris.includes(redirectUri)) {
-            if (!res.headersSent) {
-              res.status(412).json({ "error_message": 'Provided redirect did not match registered redirects...' }).end();
-            }
-            return;
-          }
-
-          // Build URL to patient picker page with OAuth params
-          const patientPickerUrl = new URL(Meteor.absoluteUrl() + 'oauth-patient-picker');
-          patientPickerUrl.searchParams.set('client_id', clientId);
-          patientPickerUrl.searchParams.set('state', appState || '');
-          patientPickerUrl.searchParams.set('redirect_uri', redirectUri || get(client, 'redirect_uris.0', ''));
-          patientPickerUrl.searchParams.set('scope', requestedScope);
-          patientPickerUrl.searchParams.set('response_type', responseType || 'code');
-          if (codeChallenge) {
-            patientPickerUrl.searchParams.set('code_challenge', codeChallenge);
-            patientPickerUrl.searchParams.set('code_challenge_method', codeChallengeMethod || 'S256');
-          }
-          if (aud) {
-            patientPickerUrl.searchParams.set('aud', aud);
-          }
-
-          log.debug('Redirecting to patient picker:', { patientPickerUrl: patientPickerUrl.toString() });
-
-          res.setHeader('Location', patientPickerUrl.toString());
-          if (!res.headersSent) {
-            res.status(302).end();
-          }
-          return;
-        }
-
-        const newAuthorizationCode = Random.id();
-        client.authorization_code = newAuthorizationCode;
-        // When the code was issued and for which redirect_uri: it is valid
-        // for ten minutes and only with that redirect_uri
-        // (server/lib/authorizationCodeRules.js).
-        delete client.authorization_code_redirect_uri;
-        Object.assign(client, authorizationCodeRules.codeIssueFields(new Date(), redirectUri));
-
-        // Store SMART 2.x context for token exchange
-        if (requestedScope) {
-          client.requested_scope = requestedScope;
-        }
-        if (launchContext) {
-          client.launch_context = launchContext;
-          client.launch_type = 'ehr';
-        } else {
-          client.launch_type = 'standalone';
-        }
-        if (patientId) {
-          client.patient_id = patientId;
-        }
-        if (codeChallenge) {
-          client.code_challenge = codeChallenge;
-          client.code_challenge_method = codeChallengeMethod || 'S256';
-        }
-
-        delete client._document;
-        delete client._super_;
-        const authorizeUpdate = { $set: client };
-        if (!client.authorization_code_redirect_uri) {
-          authorizeUpdate.$unset = { authorization_code_redirect_uri: '' };
-        }
-        await OAuthClients._collection.updateAsync({ _id: client._id }, authorizeUpdate);
-
-        if (redirectUri) {
-          if (Array.isArray(client.redirect_uris) && client.redirect_uris.includes(redirectUri)) {
-            setRedirectHeader(res, responseType, redirectUri, appState, newAuthorizationCode);
-            if (!res.headersSent){
-              res.status(302).json({ code: newAuthorizationCode, state: appState }).end();
-            }
-
-          } else {
-            if (!res.headersSent){
-              res.status(412).json({ "error_message": 'Provided redirect did not match registered redirects...' }).end();
-            }
-          }
-        } else {
-          setRedirectHeader(res, responseType, get(client, 'redirect_uris.0', ''), appState, newAuthorizationCode);
-          if (!res.headersSent){
-            res.status(301).json({ "code": newAuthorizationCode, "state": appState, "message": 'No redirect URI provided. Using what was provided during registration.' }).end();
-          }
-        }
-      } else {
-        if (!res.headersSent){
-          res.status(401).json({ "error_message": 'No client record found matching that client_id' }).end();
-        }
-      }
-    } else {
-      if (!res.headersSent){
-        res.status(400).json({ "error_message": 'No client_id in request.  Malformed request.' }).end();
-      }
+  // The launch token is used once: this write only matches while the record
+  // still holds it.
+  const launchConsumed = await OAuthClients._collection.updateAsync(
+    { _id: client._id, launch_context: launchContext },
+    { $set: issueFields, $unset: issueUnset }
+  );
+  if (launchConsumed !== 1) {
+    log.warn('OAuth authorize - launch token was already used', { clientId: clientId });
+    const used = new URL(decision.redirectUri);
+    used.searchParams.set('error', 'access_denied');
+    used.searchParams.set('error_description', 'launch has already been used; start the launch again from the EHR');
+    used.searchParams.set('state', appState);
+    res.setHeader('Location', used.toString());
+    if (!res.headersSent){
+      res.status(302).end();
     }
+    return;
+  }
+
+  const successUrl = new URL(decision.redirectUri);
+  successUrl.searchParams.set('state', appState);
+  successUrl.searchParams.set('code', newAuthorizationCode);
+  res.setHeader('Location', successUrl.toString());
+  if (!res.headersSent){
+    res.status(302).json({ code: newAuthorizationCode, state: appState }).end();
   }
 }
 
@@ -2128,6 +2101,9 @@ ServerMethods.define('oauth.createEhrLaunchContext', {
     // Update client with launch context
     const updateFields = {
       launch_context: launchToken,
+      // /oauth/authorize accepts this launch for ten minutes, once
+      // (server/lib/authorizeRules.js).
+      launch_context_created_at: new Date(),
       launch_type: 'ehr',
       patient_id: resolvedPatientFhirId
     };
