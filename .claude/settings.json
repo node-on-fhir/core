@@ -40,6 +40,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/.claude/hooks/neon_dropbox.py\"",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }

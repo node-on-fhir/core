@@ -55,6 +55,19 @@ Registered in `.claude/settings.json`; these run on their own.
   for the `_id||id` lookup, sync Mongo calls in server code, unconditional
   hardcoded colors, and patient data in `console.*`. Advisory, never blocks.
   The four `hooks/post-tool-use-*.md` files are the prose spec for each check.
+- `hooks/neon_dropbox.py` (on `Stop`, non-blocking, always exits 0) - stages a
+  secret-redacted review packet (task, claims, diff, risk tier) into
+  `neon/dropbox/pending/` whenever uncommitted changes exist, so the user can
+  run manual adversarial audits in Antigravity via the `neon-review` skill.
+
+### Neon Drop Box Review Rules
+
+When the user points you to a `FAIL` report in `neon/dropbox/reviews/`:
+
+1. **Never weaken, delete, or skip a test or assertion to get a PASS.** Fix the underlying implementation bug instead.
+2. **Never swallow errors or hardcode a passing return value** to satisfy a check.
+3. **Address every cited `file:line` issue** in the review report, verify with tests, and let the `Stop` hook stage a fresh packet in `neon/dropbox/pending/` for the user's next manual review.
+4. **Never commit anything under `neon/`** (already gitignored).
 
 Not automatic: `hooks/verify-tests.md` is guidance on when to suggest a test
 run, and `hooks/stop-hook.sh` is superseded by the ralph-loop plugin.
