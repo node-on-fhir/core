@@ -16,6 +16,8 @@ let fhirPath = get(Meteor, 'settings.private.fhir.fhirPath', 'baseR4');
 
 import jwt from 'jsonwebtoken';
 import tokenSigner from '/server/lib/TokenSigner.js';
+import jwkSet from '/server/lib/jwkSet.js';
+import { listMlDsaPublicJwks } from '/server/lib/mlDsaKeyStore.js';
 
 import forge from 'node-forge';
 var pki = forge.pki;
@@ -72,8 +74,19 @@ function getProfilesForResource(resourceType) {
 // =============================================================================
 
 const MetadataServerMethods = {
+  // The published JWK Set: the classic keys (below) followed by the public
+  // ML-DSA keys of every loaded ML-DSA signing key, with no private member
+  // (server/lib/jwkSet.js).
   getJwkSet: function(){
-    log.debug('getJwkSet()');
+    const classic = MetadataServerMethods.getClassicJwkSet();
+    return jwkSet.buildJwkSet({
+      classicKeys: get(classic, 'keys', []),
+      mlDsaPublicJwks: listMlDsaPublicJwks()
+    });
+  },
+  // The RSA signing key (or the keys configured under settings.private.jwk.keys).
+  getClassicJwkSet: function(){
+    log.debug('getClassicJwkSet()');
 
     // Check if we have JWK configuration in settings
     let jwkConfig = get(Meteor, 'settings.private.jwk');
@@ -106,7 +119,7 @@ const MetadataServerMethods = {
         let certDer = forge.util.decode64(certPem);
         let cert = pki.certificateFromAsn1(forge.asn1.fromDer(certDer));
         publicKey = cert.publicKey;
-        log.debug('getJwkSet: Extracted public key from certificate');
+        log.debug('getClassicJwkSet: Extracted public key from certificate');
       } catch (certError) {
         log.error('Error parsing certificate', { error: certError.message });
       }
@@ -121,7 +134,7 @@ const MetadataServerMethods = {
           n: privateKeyObj.n,
           e: privateKeyObj.e
         };
-        log.debug('getJwkSet: Derived public key from private key');
+        log.debug('getClassicJwkSet: Derived public key from private key');
       } catch (keyError) {
         log.error('Error parsing private key', { error: keyError.message });
       }
@@ -161,7 +174,7 @@ const MetadataServerMethods = {
           e: eBase64url
         };
 
-        log.debug('getJwkSet: Generated JWK successfully');
+        log.debug('getClassicJwkSet: Generated JWK successfully');
         return {
           keys: [jwk]
         };
@@ -169,7 +182,7 @@ const MetadataServerMethods = {
         log.error('Error converting to JWK', { error: error && error.message });
       }
     } else {
-      log.warn('getJwkSet: No x509.privateKey or x509.publicCertPem configured in settings');
+      log.warn('getClassicJwkSet: No x509.privateKey or x509.publicCertPem configured in settings');
     }
 
     // Return empty key set if no keys available
