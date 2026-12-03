@@ -131,3 +131,31 @@ test('unknown auth method and missing client are refused', function() {
   assert.equal(authenticateCodeGrantClient({ client: null, bodyClientId: 'x' }).ok, false);
   assert.equal(authenticateCodeGrantClient(undefined).ok, false);
 });
+
+test('a client that registered keys and named no method may use a client_assertion', async function(t) {
+  const DEFAULTED_WITH_KEYS = { _id: 'both-1', client_id: 'both-1', client_secret: 'issued-by-default', jwks_uri: 'https://client.example/jwks.json' };
+  const DEFAULTED_WITH_JWKS = { _id: 'both-2', client_id: 'both-2', client_secret: 'issued-by-default', jwks: { keys: [] } };
+
+  await t.test('assertion: passes here, signature still to be verified', function() {
+    for (const client of [DEFAULTED_WITH_KEYS, DEFAULTED_WITH_JWKS]) {
+      const result = authenticateCodeGrantClient({ client: client, hasClientAssertion: true, assertionClientId: client.client_id });
+      assert.equal(result.ok, true);
+      assert.equal(result.assertionVerificationRequired, true);
+    }
+  });
+
+  await t.test('its secret still works, and a wrong secret is still refused', function() {
+    assert.equal(authenticateCodeGrantClient({ client: DEFAULTED_WITH_KEYS, bodyClientId: 'both-1', bodyClientSecret: 'issued-by-default' }).ok, true);
+    assert.equal(authenticateCodeGrantClient({ client: DEFAULTED_WITH_KEYS, bodyClientId: 'both-1', bodyClientSecret: 'wrong' }).ok, false);
+    assert.equal(authenticateCodeGrantClient({ client: DEFAULTED_WITH_KEYS, bodyClientId: 'both-1' }).ok, false);
+  });
+
+  await t.test('an explicitly registered secret method is still enforced, keys or not', function() {
+    const explicit = Object.assign({}, DEFAULTED_WITH_KEYS, { token_endpoint_auth_method: 'client_secret_basic' });
+    assert.equal(authenticateCodeGrantClient({ client: explicit, hasClientAssertion: true, assertionClientId: 'both-1' }).ok, false);
+  });
+
+  await t.test('a defaulted client with no keys cannot use an assertion', function() {
+    assert.equal(authenticateCodeGrantClient({ client: DEFAULTED, hasClientAssertion: true, assertionClientId: 'conf-3' }).ok, false);
+  });
+});

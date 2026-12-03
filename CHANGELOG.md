@@ -65,6 +65,10 @@ Nothing switches to ML-DSA by itself. See `docs/SIGNING-CONFIGURATION.md`.
   send their secret at the token endpoint, introspection callers must
   authenticate, and Backend Services assertions must use the token endpoint as
   `aud`.
+- A client key (JWK) that names an `alg` is accepted only for that algorithm;
+  a client signing RS384 with a key marked `RS256` is now refused.
+- The default request-body limit is 50 MB (was 1000 MB); raise it with
+  `settings.private.fhir.maxRequestBodySize` if large Bundles are posted.
 - A local Inferno or other tool on a private address needs
   `settings.private.fhir.allowPrivateOutboundUrls`.
 - An ML-DSA-87 signature is about 6.5 KB. A Provenance signed with it can

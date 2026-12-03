@@ -587,3 +587,32 @@ test('verifyJwtWithJwks: key selection and the caller\'s algorithm list', async 
     assert.throws(function() { verifyJwtWithJwks('not.a.token', keySet, { algorithms: BOTH_FAMILIES }); });
   });
 });
+
+test('ML-DSA verification refuses what it does not check', async function(t) {
+  const { verifyJwtWithJwks, exportPublicJwk } = require('../../../../server/lib/TokenSigner.js');
+  const pair = generateKeyPairSync('ml-dsa-44');
+  const token = signJwt({ sub: 'x', aud: 'a', iss: 'i' }, pair.privateKey, { algorithm: 'ML-DSA-44' });
+
+  await t.test('options jsonwebtoken would enforce are refused, not ignored', function() {
+    assert.equal(verifyJwt(token, pair.publicKey, { algorithms: ['ML-DSA-44'] }).sub, 'x');
+    for (const option of [{ audience: 'a' }, { issuer: 'i' }, { subject: 'x' }, { jwtid: 'j' }, { nonce: 'n' }, { maxAge: '1h' }, { complete: true }]) {
+      assert.throws(function() { verifyJwt(token, pair.publicKey, Object.assign({ algorithms: ['ML-DSA-44'] }, option)); }, /not supported/, JSON.stringify(option));
+    }
+  });
+
+  await t.test('a crit header is refused', function() {
+    const critical = signJwt({ sub: 'x' }, pair.privateKey, { algorithm: 'ML-DSA-44', header: { crit: ['exp'] } });
+    assert.throws(function() { verifyJwt(critical, pair.publicKey, { algorithms: ['ML-DSA-44'] }); }, /crit/);
+  });
+
+  await t.test('a signature with trailing characters is refused', function() {
+    for (const suffix of ['!!', '==', '=', ' ']) {
+      assert.throws(function() { verifyJwt(token + suffix, pair.publicKey, { algorithms: ['ML-DSA-44'] }); }, /invalid signature|malformed/, JSON.stringify(suffix));
+    }
+  });
+
+  await t.test('"none" is never an accepted algorithm for a key set', function() {
+    const jwk = exportPublicJwk(pair.privateKey);
+    assert.throws(function() { verifyJwtWithJwks(token, { keys: [jwk] }, { algorithms: ['ML-DSA-44', 'none'] }); }, /never "none"/);
+  });
+});

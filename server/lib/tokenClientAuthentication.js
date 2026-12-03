@@ -62,6 +62,18 @@ function registeredAuthMethod(client) {
   return client && typeof client.client_secret === 'string' && client.client_secret.length > 0 ? 'client_secret_basic' : 'none';
 }
 
+// A client that registered keys (jwks or jwks_uri) and named no method may
+// authenticate with a client_assertion, even though the server also issued it
+// a secret by default. An explicitly registered method is always enforced.
+function mayUseAssertionByDefault(client) {
+  const named = client && typeof client.token_endpoint_auth_method === 'string' && client.token_endpoint_auth_method.length > 0;
+  if (named) {
+    return false;
+  }
+  const hasKeys = Boolean(client && ((client.jwks && typeof client.jwks === 'object') || (typeof client.jwks_uri === 'string' && client.jwks_uri.length > 0)));
+  return hasKeys;
+}
+
 function refuse(description) {
   return { ok: false, status: 401, error: 'invalid_client', description: description };
 }
@@ -103,7 +115,7 @@ function authenticateCodeGrantClient(input) {
   const method = registeredAuthMethod(client);
 
   if (hasClientAssertion) {
-    if (method === 'client_secret_basic' || method === 'client_secret_post') {
+    if ((method === 'client_secret_basic' || method === 'client_secret_post') && !mayUseAssertionByDefault(client)) {
       return refuse('This client is registered for ' + method + ', not for a client_assertion');
     }
     return { ok: true, via: 'client_assertion', assertionVerificationRequired: true };

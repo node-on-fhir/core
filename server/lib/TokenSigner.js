@@ -114,10 +114,27 @@ function signMlDsa(payload, key, options) {
   return signingInput + '.' + base64url(signature);
 }
 
+const ML_DSA_UNSUPPORTED_VERIFY_OPTIONS = ['audience', 'issuer', 'subject', 'jwtid', 'nonce', 'maxAge', 'complete'];
+
 function verifyMlDsa(token, key, options, header, parts) {
   const algorithm = header.alg;
   const publicKey = mlDsaKey(key, 'public', algorithm);
+  // jsonwebtoken checks these for the classic algorithms. They are not
+  // implemented here, so a caller that asks for one is refused rather than
+  // given an unchecked token.
+  for (const unsupported of ML_DSA_UNSUPPORTED_VERIFY_OPTIONS) {
+    if (options[unsupported] !== undefined) {
+      throw new jwt.JsonWebTokenError('the ' + unsupported + ' option is not supported when verifying ' + algorithm);
+    }
+  }
+  if (header.crit !== undefined) {
+    throw new jwt.JsonWebTokenError('a crit header is not supported when verifying ' + algorithm);
+  }
   const signature = Buffer.from(parts[2], 'base64url');
+  // Strict base64url: the signature text must be exactly its canonical encoding.
+  if (signature.toString('base64url') !== parts[2]) {
+    throw new jwt.JsonWebTokenError('invalid signature');
+  }
   let valid = false;
   try {
     valid = signature.length > 0 && crypto.verify(null, Buffer.from(parts[0] + '.' + parts[1]), publicKey, signature);
@@ -368,7 +385,7 @@ function jwkAcceptsAlgorithm(jwk, algorithm) {
 // required, as for verifyJwt. Returns the payload or throws.
 function verifyJwtWithJwks(token, jwks, options) {
   const algorithms = options && options.algorithms;
-  if (!Array.isArray(algorithms) || algorithms.length === 0) {
+  if (!Array.isArray(algorithms) || algorithms.length === 0 || algorithms.includes('none')) {
     throw new jwt.JsonWebTokenError('verifyJwt requires options.algorithms (a non-empty list, never "none")');
   }
   const compact = readHeader(token);
