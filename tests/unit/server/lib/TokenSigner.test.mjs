@@ -385,3 +385,102 @@ for (const vector of rfc9964.vectors) {
     });
   });
 }
+
+// --- 3.5: AKP JWKs (RFC 9964): import, export without the private part, kid = thumbprint
+
+const { akpThumbprint, exportPublicJwk, importMlDsaKey, mlDsaAlgorithmOf } = require('../../../../server/lib/TokenSigner.js');
+
+test('AKP JWK: the exported JWK has no `priv`, whatever it is exported from', async function(t) {
+  for (const alg of ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']) {
+    await t.test(alg, function() {
+      const keys = mlDsa[alg];
+      const privateJwk = keys.privateKey.export({ format: 'jwk' });
+      const privatePem = keys.privateKey.export({ type: 'pkcs8', format: 'pem' });
+      assert.equal(typeof privateJwk.priv, 'string', 'the source key does have a private part');
+
+      for (const source of [keys.privateKey, privateJwk, privatePem, keys.publicKey, keys.publicKey.export({ format: 'jwk' }), keys.publicKey.export({ type: 'spki', format: 'pem' })]) {
+        const exported = exportPublicJwk(source);
+        assert.deepEqual(Object.keys(exported).sort(), ['alg', 'kid', 'kty', 'pub', 'use']);
+        assert.equal('priv' in exported, false);
+        assert.equal(exported.kty, 'AKP');
+        assert.equal(exported.alg, alg);
+        assert.equal(exported.use, 'sig');
+        assert.equal(exported.pub, privateJwk.pub);
+        const text = JSON.stringify(exported);
+        assert.equal(text.includes(privateJwk.priv), false, 'the seed must not appear in the exported JWK');
+        assert.equal(/priv|PRIVATE/.test(text), false);
+      }
+    });
+  }
+});
+
+test('AKP JWK: kid is the RFC 9964 thumbprint', async function(t) {
+  await t.test('matches the kid published with each RFC 9964 example', function() {
+    for (const vector of rfc9964.vectors) {
+      const jwk = { kty: 'AKP', alg: vector.alg, pub: vector.pub };
+      assert.equal(akpThumbprint(jwk), vector.kid);
+      assert.equal(exportPublicJwk(jwk).kid, vector.kid);
+    }
+  });
+
+  await t.test('matches jose, and ignores every member except alg, kty and pub', async function() {
+    const jwk = mlDsa['ML-DSA-65'].publicKey.export({ format: 'jwk' });
+    const expected = await jose.calculateJwkThumbprint(jwk);
+    assert.equal(akpThumbprint(jwk), expected);
+    assert.equal(akpThumbprint(Object.assign({ kid: 'something-else', use: 'sig', x: 1 }, jwk)), expected);
+    assert.equal(akpThumbprint(mlDsa['ML-DSA-65'].privateKey), expected);
+    assert.equal(akpThumbprint(mlDsa['ML-DSA-65'].privateKey.export({ format: 'jwk' })), expected);
+  });
+
+  await t.test('differs between keys and between parameter sets', function() {
+    const a = akpThumbprint(mlDsa['ML-DSA-44'].publicKey);
+    const b = akpThumbprint(mlDsa['ML-DSA-65'].publicKey);
+    const c = akpThumbprint(generateKeys('ml-dsa-65').publicKey);
+    assert.equal(new Set([a, b, c]).size, 3);
+    assert.match(a, /^[A-Za-z0-9_-]{43}$/);
+  });
+});
+
+test('AKP JWK: import', async function(t) {
+  await t.test('an exported public JWK imports and verifies a token signed with the private key', function() {
+    const keys = mlDsa['ML-DSA-87'];
+    const exported = exportPublicJwk(keys.privateKey);
+    const token = signJwt({ sub: 'u' }, keys.privateKey, { algorithm: 'ML-DSA-87', keyid: exported.kid });
+    assert.equal(verifyJwt(token, exported, { algorithms: ['ML-DSA-87'] }).sub, 'u');
+    const imported = importMlDsaKey(exported, 'public');
+    assert.equal(imported.type, 'public');
+    assert.equal(mlDsaAlgorithmOf(imported), 'ML-DSA-87');
+    assert.equal(verifyJwt(token, imported, { algorithms: ['ML-DSA-87'] }).sub, 'u');
+  });
+
+  await t.test('a private key imports from PEM and from JWK', function() {
+    const keys = mlDsa['ML-DSA-44'];
+    for (const source of [keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), keys.privateKey.export({ format: 'jwk' }), keys.privateKey]) {
+      const imported = importMlDsaKey(source, 'private');
+      assert.equal(imported.type, 'private');
+      assert.equal(mlDsaAlgorithmOf(imported), 'ML-DSA-44');
+    }
+  });
+
+  await t.test('a public JWK cannot be imported as a private key', function() {
+    assert.throws(function() { importMlDsaKey(mlDsa['ML-DSA-44'].publicKey.export({ format: 'jwk' }), 'private'); });
+    assert.throws(function() { importMlDsaKey(mlDsa['ML-DSA-44'].publicKey, 'private'); });
+  });
+
+  await t.test('a JWK whose alg does not match its key material is refused', function() {
+    const jwk65 = mlDsa['ML-DSA-65'].publicKey.export({ format: 'jwk' });
+    assert.throws(function() { importMlDsaKey(Object.assign({}, jwk65, { alg: 'ML-DSA-44' }), 'public'); });
+    assert.throws(function() { importMlDsaKey(Object.assign({}, jwk65, { alg: 'RS256' }), 'public'); });
+    assert.throws(function() { importMlDsaKey(Object.assign({}, jwk65, { kty: 'RSA' }), 'public'); });
+    assert.throws(function() { importMlDsaKey({ kty: 'AKP', alg: 'ML-DSA-65' }, 'public'); });
+  });
+
+  await t.test('keys that are not ML-DSA are refused', function() {
+    assert.throws(function() { importMlDsaKey(rsa.publicKey, 'public'); }, /ML-DSA/);
+    assert.throws(function() { exportPublicJwk(rsa.privateKey); }, /ML-DSA/);
+    assert.throws(function() { akpThumbprint(rsa.publicKey); }, /ML-DSA/);
+    assert.throws(function() { exportPublicJwk('not a key'); });
+    assert.throws(function() { exportPublicJwk(undefined); });
+    assert.equal(mlDsaAlgorithmOf(rsa.publicKey), null);
+  });
+});

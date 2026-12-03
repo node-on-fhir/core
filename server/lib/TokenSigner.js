@@ -251,10 +251,86 @@ function verifyJwt(token, key, options, callback) {
   return jwt.verify(token, key, Object.assign({}, options, { algorithms: classicAlgorithms }));
 }
 
+// ---- ML-DSA keys as JWKs (RFC 9964: key type "AKP") -----------------------
+
+// The JOSE algorithm name of an ML-DSA key object, or null for any other key.
+function mlDsaAlgorithmOf(keyObject) {
+  const type = keyObject instanceof crypto.KeyObject ? keyObject.asymmetricKeyType : null;
+  const name = typeof type === 'string' ? type.toUpperCase() : null;
+  return isMlDsa(name) ? name : null;
+}
+
+// An ML-DSA key (KeyObject, PEM, or AKP JWK) as a KeyObject of the wanted
+// kind ('public' or 'private'). A JWK must say what it is: kty "AKP" and an
+// alg that matches the key material. Throws for anything that is not an
+// ML-DSA key.
+function importMlDsaKey(key, kind) {
+  if (kind !== 'public' && kind !== 'private') {
+    throw new Error('importMlDsaKey: kind must be "public" or "private"');
+  }
+  const isJwk = key && typeof key === 'object' && !Buffer.isBuffer(key) && !(key instanceof crypto.KeyObject);
+  if (isJwk) {
+    if (key.kty !== 'AKP' || !isMlDsa(key.alg) || typeof key.pub !== 'string') {
+      throw new Error('not an ML-DSA (AKP) JWK');
+    }
+    if (kind === 'private' && typeof key.priv !== 'string') {
+      throw new Error('the JWK has no private part');
+    }
+  }
+  let keyObject;
+  try {
+    keyObject = toKeyObject(key, kind);
+  } catch (keyError) {
+    throw new Error('the ML-DSA key could not be read');
+  }
+  const algorithm = mlDsaAlgorithmOf(keyObject);
+  if (!algorithm) {
+    throw new Error('not an ML-DSA key');
+  }
+  if (keyObject.type !== kind) {
+    throw new Error('not an ML-DSA ' + kind + ' key');
+  }
+  if (isJwk && key.alg !== algorithm) {
+    throw new Error('the JWK alg does not match its ML-DSA key material');
+  }
+  return keyObject;
+}
+
+// The public members of an ML-DSA key: { kty: 'AKP', alg, pub }.
+function publicMembers(key) {
+  const publicKey = importMlDsaKey(key && typeof key === 'object' && !(key instanceof crypto.KeyObject) && !Buffer.isBuffer(key)
+    ? { kty: key.kty, alg: key.alg, pub: key.pub }
+    : key, 'public');
+  const jwk = publicKey.export({ format: 'jwk' });
+  return { kty: jwk.kty, alg: jwk.alg, pub: jwk.pub };
+}
+
+// RFC 9964 section 6: the JWK Thumbprint (RFC 7638, SHA-256) of an AKP key is
+// taken over exactly the members alg, kty and pub, in that order.
+function akpThumbprint(key) {
+  const members = publicMembers(key);
+  const canonical = JSON.stringify({ alg: members.alg, kty: members.kty, pub: members.pub });
+  return crypto.createHash('sha256').update(canonical).digest('base64url');
+}
+
+// The JWK to publish for an ML-DSA key: public members only, with the
+// thumbprint as `kid`. Whatever is passed in (a private key included), the
+// result never carries `priv`.
+function exportPublicJwk(key) {
+  const members = publicMembers(key);
+  return {
+    kty: members.kty,
+    alg: members.alg,
+    use: 'sig',
+    kid: akpThumbprint(members),
+    pub: members.pub
+  };
+}
+
 // Decode without verifying. The result proves nothing about who made the
 // token; it is for reading a header or claim before choosing how to verify.
 function decodeJwt(token, options) {
   return jwt.decode(token, options);
 }
 
-module.exports = { ML_DSA_ALGORITHMS, signJwt, verifyJwt, decodeJwt };
+module.exports = { ML_DSA_ALGORITHMS, signJwt, verifyJwt, decodeJwt, mlDsaAlgorithmOf, importMlDsaKey, akpThumbprint, exportPublicJwk };
