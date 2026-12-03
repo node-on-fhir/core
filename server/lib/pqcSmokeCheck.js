@@ -90,4 +90,35 @@ function describePqcSmokeResult(result) {
   return ('post-quantum smoke check FAILED (' + runtime + '): ' + failures.join('; ')).replace(/\s+/g, ' ');
 }
 
-module.exports = { ML_DSA_PARAMETER_SETS, ML_KEM_PARAMETER_SET, runPqcSmokeCheck, describePqcSmokeResult };
+// Run the check and report it through a logger: one info line when it passes,
+// one warning naming what failed when it does not. Meant for server start-up,
+// so that a host still on an older Node (or an OpenSSL without these
+// algorithms) says so in its log. Never throws; returns the result.
+//   log     — an object with info(message, data) and warn(message, data)
+//   options — as for runPqcSmokeCheck
+function reportPqcSmokeCheck(log, options) {
+  let result;
+  try {
+    result = runPqcSmokeCheck(options);
+  } catch (error) {
+    result = { ok: false, node: process.version, openssl: process.versions.openssl, mlDsa: {}, mlKem: { parameterSet: ML_KEM_PARAMETER_SET, ok: false, error: messageOf(error) } };
+    ML_DSA_PARAMETER_SETS.forEach(function(parameterSet) { result.mlDsa[parameterSet] = { ok: false, error: messageOf(error) }; });
+  }
+  try {
+    const data = { node: result.node, openssl: result.openssl };
+    if (result.ok) {
+      log.info(describePqcSmokeResult(result), data);
+    } else {
+      data.failed = ML_DSA_PARAMETER_SETS.filter(function(parameterSet) { return !result.mlDsa[parameterSet].ok; });
+      if (!result.mlKem.ok) {
+        data.failed.push(result.mlKem.parameterSet);
+      }
+      log.warn(describePqcSmokeResult(result), data);
+    }
+  } catch (logError) {
+    // a start-up report must never stop the server
+  }
+  return result;
+}
+
+module.exports = { ML_DSA_PARAMETER_SETS, ML_KEM_PARAMETER_SET, runPqcSmokeCheck, describePqcSmokeResult, reportPqcSmokeCheck };

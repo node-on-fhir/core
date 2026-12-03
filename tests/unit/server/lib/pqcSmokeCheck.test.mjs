@@ -96,3 +96,55 @@ test('describePqcSmokeResult gives one line for a log', function() {
   assert.match(failed, /ml-kem-768/);
   assert.equal(failed.includes('\n'), false);
 });
+
+// --- 2.3: the start-up report
+
+const { reportPqcSmokeCheck } = require('../../../../server/lib/pqcSmokeCheck.js');
+
+function recordingLog() {
+  const calls = [];
+  return {
+    calls: calls,
+    info: function(message, data) { calls.push({ level: 'info', message: message, data: data }); },
+    warn: function(message, data) { calls.push({ level: 'warn', message: message, data: data }); },
+    error: function(message, data) { calls.push({ level: 'error', message: message, data: data }); }
+  };
+}
+
+test('start-up report: a passing check logs one info line and no warning', function() {
+  const log = recordingLog();
+  const result = reportPqcSmokeCheck(log);
+  assert.equal(result.ok, true);
+  assert.equal(log.calls.length, 1);
+  assert.equal(log.calls[0].level, 'info');
+  assert.match(log.calls[0].message, /post-quantum smoke check passed/);
+  assert.equal(log.calls[0].data.node, process.version);
+});
+
+test('start-up report: a failing check logs a warning that names what failed', function() {
+  const log = recordingLog();
+  const withoutPqc = { generateKeyPairSync: function(name) { throw new Error('unsupported key type ' + name); } };
+  const result = reportPqcSmokeCheck(log, { crypto: withoutPqc });
+  assert.equal(result.ok, false);
+  assert.equal(log.calls.length, 1);
+  assert.equal(log.calls[0].level, 'warn');
+  assert.match(log.calls[0].message, /post-quantum smoke check FAILED/);
+  assert.deepEqual(log.calls[0].data.failed.sort(), ['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87', 'ml-kem-768']);
+  assert.equal(log.calls[0].data.node, process.version);
+  assert.equal(log.calls[0].data.openssl, process.versions.openssl);
+});
+
+test('start-up report: a partial failure names only what failed', function() {
+  const log = recordingLog();
+  const kemBroken = Object.assign({}, crypto, { generateKeyPairSync: crypto.generateKeyPairSync, sign: crypto.sign, verify: crypto.verify, encapsulate: function() { throw new Error('no KEM here'); }, decapsulate: crypto.decapsulate });
+  reportPqcSmokeCheck(log, { crypto: kemBroken });
+  assert.equal(log.calls[0].level, 'warn');
+  assert.deepEqual(log.calls[0].data.failed, ['ml-kem-768']);
+});
+
+test('start-up report: never throws, even with a logger that does', function() {
+  const throwingLog = { info: function() { throw new Error('logger down'); }, warn: function() { throw new Error('logger down'); } };
+  assert.doesNotThrow(function() { reportPqcSmokeCheck(throwingLog); });
+  assert.doesNotThrow(function() { reportPqcSmokeCheck(throwingLog, { crypto: { generateKeyPairSync: function() { throw new Error('x'); } } }); });
+  assert.doesNotThrow(function() { reportPqcSmokeCheck(undefined); });
+});

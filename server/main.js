@@ -10,6 +10,12 @@ import assertSecureConfigModule from './lib/assertSecureConfig.js';
 import oauthClientPublication from './lib/oauthClientPublication.js';
 import { userIsAdminOrSysadmin } from './lib/requireSigningRole.js';
 const { checkProductionAuthConfig } = assertSecureConfigModule;
+import pqcSmokeCheck from './lib/pqcSmokeCheck.js';
+
+// Post-quantum smoke check: says in the log, once per boot, whether this
+// runtime has ML-DSA and ML-KEM (Node 24.7+ on OpenSSL 3.5+). A warning here
+// means this host cannot sign or verify the post-quantum tokens.
+pqcSmokeCheck.reportPqcSmokeCheck(LoggerModule.Logger.for('PqcSmokeCheck'));
 
 // Log immediately to see if we're reaching this point
 log.info('==========================================================================================');
