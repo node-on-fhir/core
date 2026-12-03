@@ -94,6 +94,7 @@ import clientAssertionClaims from '/server/lib/clientAssertionClaims.js';
 import patientAuthorizationRules from '/server/lib/patientAuthorizationRules.js';
 import authorizeRules from '/server/lib/authorizeRules.js';
 import introspectionAccess from '/server/lib/introspectionAccess.js';
+import udapCertificateChain from '/server/lib/udapCertificateChain.js';
 import basicAuthSecrets from '/server/lib/basicAuthSecrets.js';
 import { resolveRpcAuth } from '/server/rpc/RpcAuth.js';
 import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
@@ -141,7 +142,31 @@ export async function saveToInboundTrafficLog(request) {
 let emrDirectPem = await Assets.getTextAsync('udap_testing_certs/EMRDirectTestCA.crt');
 log.info('EMRDirect CA loaded', { sha256: crypto.createHash('sha256').update(emrDirectPem).digest('hex'), bytes: emrDirectPem.length });
 
+// Display only (logged at start-up). Client chains are validated against a
+// trust store built per request from the configured anchors
+// (udapTrustAnchors below); nothing received in a request is ever added to a
+// trust store.
 let caStore = forge.pki.createCaStore([emrDirectPem]);
+
+// UDAP trust anchors: settings.private.x509.trustAnchors (a list of PEM
+// certificates). When that list is empty, the bundled EMR Direct TEST CA is
+// used outside production; in production an empty list means every UDAP
+// client certificate is refused (server/lib/udapCertificateChain.js).
+function udapTrustAnchors() {
+  return udapCertificateChain.resolveTrustAnchors({
+    configuredPems: get(Meteor, 'settings.private.x509.trustAnchors'),
+    bundledTestCaPem: emrDirectPem,
+    isProduction: process.env.NODE_ENV === 'production'
+  });
+}
+{
+  const startupAnchors = udapTrustAnchors();
+  if (startupAnchors.source === 'none') {
+    log.warn('No UDAP trust anchors are configured (settings.private.x509.trustAnchors); UDAP client certificates will be refused');
+  } else {
+    log.info('UDAP trust anchors', { source: startupAnchors.source, count: startupAnchors.anchors.length });
+  }
+}
 
 // Client metadata a caller may supply through plain (non-UDAP) dynamic client
 // registration: the RFC 7591 section 2 fields plus this app's launch/PKCE
@@ -291,8 +316,9 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
 
           if (intermediateCert) {
             // Add the certificate to the array and CA store
+            // Collected as an untrusted link in the chain; never added to a
+            // trust store.
             certificateArray.push(intermediateCert);
-            caStore.addCertificate(intermediateCert);
           }
         } catch (error) {
           log.debug('intermediateCert.error', { error: error && error.message });
@@ -312,7 +338,6 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                 recursiveCerts.forEach(cert => certificateArray.push(cert));
               } else {
                 certificateArray.push(recursiveCerts);
-                caStore.addCertificate(recursiveCerts);
               }
             }
 
@@ -502,8 +527,11 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
 
           let certificateSerialNumbers = [];
 
+          // Intermediates fetched through authorityInfoAccess: untrusted
+          // links for the chain check below.
+          const fetchedIntermediates = [];
+
           if (softwareStatementCert) {
-            caStore.addCertificate(softwareStatementCert);
 
             certificateSerialNumbers.push(get(softwareStatementCert, 'serialNumber'));
 
@@ -543,6 +571,7 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                   const httpIndex = extension.value.toString().indexOf('http');
                   const intermediateCertLookupUrl = extension.value.toString().substring(httpIndex);
                   await fetchCertificate(intermediateCertLookupUrl, certificateArray, certificateSerialNumbers);
+                  certificateArray.forEach(function(fetched) { fetchedIntermediates.push(fetched); });
                 }
 
                 if (get(extension, 'name') === "cRLDistributionPoints") {
@@ -570,6 +599,25 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
             // jwt.verify and registered the client anyway.
             if (res.headersSent) {
               log.warn('UDAP registration rejected by an earlier certificate check; not registering client');
+              return;
+            }
+
+            // The client certificate must chain to a configured trust anchor
+            // (per-request trust store), and the statement's iss must be one
+            // of the URIs in its subjectAltName. Without this, a self-signed
+            // certificate was enough to register.
+            const chainCheck = udapCertificateChain.validateClientChain({
+              leaf: softwareStatementCert,
+              x5c: get(decoded, 'header.x5c'),
+              intermediates: fetchedIntermediates,
+              anchors: udapTrustAnchors().anchors,
+              iss: get(decoded, 'payload.iss')
+            });
+            if (!chainCheck.valid) {
+              log.warn('UDAP registration refused: client certificate is not trusted', { reason: chainCheck.reason });
+              if (!res.headersSent) {
+                res.status(400).json({ "error": "unapproved_software_statement", "description": "untrusted client certificate", "error_description": chainCheck.reason }).end();
+              }
               return;
             }
 

@@ -146,3 +146,38 @@ credentials.
 A local Inferno whose `jwks_uri` is on `localhost` needs the development
 opt-in; without it the client's assertions are rejected because its keys
 cannot be fetched.
+
+## UDAP trust anchors
+
+A UDAP client signs its software statement (and later its client assertions)
+with a key whose certificate travels in the `x5c` header. The server accepts
+that certificate only when it chains to a trust anchor:
+
+```json
+{
+  "private": {
+    "x509": {
+      "trustAnchors": [
+        "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"
+      ]
+    }
+  }
+}
+```
+
+| `trustAnchors` | Outside production | In production (`NODE_ENV=production`) |
+|---|---|---|
+| one or more PEM certificates | those anchors | those anchors |
+| empty or absent | the bundled EMR Direct **test** CA | no anchors: every UDAP client certificate is refused |
+
+The server logs which source is in use at start-up (`UDAP trust anchors`).
+A trust store is built for each validation from the anchors alone; a
+certificate received in a request, or fetched from an address named in one
+(`authorityInfoAccess`), is only an untrusted link in the chain. The chain
+must verify up to an anchor with every certificate inside its validity
+period, and when the client certificate lists URIs in its `subjectAltName`,
+the statement's `iss` must be one of them.
+
+Trust anchors are public certificates, not secrets, but the list decides who
+can register as a UDAP client: add a certificate authority only when you
+mean to trust every client it issues to.
