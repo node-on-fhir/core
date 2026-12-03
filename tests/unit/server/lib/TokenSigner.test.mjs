@@ -307,3 +307,81 @@ test('ML-DSA: claims are checked like the classic path', async function(t) {
     });
   });
 });
+
+// --- 3.4: RFC 9964 test vectors (Appendix A.1, JOSE)
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { fileURLToPath } = require('node:url');
+const nodeCrypto = require('node:crypto');
+const rfc9964 = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/rfc9964-vectors.json'), 'utf8'));
+// Every key in the RFC's examples is generated from a seed of 32 zero bytes.
+const RFC_SEED = Buffer.alloc(32).toString('base64url');
+const RFC_PAYLOAD = 'It’s a dangerous business, Frodo, going out your door.';
+
+test('RFC 9964: the fixture holds the three JOSE examples', function() {
+  assert.deepEqual(rfc9964.vectors.map(function(vector) { return vector.alg; }), ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']);
+  for (const vector of rfc9964.vectors) {
+    assert.equal(vector.kty, 'AKP');
+    assert.equal('priv' in vector, false, 'the fixture stores no private key material');
+  }
+});
+
+for (const vector of rfc9964.vectors) {
+  test('RFC 9964 ' + vector.alg + ' example', async function(t) {
+    const publicJwk = { kty: vector.kty, alg: vector.alg, pub: vector.pub };
+
+    await t.test('the published JWS verifies with the published public key', function() {
+      const payload = verifyJwt(vector.jws, publicJwk, { algorithms: [vector.alg] });
+      assert.equal(payload, RFC_PAYLOAD);
+      const header = decodeJwt(vector.jws, { complete: true }).header;
+      assert.deepEqual(header, { alg: vector.alg, kid: vector.kid });
+    });
+
+    await t.test('the published JWS does not verify once a byte of it changes', function() {
+      const parts = vector.jws.split('.');
+      const altered = Buffer.from(parts[1], 'base64url');
+      altered[0] = altered[0] ^ 0x01;
+      assert.throws(function() { verifyJwt(parts[0] + '.' + altered.toString('base64url') + '.' + parts[2], publicJwk, { algorithms: [vector.alg] }); }, /invalid signature/);
+      const signature = Buffer.from(parts[2], 'base64url');
+      signature[signature.length - 1] = signature[signature.length - 1] ^ 0x01;
+      assert.throws(function() { verifyJwt(parts[0] + '.' + parts[1] + '.' + signature.toString('base64url'), publicJwk, { algorithms: [vector.alg] }); }, /invalid signature/);
+    });
+
+    await t.test('the published JWS is refused under another parameter set\'s name', function() {
+      const others = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'].filter(function(name) { return name !== vector.alg; });
+      assert.throws(function() { verifyJwt(vector.jws, publicJwk, { algorithms: others }); }, /invalid algorithm/);
+    });
+
+    await t.test('the all-zero seed generates the published public key', function() {
+      const privateKey = nodeCrypto.createPrivateKey({ key: { kty: 'AKP', alg: vector.alg, pub: vector.pub, priv: RFC_SEED }, format: 'jwk' });
+      const derived = nodeCrypto.createPublicKey(privateKey).export({ format: 'jwk' });
+      assert.equal(derived.pub, vector.pub);
+      assert.equal(derived.alg, vector.alg);
+    });
+
+    await t.test('a token signed here with that key verifies against the published public key, here and with jose', async function() {
+      const privateJwk = { kty: 'AKP', alg: vector.alg, pub: vector.pub, priv: RFC_SEED };
+      const token = signJwt(RFC_PAYLOAD, privateJwk, { algorithm: vector.alg, keyid: vector.kid });
+      // same protected header and payload segments as the RFC's example
+      assert.equal(token.split('.').slice(0, 2).join('.'), vector.jws.split('.').slice(0, 2).join('.'));
+      assert.equal(verifyJwt(token, publicJwk, { algorithms: [vector.alg] }), RFC_PAYLOAD);
+      const josePublic = await jose.importJWK(publicJwk, vector.alg);
+      const verified = await jose.compactVerify(token, josePublic, { algorithms: [vector.alg] });
+      assert.equal(Buffer.from(verified.payload).toString('utf8'), RFC_PAYLOAD);
+    });
+
+    await t.test('jose agrees that the published JWS verifies', async function() {
+      const josePublic = await jose.importJWK(publicJwk, vector.alg);
+      const verified = await jose.compactVerify(vector.jws, josePublic, { algorithms: [vector.alg] });
+      assert.equal(verified.protectedHeader.kid, vector.kid);
+    });
+
+    await t.test('the kid is the RFC 7638 thumbprint of the AKP key (members alg, kty, pub)', async function() {
+      const canonical = JSON.stringify({ alg: vector.alg, kty: vector.kty, pub: vector.pub });
+      const thumbprint = nodeCrypto.createHash('sha256').update(canonical).digest('base64url');
+      assert.equal(thumbprint, vector.kid);
+      assert.equal(await jose.calculateJwkThumbprint(publicJwk), vector.kid);
+    });
+  });
+}
