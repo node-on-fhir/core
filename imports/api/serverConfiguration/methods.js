@@ -16,6 +16,40 @@ import { ServerConfiguration } from '/imports/lib/schemas/SimpleSchemas/ServerCo
 import { DEMOGRAPHIC_POLICY_DEFAULTS } from '/imports/lib/MedicalPolicies';
 import mlDsaKeys from '/server/lib/mlDsaKeys.js';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
+import { describeSigningAlgorithms, setSigningAlgorithm } from '/server/lib/signingAlgorithmStore.js';
+
+// Which algorithm each signing flow uses now, and what it could be switched
+// to. Admin or sysadmin.
+Meteor.ServerMethods.define('serverConfiguration.getSigningAlgorithms', {
+  description: 'List each signing flow with its current algorithm and the algorithms it can be switched to (admin or sysadmin)',
+  phi: false,
+  schemaObject: { type: 'object', additionalProperties: false }
+}, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.getSigningAlgorithms');
+  return { flows: describeSigningAlgorithms() };
+});
+
+// Switch one signing flow to another algorithm at run time, or back. Takes
+// effect on this server at once and on other instances within seconds; no
+// deploy or restart. `algorithm: null` clears the run-time choice, returning
+// the flow to what settings say (by default, its current algorithm).
+Meteor.ServerMethods.define('serverConfiguration.setSigningAlgorithm', {
+  description: 'Switch a signing flow (auditEvent, provenance) to an algorithm at run time, or clear the run-time choice (admin or sysadmin)',
+  phi: false,
+  schemaObject: {
+    type: 'object',
+    properties: {
+      flow: { type: 'string', enum: ['auditEvent', 'provenance'] },
+      algorithm: { type: ['string', 'null'], enum: ['RS256', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87', null] }
+    },
+    required: ['flow', 'algorithm'],
+    additionalProperties: false
+  }
+}, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.setSigningAlgorithm');
+  const resolved = await setSigningAlgorithm(params.flow, params.algorithm, context.userId);
+  return { flow: resolved };
+});
 
 // Generate ML-DSA (post-quantum) signing keys, one per purpose, and hand them
 // back ONCE as the settings snippet to paste beside `private.x509`. Admin or

@@ -247,3 +247,47 @@ curl -s -X POST "$ROOT_URL/api/rpc" \
   -H "Content-Type: application/json" -H "Authorization: Bearer $LOGIN_TOKEN" \
   -d '{"jsonrpc":"2.0","id":1,"method":"serverConfiguration.generateMlDsaKeys","params":{"algorithm":"ML-DSA-87"}}'
 ```
+
+### Choosing the algorithm per flow, at run time
+
+Having an ML-DSA key does not change what a flow signs with. Each flow keeps
+its current algorithm (RSA with SHA-256, `RS256`) until someone switches it,
+and it can be switched back the same way, with no deploy and no restart.
+
+| Flow | Default | ML-DSA key it would use |
+|---|---|---|
+| `auditEvent` | `RS256` | `private.mlDsa.keys.auditEvent` |
+| `provenance` | `RS256` | `private.mlDsa.keys.provenance` |
+
+Three places are consulted, the first that is set wins:
+
+1. the run-time choice (stored in the database, changed with the methods below);
+2. `settings.private.signing.algorithms.<flow>`;
+3. the flow's default.
+
+```bash
+# what each flow uses now, and what it can be switched to
+curl -s -X POST "$ROOT_URL/api/rpc" -H "Content-Type: application/json" -H "Authorization: Bearer $LOGIN_TOKEN" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"serverConfiguration.getSigningAlgorithms","params":{}}'
+
+# switch AuditEvent signatures to ML-DSA-87
+curl -s -X POST "$ROOT_URL/api/rpc" -H "Content-Type: application/json" -H "Authorization: Bearer $LOGIN_TOKEN" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"serverConfiguration.setSigningAlgorithm","params":{"flow":"auditEvent","algorithm":"ML-DSA-87"}}'
+
+# switch back ("algorithm": null clears the run-time choice instead)
+curl -s -X POST "$ROOT_URL/api/rpc" -H "Content-Type: application/json" -H "Authorization: Bearer $LOGIN_TOKEN" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"serverConfiguration.setSigningAlgorithm","params":{"flow":"auditEvent","algorithm":"RS256"}}'
+```
+
+Both methods need the `admin` or `sysadmin` role.
+
+- A switch is refused when it could not take effect: no ML-DSA key for that
+  flow, or a key of another parameter set. The algorithm named must be the
+  one the flow's key is.
+- A switch takes effect at once on the server that received it and within
+  about 15 seconds on other instances.
+- If a choice later stops being possible (the key is removed from settings),
+  the flow signs with its default again and the server logs a warning. A
+  setting never stops signing.
+- Records signed before a switch stay verifiable: verification uses the
+  algorithm and key each record names.
