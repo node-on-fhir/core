@@ -81,8 +81,14 @@ Re-check the two settings each run rather than assuming.
 - **Mergeability reads are lazy.** `gh pr view N --json mergeable,mergeStateStatus`
   often returns `UNKNOWN` until GitHub recomputes. Don't trust one read — re-check,
   or nudge with `@dependabot rebase`.
-- **CircleCI is a large suite** (dozens of parallel jobs: accounts, actors,
-  base-ehr, …). That's the real gate — let auto-merge wait on it.
+- **CircleCI is the real gate** — let the merge wait on it. On `dependabot/*`
+  branches the workflow runs a reduced set (since 2026-12, to cut credit spend):
+  `lib-unit-tests`, `secret-scan`, `rpc-method-tests` (boots the built app),
+  `accessibility-gate`, `onboarding` (clean install) and the `accounts`
+  Nightwatch group as a browser smoke test. The other 16 Nightwatch groups are
+  filtered out in `.circleci/config.yml`; they run again on `main` after merge.
+  For a bump that touches UI libraries, run the affected group locally first
+  (`npm run nightwatch <group>`).
 - **`npm install` runs a postinstall** (`copy-cesium-assets.js`) and the repo uses
   npm **workspaces**. Always finish with an `npm ls` consistency check.
 - **Serial lockfile conflicts:** every Dependabot PR edits `package-lock.json`.
