@@ -26,6 +26,7 @@
 // dual-context-lib-must-be-cjs. Confirm the CI node version before reverting.
 const jwt = require('jsonwebtoken');
 const { createPublicKey } = require('crypto');
+const { isSafeOutboundUrl } = require('./outboundUrlGuard.js');
 
 // Asymmetric signature algorithms only. Deliberately excludes 'none' and the
 // HS* family — a client_assertion is proof-of-possession of a PRIVATE key, so
@@ -36,11 +37,19 @@ const ALLOWED_ALGS = ['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512', 'PS2
 // Resolve a client's JWKS: inline `client.jwks` wins; otherwise fetch
 // `client.jwks_uri`. Returns { keys: [...] } or null. fetchImpl is injectable
 // for tests; production passes meteor/fetch.
-async function resolveJwks(client, fetchImpl) {
+//
+// jwks_uri comes from client registration, which anyone may submit, so it is
+// checked with the outbound URL guard before the server fetches it (no
+// loopback, private or internal targets; urlGuardOptions carries the
+// deployment's allowlist and development opt-in).
+async function resolveJwks(client, fetchImpl, urlGuardOptions) {
   if (client && client.jwks && Array.isArray(client.jwks.keys)) {
     return client.jwks;
   }
   if (client && client.jwks_uri && typeof fetchImpl === 'function') {
+    if (!isSafeOutboundUrl(client.jwks_uri, urlGuardOptions || {}).safe) {
+      return null;
+    }
     try {
       const response = await fetchImpl(client.jwks_uri);
       if (response && response.ok) {
@@ -65,7 +74,7 @@ async function resolveJwks(client, fetchImpl) {
 //
 // Returns { verified: boolean, reason?: string, payload?: object }. NEVER
 // throws — the caller treats any non-verified result as invalid_client.
-async function verifyClientAssertionSignature({ client, clientAssertion, fetchImpl } = {}) {
+async function verifyClientAssertionSignature({ client, clientAssertion, fetchImpl, urlGuardOptions } = {}) {
   if (!clientAssertion) {
     return { verified: false, reason: 'no client_assertion provided' };
   }
@@ -86,7 +95,7 @@ async function verifyClientAssertionSignature({ client, clientAssertion, fetchIm
     return { verified: false, reason: `disallowed or missing alg: ${alg || '(none)'}` };
   }
 
-  const jwks = await resolveJwks(client, fetchImpl);
+  const jwks = await resolveJwks(client, fetchImpl, urlGuardOptions);
   if (!jwks || !Array.isArray(jwks.keys) || jwks.keys.length === 0) {
     return { verified: false, reason: 'client has no jwks / jwks_uri key material' };
   }

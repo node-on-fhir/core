@@ -965,7 +965,9 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         const assertionCheck = await verifyClientAssertionSignature({
           client: registeredClient,
           clientAssertion: client_assertion,
-          fetchImpl: fetch
+          fetchImpl: fetch,
+          // jwks_uri is registration-supplied: guarded before it is fetched.
+          urlGuardOptions: outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env)
         });
 
         if (!assertionCheck.verified) {
@@ -1530,7 +1532,9 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         const assertionCheck = await verifyClientAssertionSignature({
           client: asymmetricClient,
           clientAssertion: client_assertion,
-          fetchImpl: fetch
+          fetchImpl: fetch,
+          // jwks_uri is registration-supplied: guarded before it is fetched.
+          urlGuardOptions: outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env)
         });
 
         if (!assertionCheck.verified) {

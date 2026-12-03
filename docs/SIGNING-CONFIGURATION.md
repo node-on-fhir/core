@@ -127,3 +127,22 @@ With no trusted key configured, nothing verifies.
 
 Public keys are not secrets, but treat the list as a trust decision: every key
 on it can create directory records on this server.
+
+## Outbound requests to caller-supplied addresses
+
+Several flows make the server fetch an address that came from outside: a
+registered client's `jwks_uri`, a UDAP `.well-known/udap` document, a software
+statement's destination, the RFC 7523 backend-services helpers and the proxy
+relay. The server refuses loopback, private-network, link-local and internal
+hostnames for all of them, and any URL that is not `http(s)` or that carries
+credentials.
+
+| Setting | Effect |
+|---|---|
+| `settings.private.fhir.outboundFetchAllowlist` | Optional list of hostnames. When set, only those hosts and their subdomains may be fetched. |
+| `settings.private.fhir.allowPrivateOutboundUrls` | Development opt-in. `true` allows loopback and private targets (a local Inferno, a local test server). Ignored when `NODE_ENV=production`. |
+| `settings.private.fhir.udapFetchAllowlist` | Existing allowlist for certificate and revocation-list fetches during UDAP registration. |
+
+A local Inferno whose `jwks_uri` is on `localhost` needs the development
+opt-in; without it the client's assertions are rejected because its keys
+cannot be fetched.

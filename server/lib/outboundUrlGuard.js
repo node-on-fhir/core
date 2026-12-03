@@ -56,8 +56,16 @@ function isInternalHostname(host) {
 //               one (exact, or as a dot-suffix — 'ca.example.com' allows
 //               'certs.ca.example.com'). Internal/private targets are blocked
 //               regardless of the allowlist.
+//   allowPrivate — development opt-in: when exactly true, loopback / private /
+//               internal targets are allowed (a local test server, a local
+//               Inferno). The caller decides when that is permitted; it must
+//               never be true in production. The scheme check and the
+//               allowlist still apply.
 // Returns { safe: boolean, reason: string }. Never throws.
-function isSafeOutboundUrl(rawUrl, { allowlist = [] } = {}) {
+function isSafeOutboundUrl(rawUrl, { allowlist = [], allowPrivate = false } = {}) {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0) {
+    return { safe: false, reason: 'unparseable url' };
+  }
   let url;
   try {
     url = new URL(rawUrl);
@@ -73,11 +81,16 @@ function isSafeOutboundUrl(rawUrl, { allowlist = [] } = {}) {
   if (!host) {
     return { safe: false, reason: 'no host' };
   }
-  if (isInternalHostname(host)) {
-    return { safe: false, reason: 'internal hostname: ' + host };
+  if (url.username || url.password) {
+    return { safe: false, reason: 'credentials in url' };
   }
-  if (isPrivateOrReservedIp(host)) {
-    return { safe: false, reason: 'private/reserved address: ' + host };
+  if (allowPrivate !== true) {
+    if (isInternalHostname(host)) {
+      return { safe: false, reason: 'internal hostname: ' + host };
+    }
+    if (isPrivateOrReservedIp(host)) {
+      return { safe: false, reason: 'private/reserved address: ' + host };
+    }
   }
 
   if (Array.isArray(allowlist) && allowlist.length > 0) {
@@ -92,4 +105,16 @@ function isSafeOutboundUrl(rawUrl, { allowlist = [] } = {}) {
   return { safe: true, reason: 'ok' };
 }
 
-module.exports = { isSafeOutboundUrl };
+// Options for isSafeOutboundUrl from application settings and the process
+// environment. `settings.private.fhir.allowPrivateOutboundUrls: true` is the
+// development opt-in and is ignored when NODE_ENV is production.
+function outboundGuardOptions(settingsPrivate, env, allowlistSetting) {
+  const fhir = (settingsPrivate && settingsPrivate.fhir) || {};
+  const configuredAllowlist = fhir[allowlistSetting || 'outboundFetchAllowlist'];
+  return {
+    allowlist: Array.isArray(configuredAllowlist) ? configuredAllowlist.filter(function(entry) { return typeof entry === 'string' && entry.length > 0; }) : [],
+    allowPrivate: fhir.allowPrivateOutboundUrls === true && !(env && env.NODE_ENV === 'production')
+  };
+}
+
+module.exports = { isSafeOutboundUrl, outboundGuardOptions };

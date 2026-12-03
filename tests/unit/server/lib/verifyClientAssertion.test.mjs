@@ -136,3 +136,34 @@ test('rejects an expired assertion even with a valid signature', async () => {
   assert.equal(result.verified, false);
   assert.match(result.reason, /expired|exp/i);
 });
+
+// --- H1.16: jwks_uri is registration-supplied; it goes through the outbound URL guard
+
+test('does not fetch a jwks_uri that points at an internal address', async () => {
+  const kp = makeKeypair('kid-internal');
+  const assertion = signAssertion(kp.privateKey, 'kid-internal');
+  for (const jwksUri of ['http://169.254.169.254/latest/meta-data/', 'http://localhost:3000/.well-known/jwks.json', 'http://10.0.0.8/jwks.json', 'file:///etc/passwd', 'https://user:pw@client.example/jwks.json']) {
+    let fetched = false;
+    const fetchImpl = async function() {
+      fetched = true;
+      return { ok: true, json: async () => ({ keys: [kp.publicJwk] }) };
+    };
+    const result = await verifyClientAssertionSignature({ client: { _id: 'c1', jwks_uri: jwksUri }, clientAssertion: assertion, fetchImpl });
+    assert.equal(fetched, false, 'fetched ' + jwksUri);
+    assert.equal(result.verified, false);
+  }
+});
+
+test('the development opt-in allows a local jwks_uri; an allowlist limits the hosts', async () => {
+  const kp = makeKeypair('kid-local');
+  const assertion = signAssertion(kp.privateKey, 'kid-local');
+  const fetchImpl = async function() { return { ok: true, json: async () => ({ keys: [kp.publicJwk] }) }; };
+
+  const local = { _id: 'c1', jwks_uri: 'http://localhost:4567/jwks.json' };
+  assert.equal((await verifyClientAssertionSignature({ client: local, clientAssertion: assertion, fetchImpl, urlGuardOptions: { allowPrivate: true } })).verified, true);
+  assert.equal((await verifyClientAssertionSignature({ client: local, clientAssertion: assertion, fetchImpl, urlGuardOptions: { allowPrivate: false } })).verified, false);
+
+  const remote = { _id: 'c1', jwks_uri: 'https://client.example/jwks.json' };
+  assert.equal((await verifyClientAssertionSignature({ client: remote, clientAssertion: assertion, fetchImpl, urlGuardOptions: { allowlist: ['client.example'] } })).verified, true);
+  assert.equal((await verifyClientAssertionSignature({ client: remote, clientAssertion: assertion, fetchImpl, urlGuardOptions: { allowlist: ['other.example'] } })).verified, false);
+});

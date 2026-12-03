@@ -51,6 +51,7 @@ import {
 import { requireSysadmin } from './requireSysadmin.js';
 import { Roles } from 'meteor/alanning:roles';
 import { hasRole } from '../lib/roleCheck.mjs';
+import { assertSafeOutboundUrl } from '/imports/lib/outboundUrlPolicy.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('methods') : console);
 
@@ -318,7 +319,8 @@ const __pdMethods = {
         return await loadValueSets();
     },
     fetchWellKnownUdap: async function(wellKnownUdapUrl){
-        console.log('fetchWellKnownUdap', wellKnownUdapUrl);
+        // The URL is caller-supplied: no loopback, private or internal targets.
+        assertSafeOutboundUrl(wellKnownUdapUrl, 'udap.fetchWellKnown');
 
         try {
             const response = await fetch(wellKnownUdapUrl);
@@ -330,7 +332,9 @@ const __pdMethods = {
         }
     },
     sendSoftwareStatement: async function(options){
-        console.log('sendSoftwareStatement', options);
+        // The URL is caller-supplied: no loopback, private or internal targets.
+        // The statement itself is not logged.
+        assertSafeOutboundUrl(get(options, 'url'), 'udap.sendSoftwareStatement');
 
         try {
             const response = await fetch(options.url, {

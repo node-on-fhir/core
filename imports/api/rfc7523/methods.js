@@ -10,6 +10,7 @@ import { fetch } from 'meteor/fetch';
 import { get } from 'lodash';
 import jwt from 'jsonwebtoken';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
+import { assertSafeOutboundUrl } from '/imports/lib/outboundUrlPolicy.js';
 
 // Public by pre-migration behavior (no auth guard): returns only whether a
 // private key is configured plus its key id — no key material leaks.
@@ -92,6 +93,10 @@ Meteor.ServerMethods.define('rfc7523.exchangeBackendToken', {
 }, async function(params, context) {
   context.log.info('rfc7523.exchangeBackendToken called', { tokenEndpoint: params.tokenEndpoint });
 
+  // The URL is caller-supplied: no loopback, private or internal targets.
+  // Checked outside the try block so a refusal is reported as such.
+  assertSafeOutboundUrl(params.tokenEndpoint, 'rfc7523.exchangeBackendToken');
+
   try {
     context.log.debug('Making POST request to token endpoint...');
 
@@ -157,6 +162,9 @@ Meteor.ServerMethods.define('rfc7523.makeFhirRequest', {
     required: ['url', 'accessToken']
   }
 }, async function(params, context) {
+  // The URL is caller-supplied: no loopback, private or internal targets.
+  assertSafeOutboundUrl(params.url, 'rfc7523.makeFhirRequest');
+
   try {
     context.log.info('Making FHIR request', { url: params.url });
 

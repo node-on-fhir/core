@@ -4,6 +4,7 @@ import { Meteor } from 'meteor/meteor';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import signingRole from '/server/lib/signingRole.js';
 import clientAssertionTargets from '/server/lib/clientAssertionTargets.js';
+import { assertSafeOutboundUrl } from '/imports/lib/outboundUrlPolicy.js';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
 import { Random } from 'meteor/random';
 import { fetch } from 'meteor/fetch';
@@ -277,6 +278,9 @@ if(Meteor.isServer){
         sendSoftwareStatement: async function(options){
             console.log('sendSoftwareStatement', options);
 
+            // The URL is caller-supplied: no loopback, private or internal targets.
+            assertSafeOutboundUrl(get(options, 'url'), 'udapCore.sendSoftwareStatement');
+
             let response;
             try {
                 response = await fetch(options.url, {
@@ -315,6 +319,9 @@ if(Meteor.isServer){
             //         return result.data;
             //     }
             // })
+
+            // The URL is caller-supplied: no loopback, private or internal targets.
+            assertSafeOutboundUrl(wellKnownUdapUrl, 'udapCore.fetchWellKnown');
 
             let response;
             try {

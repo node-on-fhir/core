@@ -72,3 +72,38 @@ test('an internal target is still blocked even if the allowlist would match', ()
   const opts = { allowlist: ['internal'] };
   assert.equal(isSafeOutboundUrl('http://foo.internal/x', opts).safe, false);
 });
+
+// --- H1.16: development opt-in, credentials in the URL, settings-derived options
+
+test('allowPrivate (development opt-in) lets loopback and private targets through, nothing else', async () => {
+  const { isSafeOutboundUrl: guard } = (await import('node:module')).createRequire(import.meta.url)('../../../../server/lib/outboundUrlGuard.js');
+  assert.equal(guard('http://localhost:4567/jwks.json', { allowPrivate: true }).safe, true);
+  assert.equal(guard('http://127.0.0.1:3000/x', { allowPrivate: true }).safe, true);
+  assert.equal(guard('http://10.0.0.5/x', { allowPrivate: true }).safe, true);
+  // only exactly true turns it on
+  assert.equal(guard('http://localhost:4567/x', { allowPrivate: 'true' }).safe, false);
+  assert.equal(guard('http://localhost:4567/x', { allowPrivate: 1 }).safe, false);
+  // the scheme check and the allowlist still apply
+  assert.equal(guard('file:///etc/passwd', { allowPrivate: true }).safe, false);
+  assert.equal(guard('http://localhost:4567/x', { allowPrivate: true, allowlist: ['example.org'] }).safe, false);
+});
+
+test('a URL carrying credentials, or a non-string, is refused', async () => {
+  const { isSafeOutboundUrl: guard } = (await import('node:module')).createRequire(import.meta.url)('../../../../server/lib/outboundUrlGuard.js');
+  assert.equal(guard('https://user:pass@example.org/x').safe, false);
+  assert.equal(guard(undefined).safe, false);
+  assert.equal(guard({ href: 'https://example.org' }).safe, false);
+  assert.equal(guard('').safe, false);
+});
+
+test('outboundGuardOptions: the opt-in comes from settings and is ignored in production', async () => {
+  const { outboundGuardOptions } = (await import('node:module')).createRequire(import.meta.url)('../../../../server/lib/outboundUrlGuard.js');
+  assert.deepEqual(outboundGuardOptions(undefined, {}), { allowlist: [], allowPrivate: false });
+  assert.deepEqual(outboundGuardOptions({ fhir: {} }, { NODE_ENV: 'development' }), { allowlist: [], allowPrivate: false });
+  assert.equal(outboundGuardOptions({ fhir: { allowPrivateOutboundUrls: true } }, { NODE_ENV: 'development' }).allowPrivate, true);
+  assert.equal(outboundGuardOptions({ fhir: { allowPrivateOutboundUrls: true } }, {}).allowPrivate, true);
+  assert.equal(outboundGuardOptions({ fhir: { allowPrivateOutboundUrls: true } }, { NODE_ENV: 'production' }).allowPrivate, false);
+  assert.equal(outboundGuardOptions({ fhir: { allowPrivateOutboundUrls: 'true' } }, {}).allowPrivate, false);
+  assert.deepEqual(outboundGuardOptions({ fhir: { outboundFetchAllowlist: ['example.org', 7, ''] } }, {}).allowlist, ['example.org']);
+  assert.deepEqual(outboundGuardOptions({ fhir: { udapFetchAllowlist: ['ca.example'] } }, {}, 'udapFetchAllowlist').allowlist, ['ca.example']);
+});
