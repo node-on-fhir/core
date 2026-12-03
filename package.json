@@ -201,6 +201,7 @@
     "pkijs": "^3.2.4",
     "playwright": "^1.54.1",
     "promise": "^8.3.0",
+    "pvutils": "1.1.5",
     "qrcode": "^1.5.4",
     "react": "^18.2.0",
     "react-ace": "13.0.0",
