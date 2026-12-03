@@ -91,6 +91,8 @@ import inboundRequestRedaction from '/server/lib/inboundRequestRedaction.js';
 import tokenClientAuthentication from '/server/lib/tokenClientAuthentication.js';
 import authorizationCodeRules from '/server/lib/authorizationCodeRules.js';
 import clientAssertionClaims from '/server/lib/clientAssertionClaims.js';
+import patientAuthorizationRules from '/server/lib/patientAuthorizationRules.js';
+import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
 import requestBodyLimit from '/server/lib/requestBodyLimit.js';
 
 
@@ -1931,14 +1933,33 @@ WebApp.handlers.get("/oauth/getIdentity", async (req, res) => {
 //
 // Canonical names are lowercased to 'oauth.*' (the registry's name grammar
 // requires a lowercase first segment); the legacy 'OAuth.*' names stay
-// callable as aliases. AUTH POSTURE IS PRESERVED EXACTLY:
-// completeWithPatient / createEhrLaunchContext are part of the OAuth
-// authorization flow and historically had NO auth guard (requireAuth: false,
-// flagged for a dedicated security review rather than silently broken);
-// getPatientAuthorizations / revokePatientAuthorization had guards, now
-// expressed as requireAuth (the default). In-handler invalid_request /
+// callable as aliases. AUTH: completeWithPatient / createEhrLaunchContext
+// bind a patient to an app's authorization, so both require a signed-in
+// caller who may act for that patient (requirePatientAuthority below: a
+// clinician or administrator for any patient, anyone else only for their own
+// record or a ward's). getPatientAuthorizations / revokePatientAuthorization
+// require a signed-in caller (the default). In-handler invalid_request /
 // invalid_client validation is kept verbatim (no strict schemaObject) so
 // OAuth error semantics are unchanged.
+
+// Refuses unless the signed-in caller may authorize an app for the patient
+// whose id is about to be bound (server/lib/patientAuthorizationRules.js).
+async function requirePatientAuthority(context, boundPatientId, methodName) {
+  const userId = get(context, 'userId');
+  const user = userId
+    ? await Meteor.users.findOneAsync({ _id: userId }, { fields: { roles: 1, patientId: 1, guardianshipIds: 1 } })
+    : null;
+  const decision = patientAuthorizationRules.mayAuthorizePatient({
+    user: user,
+    boundPatientId: boundPatientId,
+    hasAdministrativeRole: user ? await userIsAdminOrSysadmin(userId) : false
+  });
+  if (!decision.allowed) {
+    log.warn('patient authorization refused', { method: methodName, userId: userId || null, reason: decision.reason });
+    throw new Meteor.Error('not-authorized', 'You may not authorize an application for this patient.');
+  }
+  return decision;
+}
 
 /**
  * oauth.completeWithPatient
@@ -1948,9 +1969,9 @@ WebApp.handlers.get("/oauth/getIdentity", async (req, res) => {
 ServerMethods.define('oauth.completeWithPatient', {
   description: 'Complete a standalone SMART launch by binding the selected patient and minting an authorization code',
   aliases: ['OAuth.completeWithPatient'],
-  // Public by PRE-MIGRATION design: invoked during the OAuth authorization
-  // flow (patient picker) with no auth guard. Flagged for security review.
-  requireAuth: false,
+  // The patient picker requires a login; the caller must be signed in and
+  // may only bind a patient they may act for.
+  requireAuth: true,
   phi: true,   // binds patient context into the OAuth client record
   schemaObject: { type: 'object' }   // validated field-by-field below (preserves invalid_request errors)
 }, async function(params, context) {
@@ -1967,6 +1988,10 @@ ServerMethods.define('oauth.completeWithPatient', {
     if (!redirectUri) {
       throw new Meteor.Error('invalid_request', 'Missing redirect_uri');
     }
+
+    // The id bound below is `patientFhirId || patientId`; the caller must be
+    // allowed to act for exactly that patient.
+    await requirePatientAuthority(context, patientFhirId || patientId, 'oauth.completeWithPatient');
 
     // Find the OAuth client record
     const client = await OAuthClients.findOneAsync({
@@ -2046,9 +2071,9 @@ ServerMethods.define('oauth.completeWithPatient', {
 ServerMethods.define('oauth.createEhrLaunchContext', {
   description: 'Create an EHR launch context (launch token, patient, encounter, DICOM context) for a registered SMART client',
   aliases: ['OAuth.createEhrLaunchContext'],
-  // Public by PRE-MIGRATION design: no auth guard historically. Flagged for
-  // security review.
-  requireAuth: false,
+  // The caller must be signed in and may only create a launch for a patient
+  // they may act for.
+  requireAuth: true,
   phi: true,   // resolves patient/encounter context into the launch
   schemaObject: { type: 'object' }   // validated field-by-field below (preserves invalid_request errors)
 }, async function(params, context) {
@@ -2062,6 +2087,16 @@ ServerMethods.define('oauth.createEhrLaunchContext', {
     if (!patientId && !patientFhirId) {
       throw new Meteor.Error('invalid_request', 'Missing patient ID');
     }
+
+    // The launch is bound to the patient's FHIR id (resolved from the Mongo
+    // _id when only that was given, exactly as below); the caller must be
+    // allowed to act for that patient.
+    let patientIdToBind = patientFhirId;
+    if (!patientIdToBind && patientId) {
+      const patientToBind = await Patients.findOneAsync({ _id: patientId }, { fields: { id: 1 } });
+      patientIdToBind = get(patientToBind, 'id') || patientId;
+    }
+    await requirePatientAuthority(context, patientIdToBind, 'oauth.createEhrLaunchContext');
 
     // Find the OAuth client record
     const client = await OAuthClients.findOneAsync({
