@@ -1366,14 +1366,21 @@ function ServerConfigurationPage(props){
             color="primary"
             onClick={() => {
               // rpc-migration: ddp-straggler
+              // The server signs only for a configured settings.public.smartOnFhir
+              // target, so the audience is that entry's token endpoint, resolved
+              // the way SmartAuthManager resolves it.
+              const smartTarget = get(Meteor, 'settings.public.smartOnFhir[0]', {});
+              const smartTokenEndpoint = get(smartTarget, 'token_endpoint')
+                || get(smartTarget, 'tokenUri')
+                || get(smartTarget, 'fhirServiceUrl', '').replace('/api/FHIR/R4', '/oauth2/token');
               Meteor.call('generateClientAssertionJwt',
-                get(Meteor, 'settings.public.smartOnFhir[0].client_id', 'test-client'),
-                get(Meteor, 'settings.public.smartOnFhir[0].fhirServiceUrl', '') + '/oauth2/token',
+                get(smartTarget, 'client_id', ''),
+                smartTokenEndpoint,
                 null,
                 300,
                 function(error, result){
                   if(error){
-                    alert('Error generating test JWT: ' + error.message);
+                    alert('Error generating test JWT: ' + get(error, 'reason', error.message));
                   } else {
                     copyToClipboard(result.jwt, "Test JWT copied to clipboard!");
                   }

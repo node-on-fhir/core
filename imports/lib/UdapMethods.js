@@ -3,6 +3,7 @@
 import { Meteor } from 'meteor/meteor';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import signingRole from '/server/lib/signingRole.js';
+import clientAssertionTargets from '/server/lib/clientAssertionTargets.js';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
 import { Random } from 'meteor/random';
 import { fetch } from 'meteor/fetch';
@@ -666,8 +667,10 @@ if(Meteor.isServer){
     ServerMethods.define('udapCore.generateClientAssertionJwt', {
         description: 'Generate a signed JWT client assertion for OAuth2 client_credentials authentication to external FHIR servers',
         aliases: aliasIfFree('generateClientAssertionJwt'),
-        // Public by pre-migration design: called by SmartAuthManager during SMART
-        // token exchange, which can run before any user is signed in.
+        // Callable before login (SmartAuthManager uses it during the SMART token
+        // exchange), so it is bounded by configuration instead of by a role:
+        // client id and audience must match a settings.public.smartOnFhir
+        // entry. See docs/SIGNING-CONFIGURATION.md.
         requireAuth: false,
         positionalParams: ['clientId', 'audience', 'privateKeyPem', 'expiresIn'],
         schemaObject: {
@@ -681,11 +684,20 @@ if(Meteor.isServer){
             required: ['clientId', 'audience']
         }
     }, async function(params, context){
+        const target = clientAssertionTargets.findAssertionTarget(
+            get(Meteor, 'settings.public.smartOnFhir'),
+            get(params, 'clientId'),
+            get(params, 'audience')
+        );
+        if (!target.allowed) {
+            context.log.warn('client assertion refused: not a configured target', { reason: target.reason });
+            throw new Meteor.Error('not-authorized', 'Client assertion refused: ' + target.reason + '.');
+        }
         return __udapMethods.generateClientAssertionJwt(
             get(params, 'clientId'),
             get(params, 'audience'),
             get(params, 'privateKeyPem', null),
-            get(params, 'expiresIn', 300)
+            clientAssertionTargets.clampAssertionLifetime(get(params, 'expiresIn', 300))
         );
     });
 

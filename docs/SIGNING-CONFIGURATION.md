@@ -1,0 +1,98 @@
+# Signing configuration
+
+How the server decides what it will sign with its own key, and the settings an
+operator controls. The key itself is `settings.private.x509.privateKey`; it is
+never sent to a browser and never belongs in a tracked settings file.
+
+## Who may ask the server to sign
+
+| Method or route | Rule |
+|---|---|
+| `udapCore.signJwt` (alias `generateAndSignJwt`) | Signed-in `admin` or `sysadmin`. The caller may set the `typ`, `kid` and `x5c` header fields; the server sets `alg`. |
+| `udapCore.generateCertificate` (alias `generateCertificate`) | Signed-in `admin` or `sysadmin`. |
+| `rfc7523.generateJwtAssertion` | Signed-in `admin` or `sysadmin`. |
+| `udap.signJwt` (provider-directory package) | Signed-in `admin` or `sysadmin`. |
+| `udapCore.generateClientAssertionJwt` | No login required; signs only for a configured target (next section). |
+| `POST /generateAndSignJwt` | Test utility, off by default (last section). |
+
+A role is accepted from the `roles` array on the user document or from
+`alanning:roles`.
+
+## Outbound client assertions: configured targets only
+
+When this server acts as a SMART or backend-services **client** of another
+FHIR server, it authenticates with a signed client assertion (RFC 7523). The
+browser asks for that assertion during the token exchange, before any user is
+signed in, so the method cannot require a login. Instead:
+
+> The server signs a client assertion only when the requested **client id**
+> and **audience** both match one entry of `settings.public.smartOnFhir`.
+> Anything else is refused with `not-authorized`.
+
+For each entry, the audience is that entry's token endpoint, resolved in this
+order (the same order the client uses):
+
+1. `token_endpoint`
+2. `tokenUri`
+3. `fhirServiceUrl` with `/api/FHIR/R4` replaced by `/oauth2/token`
+
+The comparison is exact: same scheme, host, path and trailing slash. The
+audience must be `https`, except `http` on `localhost`, `127.0.0.1` or `[::1]`
+for local development. The assertion lifetime is at most 300 seconds whatever
+the caller asks for.
+
+### Settings
+
+```json
+{
+  "public": {
+    "smartOnFhir": [
+      {
+        "vendor": "Example EHR",
+        "client_id": "your-registered-client-id",
+        "fhirServiceUrl": "https://ehr.example.org/api/FHIR/R4",
+        "iss": "https://ehr.example.org/api/FHIR/R4",
+        "token_endpoint": "https://ehr.example.org/oauth2/token",
+        "redirect_uri": "./patient-quickchart",
+        "scope": "launch/patient patient/*.read"
+      }
+    ]
+  }
+}
+```
+
+Set `token_endpoint` explicitly whenever the token endpoint is not at
+`/oauth2/token` beside an `/api/FHIR/R4` base. Take the value from the other
+server's `.well-known/smart-configuration`. `settings/settings.fhir.smart.json`
+is a working example.
+
+Two entries may share a `client_id` (the same registration against two
+servers); each is matched with its own token endpoint.
+
+### When a launch stops working
+
+A refused assertion is logged on the server as
+`client assertion refused: not a configured target` with the reason:
+
+| Reason | Fix |
+|---|---|
+| no targets are configured | Add a `settings.public.smartOnFhir` entry. |
+| client id is not a configured target | The `client_id` in settings differs from the one being launched. |
+| audience is not the token endpoint configured for this client id | Add or correct `token_endpoint` on the entry. |
+| audience must be an https URL | The token endpoint is plain `http` on a non-local host. |
+
+Settings are read at start-up; restart the server after changing them.
+
+## The test signing route
+
+`POST /generateAndSignJwt` signs a posted `{ jwtHeader, jwtPayload }` with the
+server key. It exists to prove signing works during testing. It answers `404`
+unless the server was started with:
+
+```bash
+HONEYCOMB_TEST_SIGNING_ROUTE=true meteor run --settings <settings file>
+```
+
+The variable is ignored when `NODE_ENV=production`. When enabled, the request
+must carry `Authorization: Bearer <login token>` for an `admin` or `sysadmin`.
+The application does not use this route.
