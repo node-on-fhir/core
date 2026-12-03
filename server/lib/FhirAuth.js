@@ -8,6 +8,7 @@ import { Meteor } from 'meteor/meteor';
 import { Accounts } from 'meteor/accounts-base';
 import { get } from 'lodash';
 import base64url from 'base64-url';
+import basicAuthSecrets from './basicAuthSecrets.js';
 import { RateLimiter } from 'limiter';
 import { AccessControl } from './CaslAccessControl.js';
 
@@ -198,12 +199,14 @@ async function parseUserAuthorization(req){
       let encodedAuth = get(req, "headers.authorization");
       let decodedAuth = base64url.decode(encodedAuth.replace("Basic ", ""))
       let authParts = decodedAuth.split(":");
+      // The secret is everything after the first colon (it may contain colons).
+      const presentedSecret = authParts.slice(1).join(':');
       log.debug('Basic Auth detected', { username: authParts[0] });
 
       // First check if it's a dev auto-login user
       if(process.env.DEV_AUTO_LOGIN === "true" &&
          authParts[0] === process.env.DEV_AUTO_USERNAME &&
-         authParts[1] === process.env.DEV_AUTO_PASSWORD) {
+         basicAuthSecrets.storedSecretMatches(presentedSecret, process.env.DEV_AUTO_PASSWORD)) {
         log.debug('Dev auto-login credentials matched via Basic Auth');
 
         // Find the auto-created user
@@ -218,8 +221,11 @@ async function parseUserAuthorization(req){
           log.debug('Basic Auth successful for dev user', { username: authParts[0] });
         }
       }
-      // Check for direct system credentials (for internal services)
-      else if(authParts[0] === "system" && authParts[1] === get(Meteor, 'settings.private.accessControl.systemSecret', 'change-me-in-production')) {
+      // Check for direct system credentials (for internal services). There is
+      // no built-in secret: the system account works only when an operator
+      // has configured settings.private.accessControl.systemSecret
+      // (server/lib/basicAuthSecrets.js).
+      else if(authParts[0] === "system" && basicAuthSecrets.systemSecretMatches(presentedSecret, get(Meteor, 'settings.private.accessControl.systemSecret'))) {
         authorizationContext = {
           role: "SYSTEM",
           userId: "system",
@@ -232,8 +238,8 @@ async function parseUserAuthorization(req){
       else if(authParts[0] && OAuthClients){
         let clientRegistration = await OAuthClients.findOneAsync({client_id: authParts[0]})
         log.debug('Basic Auth OAuth client lookup', { client_id: authParts[0], found: !!clientRegistration });
-        if(clientRegistration && authParts[1]){
-          if(get(clientRegistration, 'client_secret') === authParts[1]){
+        if(clientRegistration && presentedSecret){
+          if(basicAuthSecrets.storedSecretMatches(presentedSecret, get(clientRegistration, 'client_secret'))){
             const clientRole = get(clientRegistration, 'role', 'healthcare provider');
             authorizationContext = {
               role: clientRole === 'system' ? 'SYSTEM' : clientRole,
@@ -251,14 +257,14 @@ async function parseUserAuthorization(req){
   }
 
   // BACKEND SERVICES (JWT)
+  // settings.private.accessControl.enableJwtBackendServices used to grant the
+  // system role to ANY request that carried an Authorization header, without
+  // looking at it. That path is gone. A backend service authenticates with a
+  // signed client_assertion at POST /oauth/token (client_credentials) and
+  // then presents the access token it receives, which the bearer check below
+  // validates.
   if(get(Meteor, 'settings.private.accessControl.enableJwtBackendServices')){
-    if(get(req, "headers.authorization")){
-      authorizationContext = {
-        role: "system",
-        userId: "system"
-      };
-      authorizationContextToExport = true;
-    }
+    log.warn('settings.private.accessControl.enableJwtBackendServices is set but no longer grants access; backend services use the client_credentials grant');
   }
 
   // BEARER TOKEN VALIDATION (SMART on FHIR / OAuth 2.0)

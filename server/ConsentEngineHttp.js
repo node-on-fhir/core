@@ -8,6 +8,7 @@ import { Meteor } from 'meteor/meteor';
 import { Random } from 'meteor/random';
 import { WebApp } from 'meteor/webapp';
 import { get } from 'lodash';
+import basicAuthSecrets from './lib/basicAuthSecrets.js';
 
 import mongoose from 'mongoose';
 import { Mongo } from '@accounts/mongo';
@@ -56,8 +57,7 @@ export async function parseHttpAuthorization(req){
 
   let isAuthorized = true;
 
-  let headers = get(req, 'headers');
-  console.log('parseHttpAuthorization.headers', headers)
+  // Request headers carry credentials and are not logged.
 
   let accessToken = get(req, 'headers.session');
 
@@ -79,14 +79,14 @@ export async function parseHttpAuthorization(req){
     let encodedAuth = get(req, "headers.authorization");
     if(typeof encodedAuth === "string"){
       let decodedAuth = base64url.decode(encodedAuth.replace("Basic ", ""))
-      console.log('decodedAuth: ' + decodedAuth)
-  
+      // The credentials and the client record are not logged.
+
       let authParts = decodedAuth.split(":");
+      const presentedSecret = authParts.slice(1).join(':');
       if(authParts[0] && OAuthClientsCollections){
         let clientRegistration = OAuthClientsCollections.findOne({client_id: authParts[0]})
-        console.log('clientRegistration', clientRegistration)
-        if(clientRegistration && authParts[1]){
-          if(get(clientRegistration, 'client_secret') === authParts[1]){
+        if(clientRegistration && presentedSecret){
+          if(basicAuthSecrets.storedSecretMatches(presentedSecret, get(clientRegistration, 'client_secret'))){
             isAuthorized = true;
             console.log('User presented registered client_secret via Basic Auth. Granting system access.');
           }          
