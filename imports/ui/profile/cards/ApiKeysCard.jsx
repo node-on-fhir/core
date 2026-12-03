@@ -9,10 +9,14 @@
 // Empty state renders as a dashed AddRow ("Add API keys") that expands in
 // place; once keys exist it graduates to a full pf-card with per-key rows.
 //
-// The card has two views. The short one lists only the keys that are saved
+// The card has two views. The compact one lists only the keys that are saved
 // (or one add row when there are none). "Show all" lists every named service
-// in KNOWN_PROVIDERS, saved or not, with an empty box for each missing key.
+// in KNOWN_PROVIDERS, saved or not, with an empty box for each missing key and
+// one Add button below that saves every box that has been filled in.
 // Adding a service to KNOWN_PROVIDERS adds a row to the full view.
+//
+// With no keys saved, the card always opens to the full view; the view choice
+// is remembered (localStorage) only once keys exist.
 
 import React, { useState, useEffect } from 'react';
 import { Meteor } from 'meteor/meteor';
@@ -194,47 +198,45 @@ export function AddKeyForm({ existingKeys = [], onSaved }) {
 }
 
 // ── One empty row for a named service (full view) ────────────────────────
-function ProviderSlotRow({ provider, onSaved }) {
-  const [value, setValue] = useState('');
-  const [saving, setSaving] = useState(false);
+// Controlled: the card holds the typed values and saves them all from the
+// single SlotAddRow below the rows.
+// Left edge of the key box on md+: row padding + icon + gap + label + gap.
+const SLOT_LABEL_WIDTH = 190;
+const SLOT_FIELD_OFFSET = 14 + 14 + 12 + SLOT_LABEL_WIDTH + 12;
 
-  async function handleSave() {
-    setSaving(true);
-    try {
-      await Meteor.rpc('userApiKeys.save', { provider: provider.id, value: value.trim() });
-      notify({ title: 'API key saved', severity: 'success' });
-      setValue('');
-      if (onSaved) { onSaved(); }
-    } catch (error) {
-      notify({ title: 'Save failed', message: error.reason || error.message, severity: 'error' });
-    } finally {
-      setSaving(false);
-    }
-  }
-
+function ProviderSlotRow({ provider, value, onChange }) {
   return (
     <Box
       data-testid={'apiKeySlot-' + provider.id}
       sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: '6px 14px', flexWrap: { xs: 'wrap', md: 'nowrap' } }}
     >
       <VpnKeyIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
-      <Typography noWrap variant="body2" sx={{ fontSize: 13, color: 'text.secondary', width: { xs: '100%', md: 190 }, flexShrink: 0 }}>
+      <Typography noWrap variant="body2" sx={{ fontSize: 13, color: 'text.secondary', width: { xs: '100%', md: SLOT_LABEL_WIDTH }, flexShrink: 0 }}>
         {provider.label}
       </Typography>
       <KeyValueField
         value={value}
-        onChange={setValue}
+        onChange={onChange}
         placeholder={provider.placeholder}
         sx={{ flex: 1, minWidth: 220 }}
       />
+    </Box>
+  );
+}
+
+// ── The one Add button under the slot rows, aligned with the key boxes ───
+function SlotAddRow({ filledCount, saving, onSave }) {
+  return (
+    <Box sx={{ p: '6px 14px 10px', pl: { xs: '14px', md: SLOT_FIELD_OFFSET + 'px' } }}>
       <Button
         variant="outlined"
         startIcon={<AddIcon />}
-        disabled={value.trim().length === 0 || saving}
-        onClick={handleSave}
-        sx={{ flexShrink: 0, height: 40, px: 2.5 }}
+        data-testid="apiKeySlotsAdd"
+        disabled={filledCount === 0 || saving}
+        onClick={onSave}
+        sx={{ height: 40, px: 2.5, minWidth: 140 }}
       >
-        {saving ? 'Saving…' : 'Add'}
+        {saving ? 'Saving…' : filledCount > 1 ? 'Add ' + filledCount + ' keys' : 'Add'}
       </Button>
     </Box>
   );
@@ -303,11 +305,21 @@ export default function ApiKeysCard({ onKeysChange }) {
   const [loaded, setLoaded] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [showAll, setShowAll] = useState(readShowAll);
+  const [savedShowAll, setSavedShowAll] = useState(readShowAll);
+  // With no keys saved the card opens straight to the full view (not remembered).
+  const [emptyShowAll, setEmptyShowAll] = useState(true);
+  const [slotValues, setSlotValues] = useState({});
+  const [savingSlots, setSavingSlots] = useState(false);
+
+  const showAll = keys.length === 0 ? emptyShowAll : savedShowAll;
 
   function handleToggleShowAll() {
-    writeShowAll(!showAll);
-    setShowAll(!showAll);
+    if (keys.length === 0) {
+      setEmptyShowAll(!emptyShowAll);
+    } else {
+      writeShowAll(!savedShowAll);
+      setSavedShowAll(!savedShowAll);
+    }
   }
 
   async function loadKeys() {
@@ -336,6 +348,47 @@ export default function ApiKeysCard({ onKeysChange }) {
     }
   }
 
+  // Save every slot box that has a value, one call per service. Boxes that
+  // saved are cleared; any that failed keep their text so it can be retried.
+  async function handleSaveSlots() {
+    const filled = NAMED_PROVIDERS.filter(function(p) { return get(slotValues, p.id, '').trim().length > 0; });
+    if (filled.length === 0) { return; }
+    setSavingSlots(true);
+    const remaining = Object.assign({}, slotValues);
+    const failures = [];
+    for (const p of filled) {
+      try {
+        await Meteor.rpc('userApiKeys.save', { provider: p.id, value: slotValues[p.id].trim() });
+        delete remaining[p.id];
+      } catch (error) {
+        failures.push(p.label + ': ' + (error.reason || error.message));
+      }
+    }
+    setSlotValues(remaining);
+    setSavingSlots(false);
+    const savedCount = filled.length - failures.length;
+    if (savedCount > 0) {
+      notify({ title: savedCount > 1 ? savedCount + ' API keys saved' : 'API key saved', severity: 'success' });
+      loadKeys();
+    }
+    if (failures.length > 0) {
+      notify({ title: 'Save failed', message: failures.join('; '), severity: 'error' });
+    }
+  }
+
+  function renderSlotRow(p) {
+    return (
+      <ProviderSlotRow
+        key={p.id}
+        provider={p}
+        value={get(slotValues, p.id, '')}
+        onChange={function(value) {
+          setSlotValues(function(current) { return Object.assign({}, current, { [p.id]: value }); });
+        }}
+      />
+    );
+  }
+
   if (!loaded) { return null; }
 
   // Named services with no saved key yet. When there are none, the two views
@@ -351,10 +404,15 @@ export default function ApiKeysCard({ onKeysChange }) {
       sx={{ fontSize: 11, whiteSpace: 'nowrap', textTransform: 'none', minWidth: 0 }}
     >
       {showAll
-        ? (keys.length > 0 ? 'Show saved only' : 'Show one row')
+        ? 'Show compact view'
         : 'Show all ' + NAMED_PROVIDERS.length + ' services'}
     </Button>
   ) : null;
+
+  const filledSlotCount = missingProviders.filter(function(p) {
+    return get(slotValues, p.id, '').trim().length > 0;
+  }).length;
+  const slotAddRow = <SlotAddRow filledCount={filledSlotCount} saving={savingSlots} onSave={handleSaveSlots} />;
 
   // Empty state: dashed add-row that expands into the add form in place
   if (keys.length === 0) {
@@ -368,9 +426,8 @@ export default function ApiKeysCard({ onKeysChange }) {
           </Typography>
           {showAll ? (
             <Box sx={{ py: 0.5 }}>
-              {NAMED_PROVIDERS.map(function(p) {
-                return <ProviderSlotRow key={p.id} provider={p} onSaved={loadKeys} />;
-              })}
+              {NAMED_PROVIDERS.map(renderSlotRow)}
+              {slotAddRow}
             </Box>
           ) : (
             <AddKeyForm existingKeys={keys} onSaved={loadKeys} />
@@ -419,9 +476,10 @@ export default function ApiKeysCard({ onKeysChange }) {
           <React.Fragment>
             {NAMED_PROVIDERS.map(function(p) {
               const saved = keys.find(function(k) { return k.provider === p.id; });
-              return saved ? renderKeyRow(saved) : <ProviderSlotRow key={p.id} provider={p} onSaved={loadKeys} />;
+              return saved ? renderKeyRow(saved) : renderSlotRow(p);
             })}
             {customKeys.map(renderKeyRow)}
+            {missingProviders.length > 0 && slotAddRow}
           </React.Fragment>
         ) : keys.map(renderKeyRow)}
       </Box>
