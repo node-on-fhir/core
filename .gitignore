@@ -110,3 +110,7 @@ certification/inferno-report-meta.tex
 /.kastoria-smart-launch-storage/
 /.superpowers/
 /neon/
+
+# Meteor Modern-Tools build context directories
+*/build-assets*
+*/build-chunks*
