@@ -77,6 +77,9 @@ export function DocumentReferencesPage(props){
   const [showAuthor, setShowAuthor] = useState(true);
   const [showType, setShowType] = useState(false);
   const [showStatus, setShowStatus] = useState(true);
+  // Table paging lives here so the table stays a controlled component.
+  const [pageIndex, setPageIndex] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(function(){ return Math.max(5, LayoutHelpers.calcTableRows() || 10); });
 
   let data = {
     currentDocumentReferenceId: '',
@@ -314,6 +317,10 @@ export function DocumentReferencesPage(props){
     );
   }
 
+  // A search or a patient change can shrink the list below the current page.
+  const lastPageIndex = Math.max(0, Math.ceil(filteredDocumentReferences.length / rowsPerPage) - 1);
+  const safePageIndex = Math.min(pageIndex, lastPageIndex);
+
   let layoutContent;
   if(filteredDocumentReferences.length > 0){
     layoutContent = <Card 
@@ -331,7 +338,7 @@ export function DocumentReferencesPage(props){
           id='documentReferencesTable'
           documentReferences={filteredDocumentReferences}
           count={filteredDocumentReferences.length}
-          rowsPerPage={LayoutHelpers.calcTableRows()}
+          rowsPerPage={rowsPerPage}
           actionButtonLabel="Remove"
           hideActionButton={get(Meteor, 'settings.public.modules.fhir.DocumentReferences.hideRemoveButtonOnTable', true)}
           hideBarcode={!showSystemId}
@@ -343,10 +350,12 @@ export function DocumentReferencesPage(props){
           onActionButtonClick={function(selectedId){
             DocumentReferences._collection.remove({_id: selectedId})
           }}
-          onSetPage={function(index){
-            setDocumentReferencesPageIndex(index)
+          onSetPage={setPageIndex}
+          onSetRowsPerPage={function(newRowsPerPage){
+            setRowsPerPage(newRowsPerPage);
+            setPageIndex(0);
           }}
-          page={data.documentReferencesIndex}
+          page={safePageIndex}
           onRowClick={function(documentReferenceId){
             console.log('DocumentReferencesPage.onRowClick', documentReferenceId);
             navigate('/document-references/' + documentReferenceId);

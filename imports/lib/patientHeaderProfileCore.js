@@ -1,0 +1,357 @@
+// imports/lib/patientHeaderProfileCore.js
+//
+// Pure core for patient-header display profiles.
+//
+// A display profile is a named, ordered list of demographic fields for the
+// patient header (ProminentHeader). People and institutions differ on which
+// demographics belong in that header and in what order. This module carries
+// no position on that: it holds the list of fields the header knows how to
+// show, and resolves which of them to show for a given person's choice.
+//
+// What a profile does and does not do:
+//   - It chooses WHICH recorded fields appear, in WHAT ORDER, under WHAT LABEL.
+//   - It never changes, writes, or removes anything on the Patient record.
+//   - It does not name or rank any organisation. Named profiles are supplied
+//     as data by the deployment (settings.public.patientHeader.profiles).
+//
+// Profile shape (plain data):
+//   {
+//     id:          'example',                 // required, unique
+//     title:       'Example profile',         // required, shown in the list
+//     description: 'One line about it.',      // optional
+//     source: {                               // optional attribution
+//       reading: 'Our reading of …',          //   whose view this represents
+//       url:     'https://…',                 //   where it was read
+//       readOn:  '2026-11-29'                 //   when
+//     },
+//     version: '1',                           // optional, bump on correction
+//     fields: ['birthDate', { key: 'age', label: 'Age (years)' }]
+//   }
+//
+// A person's saved preference (Meteor.user().profile.preferences.patientHeader):
+//   { profileId: 'example', customized: false, customFields: [...] }
+// With customized true, customFields is their own ordered field list and the
+// profile they started from is left untouched.
+//
+// Dependency-free CommonJS (patientLinkCore.js precedent) so it unit-tests on
+// a bare checkout: tests/unit/imports/lib/patientHeaderProfileCore.test.mjs.
+
+var DEFAULT_PROFILE_ID = 'default';
+var PREFERENCE_PATH = 'profile.preferences.patientHeader';
+
+// Every field the header can show, with its default label, in alphabetical
+// order by label. The order carries no meaning: it is only the order the
+// Customize list offers fields that have not been chosen. `inferable` marks
+// the fields that may be shown as an inference from other recorded data when
+// the record carries no value of its own (always flagged as such in the
+// header, never written to the record).
+var FIELD_CATALOG = [
+  { key: 'age',            label: 'Age' },
+  { key: 'birthDate',      label: 'Birth Date' },
+  { key: 'birthSex',       label: 'Birth Sex', inferable: true },
+  { key: 'ethnicity',      label: 'Ethnicity' },
+  { key: 'gender',         label: 'Gender' },
+  { key: 'genderIdentity', label: 'Gender Identity' },
+  { key: 'identifier',     label: 'ID' },
+  { key: 'karyotype',      label: 'Karyotype', inferable: true },
+  { key: 'phone',          label: 'Phone' },
+  { key: 'pronouns',       label: 'Pronouns' },
+  { key: 'race',           label: 'Race' },
+  { key: 'sex',            label: 'Sex' }
+];
+
+var MAX_LABEL_LENGTH = 40;
+var MAX_TEXT_LENGTH = 400;
+
+function catalogEntry(key) {
+  for (var i = 0; i < FIELD_CATALOG.length; i++) {
+    if (FIELD_CATALOG[i].key === key) {
+      return FIELD_CATALOG[i];
+    }
+  }
+  return null;
+}
+
+function cleanText(value, maxLength) {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  return value.trim().slice(0, maxLength);
+}
+
+// Turn a profile's `fields` into [{ key, label }]: unknown keys are dropped,
+// a key listed twice is kept once (first position wins), and a field without
+// its own label takes the catalog's.
+function normalizeFields(fields) {
+  var list = Array.isArray(fields) ? fields : [];
+  var seen = {};
+  var result = [];
+  for (var i = 0; i < list.length; i++) {
+    var raw = list[i];
+    var key = (typeof raw === 'string') ? raw : (raw && typeof raw === 'object' ? raw.key : null);
+    var entry = (typeof key === 'string') ? catalogEntry(key) : null;
+    if (!entry || seen[key]) {
+      continue;
+    }
+    seen[key] = true;
+    var ownLabel = (raw && typeof raw === 'object') ? cleanText(raw.label, MAX_LABEL_LENGTH) : '';
+    result.push({ key: key, label: ownLabel || entry.label });
+  }
+  return result;
+}
+
+// Validate one profile. Returns null when it has no usable id, title, or
+// fields, so a malformed entry in a settings file is skipped, not shown.
+function normalizeProfile(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  var id = cleanText(raw.id, 64);
+  var title = cleanText(raw.title, 80);
+  var fields = normalizeFields(raw.fields);
+  if (!id || !title || fields.length === 0) {
+    return null;
+  }
+  var profile = { id: id, title: title, description: cleanText(raw.description, MAX_TEXT_LENGTH), fields: fields };
+  var version = cleanText(String(raw.version === undefined || raw.version === null ? '' : raw.version), 20);
+  if (version) {
+    profile.version = version;
+  }
+  if (raw.source && typeof raw.source === 'object') {
+    var url = cleanText(raw.source.url, MAX_TEXT_LENGTH);
+    var source = {
+      reading: cleanText(raw.source.reading, MAX_TEXT_LENGTH),
+      // Only web links are kept; anything else is dropped rather than rendered.
+      url: /^https?:\/\//i.test(url) ? url : '',
+      readOn: cleanText(raw.source.readOn, 20)
+    };
+    if (source.reading || source.url || source.readOn) {
+      profile.source = source;
+    }
+  }
+  return profile;
+}
+
+// The one built-in profile: the header exactly as the deployment's existing
+// demographic policy (imports/lib/MedicalPolicies.js) lays it out. With no
+// preference saved and no profiles configured, the header is unchanged.
+function buildDefaultProfile(policy) {
+  // Flags are read by truthiness, exactly as the header read them before
+  // profiles existed, so a non-boolean setting behaves as it always did.
+  var flags = policy || {};
+  var fields = ['identifier'];
+  if (flags.showKaryotype) { fields.push('karyotype'); }
+  fields.push('birthDate');
+  if (flags.showBirthSex) { fields.push('birthSex'); }
+  if (flags.showGender) { fields.push('gender'); }
+  if (flags.showSex) { fields.push('sex'); }
+  fields.push('phone');
+  return {
+    id: DEFAULT_PROFILE_ID,
+    title: 'Installation',
+    description: 'The header as this installation is configured to show it.',
+    fields: normalizeFields(fields)
+  };
+}
+
+// The profiles on offer: the built-in one first, then the deployment's, in
+// the order the deployment lists them. A configured profile may not reuse the
+// built-in id or an id already taken.
+function listProfiles(configured, policy) {
+  var profiles = [buildDefaultProfile(policy)];
+  var taken = Object.create(null);
+  taken[DEFAULT_PROFILE_ID] = true;
+  var list = Array.isArray(configured) ? configured : [];
+  for (var i = 0; i < list.length; i++) {
+    var profile = normalizeProfile(list[i]);
+    if (profile && !taken[profile.id]) {
+      taken[profile.id] = true;
+      profiles.push(profile);
+    }
+  }
+  return profiles;
+}
+
+// Validate a saved or submitted preference. Always returns a complete object.
+function normalizePreference(raw) {
+  var input = (raw && typeof raw === 'object') ? raw : {};
+  var customFields = normalizeFields(input.customFields);
+  return {
+    profileId: cleanText(input.profileId, 64) || null,
+    customized: input.customized === true && customFields.length > 0,
+    customFields: customFields
+  };
+}
+
+// Decide what the header shows. Precedence:
+//   1. the person's own customized field list
+//   2. the profile the person chose
+//   3. the deployment's default profile (settings.public.patientHeader.defaultProfile)
+//   4. the built-in profile
+// A choice that no longer exists (a profile removed from settings) falls
+// through to the next step instead of leaving the header empty.
+function resolveHeaderFields(input) {
+  var options = input || {};
+  var profiles = (Array.isArray(options.profiles) && options.profiles.length > 0)
+    ? options.profiles
+    : [buildDefaultProfile(options.policy)];
+  var preference = normalizePreference(options.preference);
+
+  function find(id) {
+    for (var i = 0; i < profiles.length; i++) {
+      if (profiles[i].id === id) {
+        return profiles[i];
+      }
+    }
+    return null;
+  }
+
+  var chosen = (preference.profileId && find(preference.profileId))
+    || (typeof options.defaultProfileId === 'string' && find(options.defaultProfileId))
+    || find(DEFAULT_PROFILE_ID)
+    || profiles[0];
+
+  if (preference.customized) {
+    return { profileId: chosen.id, customized: true, fields: preference.customFields };
+  }
+  return { profileId: chosen.id, customized: false, fields: chosen.fields };
+}
+
+// ---------------------------------------------------------------------------
+// Readers for the fields PatientSexGender.js does not already cover. Each
+// returns { label, confirmed: true } for a recorded value, or null. None of
+// them infers anything.
+// ---------------------------------------------------------------------------
+
+var PRONOUNS_URL = 'http://hl7.org/fhir/StructureDefinition/individual-pronouns';
+var GENDER_IDENTITY_URL = 'http://hl7.org/fhir/StructureDefinition/individual-genderIdentity';
+var US_CORE_GENDER_IDENTITY_URL = 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-genderIdentity';
+var US_CORE_RACE_URL = 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race';
+var US_CORE_ETHNICITY_URL = 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity';
+
+function extensionsOf(holder, url) {
+  var list = (holder && Array.isArray(holder.extension)) ? holder.extension : [];
+  return list.filter(function(extension) { return extension && extension.url === url; });
+}
+
+function conceptText(concept) {
+  if (!concept || typeof concept !== 'object') {
+    return '';
+  }
+  if (typeof concept.text === 'string' && concept.text) {
+    return concept.text;
+  }
+  var codings = Array.isArray(concept.coding) ? concept.coding : [];
+  for (var i = 0; i < codings.length; i++) {
+    if (codings[i] && (codings[i].display || codings[i].code)) {
+      return String(codings[i].display || codings[i].code);
+    }
+  }
+  return '';
+}
+
+function recorded(label) {
+  return label ? { label: label, confirmed: true } : null;
+}
+
+// The individual-* extensions hold their value in a nested 'value'
+// sub-extension; a bare valueCodeableConcept is tolerated too.
+function individualExtensionText(patient, url) {
+  var matches = extensionsOf(patient, url);
+  for (var i = 0; i < matches.length; i++) {
+    var nested = extensionsOf(matches[i], 'value');
+    var text = conceptText(nested.length > 0 ? nested[0].valueCodeableConcept : matches[i].valueCodeableConcept);
+    if (text) {
+      return text;
+    }
+  }
+  return '';
+}
+
+function pluckPronouns(patient) {
+  return recorded(individualExtensionText(patient, PRONOUNS_URL));
+}
+
+function pluckGenderIdentity(patient) {
+  var text = individualExtensionText(patient, GENDER_IDENTITY_URL);
+  if (!text) {
+    var usCore = extensionsOf(patient, US_CORE_GENDER_IDENTITY_URL);
+    text = usCore.length > 0 ? conceptText(usCore[0].valueCodeableConcept) : '';
+  }
+  return recorded(text);
+}
+
+// us-core-race / us-core-ethnicity: the required 'text' sub-extension is what
+// the record says in words; without it, the category codings are joined.
+function usCoreCategoryText(patient, url) {
+  var matches = extensionsOf(patient, url);
+  if (matches.length === 0) {
+    return '';
+  }
+  var text = extensionsOf(matches[0], 'text');
+  if (text.length > 0 && typeof text[0].valueString === 'string' && text[0].valueString) {
+    return text[0].valueString;
+  }
+  var names = [];
+  ['ombCategory', 'detailed'].forEach(function(part) {
+    extensionsOf(matches[0], part).forEach(function(extension) {
+      var coding = extension.valueCoding || {};
+      var name = coding.display || coding.code;
+      if (name && names.indexOf(String(name)) === -1) {
+        names.push(String(name));
+      }
+    });
+  });
+  return names.join(', ');
+}
+
+function pluckRace(patient) {
+  return recorded(usCoreCategoryText(patient, US_CORE_RACE_URL));
+}
+
+function pluckEthnicity(patient) {
+  return recorded(usCoreCategoryText(patient, US_CORE_ETHNICITY_URL));
+}
+
+// ---------------------------------------------------------------------------
+// Karyotype assumption
+// ---------------------------------------------------------------------------
+
+// When a deployment enables it, the header may show a karyotype inferred
+// from a recorded sex where none has been recorded for the person. The value
+// is flagged as inferred and is never saved. This function decides which
+// record the inference is drawn from: a recorded birth sex when there is one,
+// administrative gender only when no birth sex is recorded. Only the female
+// and male values map to a karyotype; anything else yields no inference.
+//
+// Returns { sex: 'female' | 'male', inferredFrom: 'birth sex' | 'gender' } or null.
+function karyotypeAssumptionBasis(input) {
+  var facts = input || {};
+  var fromBirthSex = { F: 'female', M: 'male' }[facts.birthSexCode];
+  if (facts.birthSexCode) {
+    // When a birth sex is recorded, administrative gender is not consulted,
+    // including when the recorded value is 'unknown' or 'not disclosed'.
+    return fromBirthSex ? { sex: fromBirthSex, inferredFrom: 'birth sex' } : null;
+  }
+  if (facts.gender === 'female' || facts.gender === 'male') {
+    return { sex: facts.gender, inferredFrom: 'gender' };
+  }
+  return null;
+}
+
+module.exports = {
+  DEFAULT_PROFILE_ID: DEFAULT_PROFILE_ID,
+  PREFERENCE_PATH: PREFERENCE_PATH,
+  FIELD_CATALOG: FIELD_CATALOG,
+  normalizeFields: normalizeFields,
+  normalizeProfile: normalizeProfile,
+  buildDefaultProfile: buildDefaultProfile,
+  listProfiles: listProfiles,
+  normalizePreference: normalizePreference,
+  resolveHeaderFields: resolveHeaderFields,
+  pluckPronouns: pluckPronouns,
+  pluckGenderIdentity: pluckGenderIdentity,
+  pluckRace: pluckRace,
+  pluckEthnicity: pluckEthnicity,
+  karyotypeAssumptionBasis: karyotypeAssumptionBasis
+};

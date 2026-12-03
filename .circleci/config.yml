@@ -683,6 +683,12 @@ jobs:
           name: Patient.link reciprocal write core (link/unlink)
           command: npm run test:patient-links
       - run:
+          name: Onramping setup checklist (steps and done-state)
+          command: npm run test:onramping-checklist
+      - run:
+          name: Patient-header display profiles (resolution, readers, karyotype assumption)
+          command: npm run test:patient-header-profiles
+      - run:
           name: Import-attachment precedence (selected/profile/payload/unlinked)
           command: npm run test:import-attachment
       - run:
@@ -694,6 +700,9 @@ jobs:
       - run:
           name: Import time-range presets/resolver (calendar + rolling + custom)
           command: npm run test:import-time-range
+      - run:
+          name: Clinical panel definitions, rows and intake survey
+          command: npm run test:lab-panels
       - run:
           name: Ambiance background-value helpers
           command: npm run test:background-value

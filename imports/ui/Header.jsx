@@ -37,6 +37,7 @@ import { useOverridableComponent } from './hooks/useOverridableComponent.js';
 import { logger } from '/client/ClientLogger';
 import { DynamicSpacer } from './DynamicSpacer';
 import { PatientHeaderDisplayDialog } from './PatientHeaderDisplayDialog.jsx';
+import { ClearPatientButton } from './components/ClearPatientButton.jsx';
 
 import { useNavigate } from "react-router-dom";
 import { useTheme as useMuiTheme } from '@mui/material/styles';
@@ -428,22 +429,11 @@ function Header({ drawerIsOpen, handleDrawerOpen, lastUpdated }) {
           >
             <CastIcon sx={{ color: muiTheme.palette.appbar?.contrastText || muiTheme.palette.primary.contrastText }} />
           </IconButton>
-          {/* Clear patient button for testing */}
-          {selectedPatient && (
-            <Button 
-              sx={{ 
-                color: muiTheme.palette.appbar?.contrastText || muiTheme.palette.primary.contrastText,
-                mx: 1 
-              }} 
-              onClick={() => {
-                console.log('Clearing selected patient'); // phi-audit: ok
-                Session.set('selectedPatient', null);
-                Session.set('selectedPatientId', null);
-                Session.set('ipsComposition', "");
-              }}
-            >
-              Clear Patient
-            </Button>
+          {/* Clear Patient sits in the patient banner when the stock banner is
+              showing; otherwise (banner off, or a brand override that may not
+              carry the button) it stays here. */}
+          {selectedPatient && !(showProminentHeader && ProminentHeaderComponent === ProminentHeader) && (
+            <ClearPatientButton sx={{ mx: 1 }} />
           )}
           {/* { userItems }
           { dateTimeItems }
