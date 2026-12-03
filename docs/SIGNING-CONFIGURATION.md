@@ -291,3 +291,29 @@ Both methods need the `admin` or `sysadmin` role.
   setting never stops signing.
 - Records signed before a switch stay verifiable: verification uses the
   algorithm and key each record names.
+
+### AuditEvent signatures
+
+Every audit event carries a tamper-evidence signature over a fixed subset of
+its fields, with the id of the key that made it. With the `auditEvent` flow on
+its default the signature is RSA with SHA-256 from `private.x509.privateKey`,
+exactly as before. With the flow switched to ML-DSA it is a compact JWS made
+with `private.mlDsa.keys.auditEvent`, and the key id is that key's `kid`.
+
+- Events signed either way verify side by side; switching the flow does not
+  touch stored events.
+- A server with no `private.x509` key can still sign audit events once the
+  flow is switched to ML-DSA.
+- If ML-DSA signing fails while the flow is switched, the event is signed
+  with the RSA key instead (when there is one) and an error is logged.
+- When an ML-DSA audit key is replaced, list the old key's public JWK under
+  `settings.private.mlDsa.retiredPublicJwks` so the events it signed keep
+  verifying:
+
+```json
+{ "private": { "mlDsa": { "retiredPublicJwks": [ { "kty": "AKP", "alg": "ML-DSA-87", "kid": "...", "pub": "..." } ] } } }
+```
+
+An ML-DSA-87 signature is about 6.5 KB of text per event, against about 350
+characters for RSA. Use a smaller parameter set for the audit key if the
+size of the audit log matters more than the security margin.
