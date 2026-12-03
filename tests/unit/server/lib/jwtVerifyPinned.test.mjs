@@ -1,6 +1,7 @@
 // tests/unit/server/lib/jwtVerifyPinned.test.mjs
 //
-// Every jwt.verify() call in server code names the algorithms it accepts.
+// Every JWT verification call in server code names the algorithms it accepts:
+// calls to the token module's verifyJwt(), and any direct jwt.verify().
 // A source scan: an unpinned call lets the token's own header choose among
 // every algorithm the key type allows. Dependency-free (node builtins only).
 
@@ -41,7 +42,9 @@ function unpinnedCalls() {
   for (const root of ROOTS) {
     for (const file of sourceFiles(path.join(repoRoot, root), [])) {
       const source = fs.readFileSync(file, 'utf8');
-      const pattern = /jwt\.verify\(/g;
+      // tokenSigner.verifyJwt(...) and jwt.verify(...); not the definition
+      // `function verifyJwt(`.
+      const pattern = /(?<!function )\b(?:jwt\.verify|verifyJwt)\(/g;
       let match;
       while ((match = pattern.exec(source)) !== null) {
         const lineStart = source.lastIndexOf('\n', match.index) + 1;
@@ -57,8 +60,8 @@ function unpinnedCalls() {
   return { unpinned, total };
 }
 
-test('every jwt.verify call pins its algorithms', function() {
+test('every JWT verification call pins its algorithms', function() {
   const { unpinned, total } = unpinnedCalls();
-  assert.ok(total >= 5, 'the scan should find the known jwt.verify calls, found ' + total);
+  assert.ok(total >= 9, 'the scan should find the known verification calls, found ' + total);
   assert.deepEqual(unpinned, []);
 });

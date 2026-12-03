@@ -19,6 +19,7 @@ import base64url from 'base64-url';
 let pki = forge.pki;
 
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 
 import ndjsonParser from 'ndjson-parse';
 
@@ -345,18 +346,18 @@ if(Meteor.isServer){
                 throw new Meteor.Error('feature-disabled', 'JWT signing is not configured: set Meteor.settings.private.x509.privateKey');
             }
 
-            await jwt.sign(get(jwtObject, 'jwtPayload'), privateKeyPem.trim(), {
-                algorithm: 'RS256',
-                // The caller may set typ, kid and x5c only; alg is fixed here.
-                header: signingRole.buildSignedHeader(get(jwtObject, 'jwtHeader'), 'RS256')
-            }, function(error, token){
-                if(error){
-                    log.error('JWT signing failed', { message: error.message });
-                }
-                if(token){
-                    result.token = token;
-                }
-            });
+            // Signed synchronously through the token module. (The earlier
+            // callback form returned before the callback had run, so the
+            // caller could receive an empty result.)
+            try {
+                result.token = tokenSigner.signJwt(get(jwtObject, 'jwtPayload'), privateKeyPem.trim(), {
+                    algorithm: 'RS256',
+                    // The caller may set typ, kid and x5c only; alg is fixed here.
+                    header: signingRole.buildSignedHeader(get(jwtObject, 'jwtHeader'), 'RS256')
+                });
+            } catch (error) {
+                log.error('JWT signing failed', { message: error.message });
+            }
             log.info('JWT signed with the server key', { signed: Boolean(result.token) });
             return result;
         },
@@ -398,7 +399,7 @@ if(Meteor.isServer){
                     throw new Meteor.Error('no-private-key', 'No private key available for JWT signing');
                 }
                 
-                const signedJwt = jwt.sign(jwtPayload, privateKey.trim(), jwtOptions);
+                const signedJwt = tokenSigner.signJwt(jwtPayload, privateKey.trim(), jwtOptions);
 
                 return {
                     jwt: signedJwt,

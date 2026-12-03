@@ -16,6 +16,7 @@
 // (tests/unit/server/lib/provenanceVerification.test.mjs).
 
 const jwt = require('jsonwebtoken');
+const tokenSigner = require('./TokenSigner.js');
 
 const PROVENANCE_ALGORITHMS = ['RS256'];
 
@@ -74,7 +75,7 @@ function verifyProvenanceSignature(provenance, trustedKeys) {
   }
   for (const key of trustedKeys) {
     try {
-      let payload = jwt.verify(token, key, { algorithms: PROVENANCE_ALGORITHMS });
+      let payload = tokenSigner.verifyJwt(token, key, { algorithms: PROVENANCE_ALGORITHMS });
       if (typeof payload === 'string') {
         try { payload = JSON.parse(payload); } catch (error) { /* stays a string, rejected below */ }
       }

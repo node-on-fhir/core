@@ -7,6 +7,7 @@ import { Accounts } from 'meteor/accounts-base';
 import { Random } from 'meteor/random';
 import { get } from 'lodash';
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 import crypto from 'crypto';
 
 console.log('Loading mobile authentication middleware...');
@@ -36,7 +37,7 @@ WebApp.connectHandlers.use(mobileConfig.apiPrefix, (req, res, next) => {
     
     try {
       // Verify JWT token
-      const decoded = jwt.verify(token, mobileConfig.jwtSecret, { algorithms: ['HS256'] });
+      const decoded = tokenSigner.verifyJwt(token, mobileConfig.jwtSecret, { algorithms: ['HS256'] });
       
       // Check if token is in database (not revoked)
       const tokenRecord = MobileTokens.findOne({ 
@@ -160,7 +161,7 @@ WebApp.connectHandlers.use(`${mobileConfig.apiPrefix}/auth/refresh`, async (req,
     }
     
     // Verify refresh token
-    const decoded = jwt.verify(refreshToken, mobileConfig.jwtSecret, { algorithms: ['HS256'] });
+    const decoded = tokenSigner.verifyJwt(refreshToken, mobileConfig.jwtSecret, { algorithms: ['HS256'] });
     
     // Check if refresh token is valid
     const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
@@ -182,7 +183,7 @@ WebApp.connectHandlers.use(`${mobileConfig.apiPrefix}/auth/refresh`, async (req,
     }
     
     // Generate new access token
-    const accessToken = jwt.sign({
+    const accessToken = tokenSigner.signJwt({
       userId: user._id,
       deviceId: decoded.deviceId,
       platform: decoded.platform,
@@ -230,7 +231,7 @@ WebApp.connectHandlers.use(`${mobileConfig.apiPrefix}/auth/logout`, async (req, 
     }
     
     const token = authHeader.substring(7);
-    const decoded = jwt.verify(token, mobileConfig.jwtSecret, { algorithms: ['HS256'] });
+    const decoded = tokenSigner.verifyJwt(token, mobileConfig.jwtSecret, { algorithms: ['HS256'] });
     
     // Revoke all tokens for this device
     MobileTokens.update({
@@ -276,12 +277,12 @@ async function generateMobileTokens(user, deviceInfo) {
   };
   
   // Generate access token
-  const accessToken = jwt.sign(tokenData, mobileConfig.jwtSecret, {
+  const accessToken = tokenSigner.signJwt(tokenData, mobileConfig.jwtSecret, {
     expiresIn: mobileConfig.tokenExpiration
   });
   
   // Generate refresh token
-  const refreshToken = jwt.sign({
+  const refreshToken = tokenSigner.signJwt({
     ...tokenData,
     type: 'refresh'
   }, mobileConfig.jwtSecret, {

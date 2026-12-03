@@ -9,6 +9,7 @@ import { Meteor } from 'meteor/meteor';
 import { fetch } from 'meteor/fetch';
 import { get } from 'lodash';
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
 import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 
@@ -61,7 +62,7 @@ Meteor.ServerMethods.define('rfc7523.generateJwtAssertion', {
     };
 
     // Sign with private key
-    const assertion = jwt.sign(jwtPayload, privateKey, {
+    const assertion = tokenSigner.signJwt(jwtPayload, privateKey, {
       algorithm: 'RS384',
       header: {
         typ: 'JWT',

@@ -25,6 +25,7 @@
 // this file MAY revert to clean ESM `export` + named imports. See memory
 // dual-context-lib-must-be-cjs. Confirm the CI node version before reverting.
 const jwt = require('jsonwebtoken');
+const tokenSigner = require('./TokenSigner.js');
 const { createPublicKey } = require('crypto');
 const { isSafeOutboundUrl, safeFetch } = require('./outboundUrlGuard.js');
 
@@ -125,7 +126,7 @@ async function verifyClientAssertionSignature({ client, clientAssertion, fetchIm
   try {
     // Pin the algorithm to the (already whitelisted) header alg; jwt.verify
     // enforces exp when present.
-    const payload = jwt.verify(clientAssertion, pem, { algorithms: [alg] });
+    const payload = tokenSigner.verifyJwt(clientAssertion, pem, { algorithms: [alg] });
     return { verified: true, payload };
   } catch (verifyError) {
     return { verified: false, reason: verifyError && verifyError.message ? verifyError.message : 'signature verification failed' };

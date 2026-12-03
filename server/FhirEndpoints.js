@@ -27,6 +27,7 @@ import OAuthServerConfig from './OAuthServer.js';
 
 
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 import forge from 'node-forge';
 
 import { Bundle } from '../imports/lib/schemas/SimpleSchemas/Bundles'
@@ -349,7 +350,7 @@ async function signProvenance(record){
   }
 
   if(privateKey){
-    var token = jwt.sign(JSON.stringify(record), privateKey, { algorithm: 'RS256'})
+    var token = tokenSigner.signJwt(JSON.stringify(record), privateKey, { algorithm: 'RS256'})
 
     let provenanceRecord = {
       resourceType: "Provenance",                  

@@ -18,6 +18,7 @@ import pvutils from 'pvutils';
 import fs from 'fs';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 import forge from 'node-forge';
 // Default-import + destructure (the CJS module is module.exports, not ESM named
 // exports — matches imports/lib/loggerRedact.js usage).
@@ -675,7 +676,7 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                 }
               }
             } else {
-              jwt.verify(softwareStatement, combinedSoftwareStatementPem, { algorithms: ['RS256'] }, async function(error, verifiedJwt){
+              tokenSigner.verifyJwt(softwareStatement, combinedSoftwareStatementPem, { algorithms: ['RS256'] }, async function(error, verifiedJwt){
                 if (error) {
                   log.error('JWT verification error', { error: error.message });
                   if (!res.headersSent){
@@ -1275,7 +1276,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         }
 
         try {
-          tokenResponse.id_token = jwt.sign(idTokenPayload, privateKey, { algorithm: 'RS256' });
+          tokenResponse.id_token = tokenSigner.signJwt(idTokenPayload, privateKey, { algorithm: 'RS256' });
         } catch (idTokenError) {
           log.error('Error signing id_token for refresh', { error: idTokenError.message });
         }
@@ -1542,7 +1543,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         try {
           log.debug('Signing id_token with RS256 algorithm...');
           log.debug('id_token payload', { sub: idTokenPayload.sub, iss: idTokenPayload.iss, aud: idTokenPayload.aud });
-          returnPayload.data.id_token = jwt.sign(idTokenPayload, privateKey, { algorithm: 'RS256' });
+          returnPayload.data.id_token = tokenSigner.signJwt(idTokenPayload, privateKey, { algorithm: 'RS256' });
           log.debug('id_token signed successfully', { length: returnPayload.data.id_token.length });
         } catch (idTokenError) {
           log.error('Error signing id_token', { error: idTokenError.message, stack: idTokenError.stack, keyPresent: !!privateKey });
@@ -1716,7 +1717,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         }
         softwareStatementPem = certificateCheck.certificatePem;
 
-        jwt.verify(client_assertion, softwareStatementPem, { algorithms: ['RS256'] }, async (error, verifiedJwt) => {
+        tokenSigner.verifyJwt(client_assertion, softwareStatementPem, { algorithms: ['RS256'] }, async (error, verifiedJwt) => {
           if (!error) {
             try {
               if (!(await persistIssuedTokens())) { return; }

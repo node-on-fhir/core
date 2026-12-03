@@ -4,6 +4,7 @@ import { Meteor } from 'meteor/meteor';
 import { WebApp } from 'meteor/webapp';
 import { get } from 'lodash';
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 
 // Authentication middleware for different authentication modes
 export const AuthMiddleware = {
@@ -136,7 +137,7 @@ export const AuthMiddleware = {
         const token = authHeader.substring(7);
         
         try {
-          const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
+          const decoded = tokenSigner.verifyJwt(token, jwtSecret, { algorithms: ['HS256'] });
           req.jwtAuth = decoded;
           req.userId = decoded.sub || decoded.userId;
           
@@ -318,7 +319,7 @@ export const AuthMiddleware = {
     const mobileSecret = get(Meteor, 'settings.private.accounts.mobileSecret');
     
     try {
-      return jwt.verify(token, mobileSecret, { algorithms: ['HS256'] });
+      return tokenSigner.verifyJwt(token, mobileSecret, { algorithms: ['HS256'] });
     } catch (error) {
       throw new Error('Invalid mobile token');
     }
@@ -335,7 +336,7 @@ export const AuthMiddleware = {
       iat: Math.floor(Date.now() / 1000)
     };
 
-    return jwt.sign(payload, jwtSecret, { expiresIn });
+    return tokenSigner.signJwt(payload, jwtSecret, { expiresIn });
   },
 
   validateAPIKey(apiKey) {

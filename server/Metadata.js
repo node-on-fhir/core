@@ -15,6 +15,7 @@ import ServerMethods from '/imports/lib/ServerMethods.js';
 let fhirPath = get(Meteor, 'settings.private.fhir.fhirPath', 'baseR4');
 
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 
 import forge from 'node-forge';
 var pki = forge.pki;
@@ -695,7 +696,7 @@ const MetadataServerMethods = {
       }
 
       try {
-        response.signed_metadata = jwt.sign(metadataToSign, privateKey, {
+        response.signed_metadata = tokenSigner.signJwt(metadataToSign, privateKey, {
           algorithm: 'RS256',
           header: {
             alg: 'RS256',

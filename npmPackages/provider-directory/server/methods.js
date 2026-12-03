@@ -8,6 +8,7 @@ import forge from 'node-forge';
 
 let pki = forge.pki;
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 
 import ndjsonParser from 'ndjson-parse';
 
@@ -190,16 +191,16 @@ const __pdMethods = {
             throw new Meteor.Error('feature-disabled', 'JWT signing is not configured: set Meteor.settings.private.x509.privateKey');
         }
 
-        jwt.sign(jwtPayload, privateKeyPem.trim(), {
-            algorithm: 'RS256',
-        }, function(error, token){
-            if(error){
-                log.error('JWT signing failed', { message: error.message });
-            }
-            if(token){
-                result.token = token;
-            }
-        });
+        // Signed synchronously through the token module. (The earlier
+        // callback form returned before the callback had run, so the caller
+        // received an empty result.)
+        try {
+            result.token = tokenSigner.signJwt(jwtPayload, privateKeyPem.trim(), {
+                algorithm: 'RS256',
+            });
+        } catch (error) {
+            log.error('JWT signing failed', { message: error.message });
+        }
 
         return result;
     },
