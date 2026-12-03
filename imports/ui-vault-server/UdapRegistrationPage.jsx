@@ -172,66 +172,24 @@ function UdapRegistrationPage(props){
         jwtHeader.x5c.push(certificate);
       }
 
-      let generateAndSignJwtUrl = Meteor.absoluteUrl() + 'generateAndSignJwt';
-      console.log('generateAndSignJwtUrl', generateAndSignJwtUrl);
-
-      // HTTP.post(generateAndSignJwtUrl, {
-      //   headers: {},
-      //   data: {
-      //     jwtHeader: jwtHeader,
-      //     jwtPayload: jwtPayload
-      //   }
-      // }, function(error, signResult){
-      //   if(error){
-      //     console.error('error', error);
-      //   }
-      //   if(signResult){
-      //     console.log('signResult', signResult);
-
-      //     // if we have a certificate from the server, we can begin constructing the JWT header
-      //     // note:  may want to move this server side
-      //     if(get(signResult, 'data.token')){
-      //       setToken(get(signResult, 'data.token'));
-      //     }            
-      //   }
-      // })
-
+      // The server signs through the udapCore.signJwt method (signed-in admin
+      // or sysadmin only). The server sets the algorithm itself and keeps only
+      // typ, kid and x5c from this header.
       let jwtObject = {
         jwtHeader: jwtHeader,
         jwtPayload: jwtPayload
       }
 
-      console.log('jwtObject', jwtObject)
-
       try {
+        const signResult = await Meteor.rpc('udapCore.signJwt', jwtObject);
 
-        const signResultString = await fetch(generateAndSignJwtUrl, {
-          method: 'post',
-          mode: 'cors',
-          cache: 'no-cache',
-          credentials: 'same-origin',
-          redirect: 'follow',
-          referrerPolicy: 'no-referrer',
-          headers: new Headers({'Content-Type': 'application/json'}),
-          body: JSON.stringify(jwtObject)
-        });
-
-        const signResult = await signResultString.json();
-  
-        if(signResult){
-          console.log('signResult', signResult);
-  
-          // if we have a certificate from the server, we can begin constructing the JWT header
-          // note:  may want to move this server side
-          if(get(signResult, 'data.token')){
-            setToken(get(signResult, 'data.token'));
-          }            
+        if(get(signResult, 'token')){
+          setToken(get(signResult, 'token'));
         } else {
           console.error('Unable to sign JWT token');
         }
-  
       } catch (error) {
-        console.log(error);
+        console.error('Unable to sign JWT token', get(error, 'reason', get(error, 'message')));
       }
 
 
