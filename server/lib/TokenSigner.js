@@ -327,10 +327,92 @@ function exportPublicJwk(key) {
   };
 }
 
+// ---- one key, one algorithm ----------------------------------------------
+
+const EC_CURVE_ALGORITHMS = { 'P-256': 'ES256', 'P-384': 'ES384', 'P-521': 'ES512' };
+
+// May a token whose header names `algorithm` be verified with this JWK?
+// A key answers to one algorithm (or, for an RSA key that names none, to the
+// RSA signature family only):
+//   - a JWK with an `alg` member accepts exactly that algorithm;
+//   - AKP (ML-DSA) keys must carry `alg` and accept exactly that parameter set;
+//   - RSA keys accept RS* / PS*; EC keys accept the ES* of their curve;
+//   - symmetric keys, and anything unrecognised, accept nothing here.
+// This is what stops a token from naming one key's kid while claiming another
+// algorithm.
+function jwkAcceptsAlgorithm(jwk, algorithm) {
+  if (!jwk || typeof jwk !== 'object' || typeof algorithm !== 'string' || algorithm.length === 0) {
+    return false;
+  }
+  if (jwk.kty === 'AKP') {
+    return isMlDsa(jwk.alg) && jwk.alg === algorithm;
+  }
+  if (jwk.kty === 'RSA') {
+    if (!/^(RS|PS)(256|384|512)$/.test(algorithm)) {
+      return false;
+    }
+    return typeof jwk.alg === 'string' ? jwk.alg === algorithm : true;
+  }
+  if (jwk.kty === 'EC') {
+    if (EC_CURVE_ALGORITHMS[jwk.crv] !== algorithm) {
+      return false;
+    }
+    return typeof jwk.alg === 'string' ? jwk.alg === algorithm : true;
+  }
+  return false;
+}
+
+// Verify a token against a JWK Set ({ keys: [...] }): pick the key the header
+// names by `kid` (or the only key when there is no kid), require that key to
+// be bound to the header's algorithm, then verify. options.algorithms is
+// required, as for verifyJwt. Returns the payload or throws.
+function verifyJwtWithJwks(token, jwks, options) {
+  const algorithms = options && options.algorithms;
+  if (!Array.isArray(algorithms) || algorithms.length === 0) {
+    throw new jwt.JsonWebTokenError('verifyJwt requires options.algorithms (a non-empty list, never "none")');
+  }
+  const compact = readHeader(token);
+  if (!compact) {
+    throw new jwt.JsonWebTokenError('jwt malformed');
+  }
+  const header = compact.header;
+  if (typeof header.alg !== 'string' || !algorithms.includes(header.alg)) {
+    throw new jwt.JsonWebTokenError('invalid algorithm');
+  }
+  const keys = jwks && Array.isArray(jwks.keys) ? jwks.keys.filter(function(key) { return key && typeof key === 'object'; }) : [];
+  if (keys.length === 0) {
+    throw new jwt.JsonWebTokenError('no key to verify with');
+  }
+  let jwk;
+  if (header.kid !== undefined) {
+    jwk = keys.find(function(key) { return key.kid === header.kid; });
+    if (!jwk) {
+      throw new jwt.JsonWebTokenError('no key matches kid ' + String(header.kid));
+    }
+  } else if (keys.length === 1) {
+    jwk = keys[0];
+  } else {
+    throw new jwt.JsonWebTokenError('the token has no kid and the key set has several keys');
+  }
+  if (!jwkAcceptsAlgorithm(jwk, header.alg)) {
+    throw new jwt.JsonWebTokenError('the key is not bound to algorithm ' + header.alg);
+  }
+  if (jwk.kty === 'AKP') {
+    return verifyJwt(token, { kty: jwk.kty, alg: jwk.alg, pub: jwk.pub }, Object.assign({}, options, { algorithms: [header.alg] }));
+  }
+  let pem;
+  try {
+    pem = crypto.createPublicKey({ key: jwk, format: 'jwk' }).export({ type: 'spki', format: 'pem' });
+  } catch (keyError) {
+    throw new jwt.JsonWebTokenError('the key could not be read');
+  }
+  return verifyJwt(token, pem, Object.assign({}, options, { algorithms: [header.alg] }));
+}
+
 // Decode without verifying. The result proves nothing about who made the
 // token; it is for reading a header or claim before choosing how to verify.
 function decodeJwt(token, options) {
   return jwt.decode(token, options);
 }
 
-module.exports = { ML_DSA_ALGORITHMS, signJwt, verifyJwt, decodeJwt, mlDsaAlgorithmOf, importMlDsaKey, akpThumbprint, exportPublicJwk };
+module.exports = { ML_DSA_ALGORITHMS, signJwt, verifyJwt, verifyJwtWithJwks, jwkAcceptsAlgorithm, decodeJwt, mlDsaAlgorithmOf, importMlDsaKey, akpThumbprint, exportPublicJwk };

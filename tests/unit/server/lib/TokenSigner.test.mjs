@@ -484,3 +484,106 @@ test('AKP JWK: import', async function(t) {
     assert.equal(mlDsaAlgorithmOf(rsa.publicKey), null);
   });
 });
+
+// --- 3.8: a key is bound to one algorithm; verifying against a JWK Set
+
+const { jwkAcceptsAlgorithm, verifyJwtWithJwks } = require('../../../../server/lib/TokenSigner.js');
+
+const rsaJwk = Object.assign(nodeCrypto.createPublicKey(rsa.publicKey).export({ format: 'jwk' }), { kid: 'rsa-1' });
+const rsaPinnedJwk = Object.assign({}, rsaJwk, { kid: 'rsa-384', alg: 'RS384' });
+const ecJwk = Object.assign(generateKeys('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' }), { kid: 'ec-1' });
+const akp65 = exportPublicJwk(mlDsa['ML-DSA-65'].privateKey);
+const akp87 = exportPublicJwk(mlDsa['ML-DSA-87'].privateKey);
+const keySet = { keys: [rsaJwk, rsaPinnedJwk, ecJwk, akp65, akp87] };
+const BOTH_FAMILIES = ['RS256', 'RS384', 'ES256', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
+
+test('jwkAcceptsAlgorithm: each key answers to its own algorithm family only', function() {
+  assert.equal(jwkAcceptsAlgorithm(rsaJwk, 'RS256'), true);
+  assert.equal(jwkAcceptsAlgorithm(rsaJwk, 'PS384'), true);
+  assert.equal(jwkAcceptsAlgorithm(rsaJwk, 'ML-DSA-65'), false);
+  assert.equal(jwkAcceptsAlgorithm(rsaJwk, 'ES256'), false);
+  assert.equal(jwkAcceptsAlgorithm(rsaJwk, 'HS256'), false);
+  assert.equal(jwkAcceptsAlgorithm(rsaJwk, 'none'), false);
+  // a JWK that names its algorithm accepts exactly that one
+  assert.equal(jwkAcceptsAlgorithm(rsaPinnedJwk, 'RS384'), true);
+  assert.equal(jwkAcceptsAlgorithm(rsaPinnedJwk, 'RS256'), false);
+  assert.equal(jwkAcceptsAlgorithm(ecJwk, 'ES256'), true);
+  assert.equal(jwkAcceptsAlgorithm(ecJwk, 'ES384'), false);
+  assert.equal(jwkAcceptsAlgorithm(ecJwk, 'RS256'), false);
+  // AKP: exactly the parameter set in the JWK; an AKP JWK without alg accepts nothing
+  assert.equal(jwkAcceptsAlgorithm(akp65, 'ML-DSA-65'), true);
+  assert.equal(jwkAcceptsAlgorithm(akp65, 'ML-DSA-87'), false);
+  assert.equal(jwkAcceptsAlgorithm(akp65, 'RS256'), false);
+  assert.equal(jwkAcceptsAlgorithm({ kty: 'AKP', pub: akp65.pub }, 'ML-DSA-65'), false);
+  assert.equal(jwkAcceptsAlgorithm({ kty: 'oct', k: 'c2VjcmV0' }, 'HS256'), false);
+  assert.equal(jwkAcceptsAlgorithm(null, 'RS256'), false);
+  assert.equal(jwkAcceptsAlgorithm(rsaJwk, undefined), false);
+});
+
+test('verifyJwtWithJwks: tokens of both families verify against one key set', function() {
+  const classic = signJwt({ sub: 'rsa' }, rsa.privateKey, { algorithm: 'RS256', keyid: 'rsa-1' });
+  const postQuantum = signJwt({ sub: 'pq' }, mlDsa['ML-DSA-65'].privateKey, { algorithm: 'ML-DSA-65', keyid: akp65.kid });
+  assert.equal(verifyJwtWithJwks(classic, keySet, { algorithms: BOTH_FAMILIES }).sub, 'rsa');
+  assert.equal(verifyJwtWithJwks(postQuantum, keySet, { algorithms: BOTH_FAMILIES }).sub, 'pq');
+});
+
+test('kid/alg mismatch is rejected', async function(t) {
+  await t.test('an ML-DSA header pointing at the RSA key\'s kid', function() {
+    const token = signJwt({ sub: 'x' }, mlDsa['ML-DSA-65'].privateKey, { algorithm: 'ML-DSA-65', keyid: 'rsa-1' });
+    assert.throws(function() { verifyJwtWithJwks(token, keySet, { algorithms: BOTH_FAMILIES }); }, /not bound to|algorithm/);
+  });
+
+  await t.test('an RS256 header pointing at an ML-DSA key\'s kid', function() {
+    const token = signJwt({ sub: 'x' }, rsa.privateKey, { algorithm: 'RS256', keyid: akp65.kid });
+    assert.throws(function() { verifyJwtWithJwks(token, keySet, { algorithms: BOTH_FAMILIES }); }, /not bound to|algorithm/);
+  });
+
+  await t.test('an ML-DSA-65 token presented under the ML-DSA-87 key\'s kid, and the reverse', function() {
+    const as87 = signJwt({ sub: 'x' }, mlDsa['ML-DSA-65'].privateKey, { algorithm: 'ML-DSA-65', keyid: akp87.kid });
+    assert.throws(function() { verifyJwtWithJwks(as87, keySet, { algorithms: BOTH_FAMILIES }); }, /not bound to|algorithm/);
+    const as65 = signJwt({ sub: 'x' }, mlDsa['ML-DSA-87'].privateKey, { algorithm: 'ML-DSA-87', keyid: akp65.kid });
+    assert.throws(function() { verifyJwtWithJwks(as65, keySet, { algorithms: BOTH_FAMILIES }); }, /not bound to|algorithm/);
+  });
+
+  await t.test('a key pinned to RS384 does not verify an RS256 token made with the same key', function() {
+    const token = signJwt({ sub: 'x' }, rsa.privateKey, { algorithm: 'RS256', keyid: 'rsa-384' });
+    assert.throws(function() { verifyJwtWithJwks(token, keySet, { algorithms: BOTH_FAMILIES }); }, /not bound to|algorithm/);
+    const right = signJwt({ sub: 'x' }, rsa.privateKey, { algorithm: 'RS384', keyid: 'rsa-384' });
+    assert.equal(verifyJwtWithJwks(right, keySet, { algorithms: BOTH_FAMILIES }).sub, 'x');
+  });
+
+  await t.test('a header whose alg was rewritten after signing', function() {
+    const token = signJwt({ sub: 'x' }, mlDsa['ML-DSA-65'].privateKey, { algorithm: 'ML-DSA-65', keyid: akp65.kid });
+    const parts = token.split('.');
+    parts[0] = Buffer.from(JSON.stringify({ alg: 'ML-DSA-87', typ: 'JWT', kid: akp65.kid })).toString('base64url');
+    assert.throws(function() { verifyJwtWithJwks(parts.join('.'), keySet, { algorithms: BOTH_FAMILIES }); });
+  });
+});
+
+test('verifyJwtWithJwks: key selection and the caller\'s algorithm list', async function(t) {
+  await t.test('unknown kid', function() {
+    const token = signJwt({ sub: 'x' }, rsa.privateKey, { algorithm: 'RS256', keyid: 'nobody' });
+    assert.throws(function() { verifyJwtWithJwks(token, keySet, { algorithms: BOTH_FAMILIES }); }, /no key/);
+  });
+
+  await t.test('no kid: only when the set has exactly one key', function() {
+    const token = signJwt({ sub: 'x' }, mlDsa['ML-DSA-65'].privateKey, { algorithm: 'ML-DSA-65' });
+    assert.equal(verifyJwtWithJwks(token, { keys: [akp65] }, { algorithms: BOTH_FAMILIES }).sub, 'x');
+    assert.throws(function() { verifyJwtWithJwks(token, keySet, { algorithms: BOTH_FAMILIES }); }, /kid/);
+  });
+
+  await t.test('the caller must list the algorithm', function() {
+    const token = signJwt({ sub: 'x' }, mlDsa['ML-DSA-65'].privateKey, { algorithm: 'ML-DSA-65', keyid: akp65.kid });
+    assert.throws(function() { verifyJwtWithJwks(token, keySet, { algorithms: ['RS256'] }); }, /invalid algorithm/);
+    assert.throws(function() { verifyJwtWithJwks(token, keySet, {}); }, /requires options.algorithms/);
+  });
+
+  await t.test('wrong key under the right kid, an empty set, and a malformed token', function() {
+    const forged = signJwt({ sub: 'x' }, generateKeys('ml-dsa-65').privateKey, { algorithm: 'ML-DSA-65', keyid: akp65.kid });
+    assert.throws(function() { verifyJwtWithJwks(forged, keySet, { algorithms: BOTH_FAMILIES }); }, /invalid signature/);
+    const token = signJwt({ sub: 'x' }, rsa.privateKey, { algorithm: 'RS256', keyid: 'rsa-1' });
+    assert.throws(function() { verifyJwtWithJwks(token, { keys: [] }, { algorithms: BOTH_FAMILIES }); });
+    assert.throws(function() { verifyJwtWithJwks(token, undefined, { algorithms: BOTH_FAMILIES }); });
+    assert.throws(function() { verifyJwtWithJwks('not.a.token', keySet, { algorithms: BOTH_FAMILIES }); });
+  });
+});

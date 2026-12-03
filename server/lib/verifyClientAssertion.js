@@ -33,7 +33,8 @@ const { isSafeOutboundUrl, safeFetch } = require('./outboundUrlGuard.js');
 // HS* family — a client_assertion is proof-of-possession of a PRIVATE key, so
 // symmetric/none algorithms are never valid here and allowing them opens
 // alg-confusion / downgrade attacks.
-const ALLOWED_ALGS = ['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512', 'PS256', 'PS384', 'PS512'];
+// ML-DSA (RFC 9964) is accepted beside the classic algorithms.
+const ALLOWED_ALGS = ['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512', 'PS256', 'PS384', 'PS512', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
 
 // Resolve a client's JWKS: inline `client.jwks` wins; otherwise fetch
 // `client.jwks_uri`. Returns { keys: [...] } or null. fetchImpl is injectable
@@ -116,17 +117,29 @@ async function verifyClientAssertionSignature({ client, clientAssertion, fetchIm
     return { verified: false, reason: 'client_assertion header has no kid and client publishes multiple keys' };
   }
 
-  let pem;
-  try {
-    pem = createPublicKey({ key: jwk, format: 'jwk' }).export({ type: 'spki', format: 'pem' });
-  } catch (keyError) {
-    return { verified: false, reason: 'client public key could not be parsed' };
+  // A key answers to one algorithm: the header may not name this key's kid
+  // while claiming an algorithm of another family or parameter set.
+  if (!tokenSigner.jwkAcceptsAlgorithm(jwk, alg)) {
+    return { verified: false, reason: `the selected key is not bound to algorithm ${alg}` };
+  }
+
+  // An ML-DSA (AKP) key is handed to the token module as its public JWK; the
+  // classic key types are converted to PEM as before.
+  let verificationKey;
+  if (jwk.kty === 'AKP') {
+    verificationKey = { kty: jwk.kty, alg: jwk.alg, pub: jwk.pub };
+  } else {
+    try {
+      verificationKey = createPublicKey({ key: jwk, format: 'jwk' }).export({ type: 'spki', format: 'pem' });
+    } catch (keyError) {
+      return { verified: false, reason: 'client public key could not be parsed' };
+    }
   }
 
   try {
-    // Pin the algorithm to the (already whitelisted) header alg; jwt.verify
-    // enforces exp when present.
-    const payload = tokenSigner.verifyJwt(clientAssertion, pem, { algorithms: [alg] });
+    // Pin the algorithm to the (already whitelisted) header alg; the token
+    // module enforces exp when present.
+    const payload = tokenSigner.verifyJwt(clientAssertion, verificationKey, { algorithms: [alg] });
     return { verified: true, payload };
   } catch (verifyError) {
     return { verified: false, reason: verifyError && verifyError.message ? verifyError.message : 'signature verification failed' };

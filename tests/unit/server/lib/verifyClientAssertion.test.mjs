@@ -201,3 +201,75 @@ test('does not fetch a jwks_uri whose hostname resolves to a private address', a
   assert.equal(result.verified, false);
   assert.equal(fetched, false);
 });
+
+// --- 3.8: ML-DSA client assertions, and a key answers to one algorithm only
+
+import { generateKeyPairSync as generatePqKeys } from 'node:crypto';
+import { createRequire as createPqRequire } from 'node:module';
+const pqRequire = createPqRequire(import.meta.url);
+const pqSigner = pqRequire('../../../../server/lib/TokenSigner.js');
+
+function pqClient(algorithm) {
+  const keys = generatePqKeys(algorithm.toLowerCase());
+  const jwk = pqSigner.exportPublicJwk(keys.privateKey);
+  return { keys, jwk };
+}
+function pqAssertion(privateKey, algorithm, kid, extra) {
+  const now = Math.floor(Date.now() / 1000);
+  return pqSigner.signJwt(Object.assign({ iss: 'pq-client', sub: 'pq-client', aud: 'https://ehr.example/oauth/token', jti: 'j-' + now + '-' + Math.random(), iat: now, exp: now + 120 }, extra || {}), privateKey, { algorithm, keyid: kid });
+}
+
+for (const algorithm of ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']) {
+  test('accepts a client assertion signed with ' + algorithm + ' against the client\'s AKP key', async () => {
+    const { keys, jwk } = pqClient(algorithm);
+    const result = await verifyClientAssertionSignature({ client: { _id: 'pq-client', jwks: { keys: [jwk] } }, clientAssertion: pqAssertion(keys.privateKey, algorithm, jwk.kid) });
+    assert.equal(result.verified, true, result.reason);
+    assert.equal(result.payload.iss, 'pq-client');
+  });
+}
+
+test('an ML-DSA assertion is rejected when signed by another key, or altered', async () => {
+  const { keys, jwk } = pqClient('ML-DSA-65');
+  const other = generatePqKeys('ml-dsa-65');
+  const forged = await verifyClientAssertionSignature({ client: { _id: 'pq-client', jwks: { keys: [jwk] } }, clientAssertion: pqAssertion(other.privateKey, 'ML-DSA-65', jwk.kid) });
+  assert.equal(forged.verified, false);
+  const good = pqAssertion(keys.privateKey, 'ML-DSA-65', jwk.kid);
+  const parts = good.split('.');
+  parts[1] = Buffer.from(JSON.stringify({ iss: 'someone-else', sub: 'someone-else' })).toString('base64url');
+  const altered = await verifyClientAssertionSignature({ client: { _id: 'pq-client', jwks: { keys: [jwk] } }, clientAssertion: parts.join('.') });
+  assert.equal(altered.verified, false);
+});
+
+test('a kid is bound to one algorithm: cross-family and cross-parameter-set headers are rejected', async () => {
+  const rsaKeys = makeKeypair('kid-rsa');
+  const pq65 = pqClient('ML-DSA-65');
+  const pq87 = pqClient('ML-DSA-87');
+  const client = { _id: 'pq-client', jwks: { keys: [rsaKeys.publicJwk, pq65.jwk, pq87.jwk] } };
+
+  // ML-DSA header naming the RSA key
+  let result = await verifyClientAssertionSignature({ client, clientAssertion: pqAssertion(pq65.keys.privateKey, 'ML-DSA-65', 'kid-rsa') });
+  assert.equal(result.verified, false);
+  assert.match(result.reason, /not bound to/);
+
+  // RSA header naming the ML-DSA key
+  result = await verifyClientAssertionSignature({ client, clientAssertion: signAssertion(rsaKeys.privateKey, pq65.jwk.kid) });
+  assert.equal(result.verified, false);
+  assert.match(result.reason, /not bound to/);
+
+  // ML-DSA-65 token under the ML-DSA-87 key's kid
+  result = await verifyClientAssertionSignature({ client, clientAssertion: pqAssertion(pq65.keys.privateKey, 'ML-DSA-65', pq87.jwk.kid) });
+  assert.equal(result.verified, false);
+  assert.match(result.reason, /not bound to/);
+
+  // and each key still verifies its own tokens
+  assert.equal((await verifyClientAssertionSignature({ client, clientAssertion: signAssertion(rsaKeys.privateKey, 'kid-rsa') })).verified, true);
+  assert.equal((await verifyClientAssertionSignature({ client, clientAssertion: pqAssertion(pq87.keys.privateKey, 'ML-DSA-87', pq87.jwk.kid) })).verified, true);
+});
+
+test('an expired ML-DSA assertion is rejected', async () => {
+  const { keys, jwk } = pqClient('ML-DSA-44');
+  const now = Math.floor(Date.now() / 1000);
+  const result = await verifyClientAssertionSignature({ client: { _id: 'pq-client', jwks: { keys: [jwk] } }, clientAssertion: pqAssertion(keys.privateKey, 'ML-DSA-44', jwk.kid, { iat: now - 600, exp: now - 60 }) });
+  assert.equal(result.verified, false);
+  assert.match(result.reason, /expired/);
+});
