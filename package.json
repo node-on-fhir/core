@@ -21,6 +21,9 @@
     "extensions/merkalis/kastoria-core/ranged-index",
     "extensions/merkalis/kastoria-core/versioned-named-roots"
   ],
+  "engines": {
+    "node": ">=24.7.0"
+  },
   "scripts": {
     "start": "meteor run",
     "test": "meteor test --once --driver-package meteortesting:mocha",

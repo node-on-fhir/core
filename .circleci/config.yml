@@ -163,7 +163,7 @@ jobs:
         type: string
         default: "@node-on-fhir/reference-app,@node-on-fhir/us-core,@node-on-fhir/pacio-core"
     docker:
-      - image: cimg/node:20.11.0-browsers
+      - image: cimg/node:24.22.3-browsers
         environment:
           CIRCLE_ARTIFACTS: /tmp/circleci-artifacts
           CIRCLE_TEST_REPORTS: /tmp/circleci-test-results
@@ -625,7 +625,7 @@ jobs:
   # `npm test` in their own per-repo CI.
   lib-unit-tests:
     docker:
-      - image: cimg/node:20.11.0
+      - image: cimg/node:24.22.3
     resource_class: small
     steps:
       - checkout
@@ -732,7 +732,7 @@ jobs:
   # found on the sweep's first run, burn-down tracked there).
   rpc-method-tests:
     docker:
-      - image: cimg/node:20.11.0
+      - image: cimg/node:24.22.3
         environment:
           TZ: "America/Chicago"
           NODE_ENV: test
@@ -865,7 +865,7 @@ jobs:
   # violation or a11y test failure. See scripts/a11y-ci.js.
   accessibility-gate:
     docker:
-      - image: cimg/node:20.11.0
+      - image: cimg/node:24.22.3
     resource_class: medium
     steps:
       - checkout
@@ -892,7 +892,7 @@ jobs:
   # `git clone && npm install && meteor run` takes; this one does.
   onboarding:
     docker:
-      - image: cimg/node:20.11.0
+      - image: cimg/node:24.22.3
     resource_class: medium
     steps:
       - checkout
