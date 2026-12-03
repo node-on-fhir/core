@@ -329,13 +329,7 @@ if(Meteor.isServer){
             return body;
         },
         async generateAndSignJwt(jwtObject){
-            console.log("--------------------------------------------------------------")
-            console.log("Signing JWT...")
-            console.log("")
-            console.log('jwtHeader', get(jwtObject, 'jwtHeader'));
-            console.log('jwtPayload', get(jwtObject, 'jwtPayload'));
-            console.log("")
-
+            // Neither the payload nor the signed token is logged.
             let result = {};
 
             let privateKeyPem = get(Meteor, 'settings.private.x509.privateKey');
@@ -349,26 +343,18 @@ if(Meteor.isServer){
                 header: signingRole.buildSignedHeader(get(jwtObject, 'jwtHeader'), 'RS256')
             }, function(error, token){
                 if(error){
-                    console.error('error', error)
+                    log.error('JWT signing failed', { message: error.message });
                 }
                 if(token){
-                    console.log('token', token)
                     result.token = token;
                 }
             });
-            console.log("--------------------------------------------------------------")
+            log.info('JWT signed with the server key', { signed: Boolean(result.token) });
             return result;
         },
         decodeJwt: function(encodedJwt){
-            console.log("--------------------------------------------------------------")
-            console.log("Decoding JWT...")
-            console.log("")
-            console.log('encodedJwt', encodedJwt);
-            console.log("")
-
+            // The token and its claims are not logged.
             let decoded = jwt.decode(encodedJwt, {complete: true});
-            console.log("decoded", decoded)
-            console.log("--------------------------------------------------------------")
             return decoded;
         },
         generateClientAssertionJwt: function(clientId, audience, privateKeyPem, expiresIn = 300){
@@ -376,11 +362,7 @@ if(Meteor.isServer){
             // Used when Node On FHIR acts as a client connecting to external FHIR servers (Epic, Cerner, etc.)
             // This is for backend service-to-service authentication without user interaction
             
-            console.log("--------------------------------------------------------------")
-            console.log("Generating Client Assertion JWT...")
-            console.log("Client ID:", clientId);
-            console.log("Audience:", audience);
-            console.log("Expires In:", expiresIn, "seconds");
+            log.info('generating client assertion', { clientId: clientId, audience: audience, expiresIn: expiresIn });
             
             const jwtPayload = {
                 iss: clientId,        // Issuer is our client ID
@@ -409,16 +391,14 @@ if(Meteor.isServer){
                 }
                 
                 const signedJwt = jwt.sign(jwtPayload, privateKey.trim(), jwtOptions);
-                console.log("Generated JWT:", signedJwt);
-                console.log("--------------------------------------------------------------")
-                
+
                 return {
                     jwt: signedJwt,
                     payload: jwtPayload,
                     header: jwtOptions.header
                 };
             } catch (error) {
-                console.error('Error generating client assertion JWT:', error);
+                log.error('client assertion generation failed', { message: error.message });
                 throw new Meteor.Error('jwt-generation-failed', 'Failed to generate client assertion JWT: ' + error.message);
             }
         },
@@ -509,9 +489,6 @@ if(Meteor.isServer){
 
                 var certificatePem = "";
 
-                console.log('privateKey', privateKey)
-                console.log('publicKey', publicKey)
-
                 let cert = pki.createCertificate();
 
                 cert.publicKey = publicKey;
@@ -542,12 +519,10 @@ if(Meteor.isServer){
                 cert.setIssuer(attrs);
                 cert.sign(privateKey);
 
-                console.log('cert', cert);
-
                 certificatePem = pki.certificateToPem(cert);
-                console.log('certificatePem', certificatePem)
+                log.info('certificate generated from the server key pair');
             } else {
-                console.error('No private key found in settings.private.x509.privateKey')
+                log.error('certificate not generated: no key configured', { setting: 'settings.private.x509' });
             }
 
             return certificatePem;
@@ -640,6 +615,8 @@ if(Meteor.isServer){
         aliases: aliasIfFree('generateAndSignJwt'),
         // Signs with the server key: signed-in admin or sysadmin only.
         requireAuth: true,
+        // Params (the JWT payload) are kept out of the rpc log.
+        sensitive: true,
         schemaObject: {
             type: 'object',
             properties: { jwtHeader: { type: 'object' }, jwtPayload: { type: 'object' } }
@@ -652,8 +629,10 @@ if(Meteor.isServer){
     ServerMethods.define('udapCore.decodeJwt', {
         description: 'Decode a JWT (header and payload) without verifying the signature',
         aliases: aliasIfFree('decodeJwt'),
-        // Public by pre-migration design: pure decode utility, no secrets involved.
+        // Public by pre-migration design: pure decode utility.
         requireAuth: false,
+        // The token being decoded is kept out of the rpc log.
+        sensitive: true,
         positionalParams: ['encodedJwt'],
         schemaObject: {
             type: 'object',
@@ -672,6 +651,8 @@ if(Meteor.isServer){
         // client id and audience must match a settings.public.smartOnFhir
         // entry. See docs/SIGNING-CONFIGURATION.md.
         requireAuth: false,
+        // Params can carry a caller-supplied private key: kept out of the rpc log.
+        sensitive: true,
         positionalParams: ['clientId', 'audience', 'privateKeyPem', 'expiresIn'],
         schemaObject: {
             type: 'object',

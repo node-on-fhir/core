@@ -1067,8 +1067,8 @@ function ServerConfigurationPage(props){
     });
   }
   function generateKeys(){
+    // Generated keys are shown in the page only, never written to the console.
     let keys = pki.rsa.generateKeyPair(2048);
-    console.log('keys', keys)
 
     var publicKeyText = pki.publicKeyToPem(keys.publicKey);
     console.log('publicKeyText', JSON.stringify(publicKeyText))
@@ -1076,8 +1076,6 @@ function ServerConfigurationPage(props){
     setPublicKeyText(JSON.stringify(publicKeyText))
 
     var privateKeyText = pki.privateKeyToPem(keys.privateKey);
-    console.log('privateKeyText', JSON.stringify(privateKeyText));
-
     setPrivateKeyText(JSON.stringify(privateKeyText))
 
     // Flag that keys need to be saved to server before cert generation

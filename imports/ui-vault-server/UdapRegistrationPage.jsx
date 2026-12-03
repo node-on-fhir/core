@@ -395,8 +395,8 @@ function UdapRegistrationPage(props){
 
   }
   function generateKeys(){
+    // Generated keys are shown in the page only, never written to the console.
     let keys = pki.rsa.generateKeyPair(2048);
-    console.log('keys', keys)
 
     var publicKeyPem = pki.publicKeyToPem(keys.publicKey);
     console.log('publicKeyPem', JSON.stringify(publicKeyPem))
@@ -404,8 +404,6 @@ function UdapRegistrationPage(props){
     setPublicKeyPem(JSON.stringify(publicKeyPem))
 
     var privateKeyPem = pki.privateKeyToPem(keys.privateKey);
-    console.log('privateKeyPem', JSON.stringify(privateKeyPem))
-
     setPrivateKeyPem(JSON.stringify(privateKeyPem))
 
   }

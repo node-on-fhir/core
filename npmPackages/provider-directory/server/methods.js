@@ -140,8 +140,6 @@ const __pdMethods = {
         var certificatePem = "";
 
         if(privateKey){
-            console.log('privateKey', privateKey)
-            console.log('publicKey', publicKey)
 
             let cert = pki.createCertificate();
 
@@ -182,23 +180,21 @@ const __pdMethods = {
         return certificatePem;
     },
     generateAndSignJwt: async function(jwtPayload){
-        console.log("Signing certificate...")
-        console.log('jwtPayload', jwtPayload);
-
+        // Neither the payload, the key nor the signed token is logged.
         let result = {};
 
         let privateKeyPem = get(Meteor, 'settings.private.x509.privateKey');
-        console.log('privateKeyPem')   
-        console.log(privateKeyPem)            
+        if (!privateKeyPem) {
+            throw new Meteor.Error('feature-disabled', 'JWT signing is not configured: set Meteor.settings.private.x509.privateKey');
+        }
 
         jwt.sign(jwtPayload, privateKeyPem.trim(), {
             algorithm: 'RS256',
         }, function(error, token){
             if(error){
-                console.error('error', error)
+                log.error('JWT signing failed', { message: error.message });
             }
             if(token){
-                console.log('token', token)
                 result.token = token;
             }
         });
@@ -513,7 +509,9 @@ Meteor.ServerMethods.define('udap.signJwt', {
   description: 'Sign a JWT payload with the server x509 key (UDAP software statements)',
   aliases: aliasIfFree('generateAndSignJwt'),
   // Signs with the server key: signed-in admin or sysadmin only.
-  requireAuth: true
+  requireAuth: true,
+  // Params (the JWT payload) are kept out of the rpc log.
+  sensitive: true
 }, async function(params, context){
   await requireSigningRole(context);
   return await __pdMethods.generateAndSignJwt(params);
