@@ -89,6 +89,7 @@ let fhirPath = get(Meteor, 'settings.private.fhir.fhirPath');
 import { InboundRequests } from '/imports/lib/schemas/SimpleSchemas/InboundRequests';
 import inboundRequestRedaction from '/server/lib/inboundRequestRedaction.js';
 import tokenClientAuthentication from '/server/lib/tokenClientAuthentication.js';
+import authorizationCodeRules from '/server/lib/authorizationCodeRules.js';
 import requestBodyLimit from '/server/lib/requestBodyLimit.js';
 
 
@@ -806,6 +807,11 @@ async function handleAuthorize(req, res, method) {
 
         const newAuthorizationCode = Random.id();
         client.authorization_code = newAuthorizationCode;
+        // When the code was issued and for which redirect_uri: it is valid
+        // for ten minutes and only with that redirect_uri
+        // (server/lib/authorizationCodeRules.js).
+        delete client.authorization_code_redirect_uri;
+        Object.assign(client, authorizationCodeRules.codeIssueFields(new Date(), redirectUri));
 
         // Store SMART 2.x context for token exchange
         if (requestedScope) {
@@ -827,7 +833,11 @@ async function handleAuthorize(req, res, method) {
 
         delete client._document;
         delete client._super_;
-        await OAuthClients._collection.updateAsync({ _id: client._id }, { $set: client });
+        const authorizeUpdate = { $set: client };
+        if (!client.authorization_code_redirect_uri) {
+          authorizeUpdate.$unset = { authorization_code_redirect_uri: '' };
+        }
+        await OAuthClients._collection.updateAsync({ _id: client._id }, authorizeUpdate);
 
         if (redirectUri) {
           if (Array.isArray(client.redirect_uris) && client.redirect_uris.includes(redirectUri)) {
@@ -1064,6 +1074,18 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
 
     log.debug('Found client for refresh token', { client_id: clientWithRefreshToken.client_id });
 
+    // A revoked or expired authorization cannot be refreshed
+    // (server/lib/authorizationCodeRules.js).
+    const refreshCheck = authorizationCodeRules.checkRefresh({ client: clientWithRefreshToken, now: new Date() });
+    if (!refreshCheck.ok) {
+      log.error('Refresh token refused', { client_id: clientWithRefreshToken.client_id, reason: refreshCheck.description });
+      res.status(refreshCheck.status).json({
+        "error": refreshCheck.error,
+        "error_description": refreshCheck.description
+      });
+      return;
+    }
+
     // Generate new access token and refresh token
     let newAccessToken = Random.id();
     let newRefreshToken = Random.id();
@@ -1152,7 +1174,11 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
 
   // Handle standard authorization_code grant type (user-interactive flow)
   let authCode = get(req.query, 'code') || get(req.body, 'code');
-  let authorizedClient = await OAuthClients.findOneAsync({ authorization_code: authCode });
+  // Only a non-empty string can be a code: an absent or non-string value must
+  // never be used as a query (it would match records that hold no code).
+  let authorizedClient = (typeof authCode === 'string' && authCode.length > 0)
+    ? await OAuthClients.findOneAsync({ authorization_code: authCode })
+    : null;
   log.debug('authorizedClient', { found: !!authorizedClient, client_id: authorizedClient && authorizedClient.client_id });
 
   if (authorizedClient) {
@@ -1186,6 +1212,26 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
       return;
     }
     log.debug('Client authentication successful', { via: clientAuthentication.via });
+
+    // The code must be fresh and presented with the redirect_uri it was
+    // issued for (server/lib/authorizationCodeRules.js).
+    const codeRedemption = authorizationCodeRules.checkCodeRedemption({
+      client: authorizedClient,
+      now: new Date(),
+      redirectUri: get(req.query, 'redirect_uri') || get(req.body, 'redirect_uri')
+    });
+    if (!codeRedemption.ok) {
+      log.error('Authorization code refused', { authorizedClientId: authorizedClient._id, reason: codeRedemption.description });
+      if (!res.headersSent) {
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(codeRedemption.status).json({
+          error: codeRedemption.error,
+          error_description: codeRedemption.description
+        }).end();
+      }
+      return;
+    }
 
     // PKCE Validation (RFC 7636 / SMART App Launch 2.x / ONC g(10) 9.18.03)
     // If code_challenge was provided during authorization, code_verifier MUST be validated
@@ -1271,10 +1317,31 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     // sent, so a request that fails client-assertion verification below
     // leaves nothing behind.
     let issuedTokensPersisted = false;
+    // The same write clears the authorization code, and only succeeds while
+    // the record still holds that code: a code is redeemed once, even when two
+    // requests race.
     const persistIssuedTokens = async function() {
-      if (issuedTokensPersisted) { return; }
-      await OAuthClients.updateAsync({ _id: updatedAuthorizedClient._id }, { $set: updatedAuthorizedClient });
+      if (issuedTokensPersisted) { return true; }
+      const clearedFields = {};
+      authorizationCodeRules.FIELDS_CLEARED_ON_REDEMPTION.forEach(function(field) {
+        delete updatedAuthorizedClient[field];
+        clearedFields[field] = '';
+      });
+      const modified = await OAuthClients.updateAsync(
+        { _id: updatedAuthorizedClient._id, authorization_code: authCode },
+        { $set: updatedAuthorizedClient, $unset: clearedFields }
+      );
+      if (modified !== 1) {
+        log.error('Authorization code was already redeemed', { authorizedClientId: updatedAuthorizedClient._id });
+        if (!res.headersSent) {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(400).json({ error: 'invalid_grant', error_description: 'Authorization code has already been used' }).end();
+        }
+        return false;
+      }
       issuedTokensPersisted = true;
+      return true;
     };
 
     // Build token response per SMART App Launch 2.x / 170.315(g)(10) AUT-PAT-35
@@ -1461,7 +1528,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         }
 
         log.debug('SMART asymmetric - JWT verified successfully');
-        await persistIssuedTokens();
+        if (!(await persistIssuedTokens())) { return; }
         // Success - return token response
         if (!res.headersSent) {
           res.setHeader('Content-Type', 'application/json');
@@ -1513,7 +1580,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         jwt.verify(client_assertion, softwareStatementPem, { algorithms: ['RS256'] }, async (error, verifiedJwt) => {
           if (!error) {
             try {
-              await persistIssuedTokens();
+              if (!(await persistIssuedTokens())) { return; }
             } catch (persistError) {
               log.error('UDAP flow - storing the issued tokens failed', { message: persistError.message });
               if (!res.headersSent){
@@ -1553,7 +1620,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
       // Standard OAuth/SMART flow (Basic auth or no client_assertion)
       // This handles both non-UDAP servers and UDAP-capable servers with Basic auth clients
       // Required headers per 170.315(g)(10) AUT-PAT-35
-      await persistIssuedTokens();
+      if (!(await persistIssuedTokens())) { return; }
       if (!res.headersSent){
         log.debug('Standard OAuth flow - returning token response');
         log.debug('Response Headers', { headers: res.getHeaders() });
@@ -1877,6 +1944,8 @@ ServerMethods.define('oauth.completeWithPatient', {
     // Update client with patient context and authorization code
     const updateFields = {
       authorization_code: authorizationCode,
+      // Valid for ten minutes and only with this redirect_uri.
+      ...authorizationCodeRules.codeIssueFields(new Date(), redirectUri),
       patient_id: patientFhirId || patientId,  // Use FHIR ID if available
       launch_type: 'standalone',
       requested_scope: scope || client.scope
