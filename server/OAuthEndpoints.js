@@ -93,6 +93,9 @@ import authorizationCodeRules from '/server/lib/authorizationCodeRules.js';
 import clientAssertionClaims from '/server/lib/clientAssertionClaims.js';
 import patientAuthorizationRules from '/server/lib/patientAuthorizationRules.js';
 import authorizeRules from '/server/lib/authorizeRules.js';
+import introspectionAccess from '/server/lib/introspectionAccess.js';
+import basicAuthSecrets from '/server/lib/basicAuthSecrets.js';
+import { resolveRpcAuth } from '/server/rpc/RpcAuth.js';
 import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
 import requestBodyLimit from '/server/lib/requestBodyLimit.js';
 
@@ -1677,6 +1680,44 @@ WebApp.handlers.get("/authorizations/manage", async (req, res) => {
 });
 
 
+// Who is calling the introspection endpoint (server/lib/introspectionAccess.js):
+// a registered client proving itself with its secret (Basic), the holder of an
+// active access token (Bearer), or a signed-in admin or sysadmin (Bearer login
+// token). Returns null for anyone else.
+async function identifyIntrospectionCaller(req) {
+  const authorization = get(req, 'headers.authorization', '');
+
+  const basicCredentials = tokenClientAuthentication.parseBasicCredentials(authorization);
+  if (basicCredentials) {
+    let callingClient = await OAuthClients.findOneAsync({ _id: basicCredentials.clientId });
+    if (!callingClient) {
+      callingClient = await OAuthClients.findOneAsync({ client_id: basicCredentials.clientId });
+    }
+    if (callingClient && basicAuthSecrets.storedSecretMatches(basicCredentials.clientSecret, callingClient.client_secret)) {
+      return { kind: 'client', recordId: callingClient._id };
+    }
+    return null;
+  }
+
+  if (typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
+    const bearer = authorization.substring(7).trim();
+    if (!bearer) {
+      return null;
+    }
+    const holder = await OAuthClients.findOneAsync({ access_token: bearer });
+    if (holder) {
+      const active = introspectionAccess.accessTokenIsActive(holder, new Date(), get(Meteor, 'settings.private.fhir.tokenTimeout', 86400));
+      return active ? { kind: 'token-holder', recordId: holder._id } : null;
+    }
+    // Otherwise a Meteor login token: only an administrator may introspect.
+    const rpcAuth = await resolveRpcAuth(req);
+    if (get(rpcAuth, 'via') === 'loginToken' && get(rpcAuth, 'userId') && await userIsAdminOrSysadmin(rpcAuth.userId)) {
+      return { kind: 'admin', userId: rpcAuth.userId };
+    }
+  }
+  return null;
+}
+
 // Token Introspection Endpoint (RFC 7662 / ONC g(10) 9.20.2)
 // POST /authorizations/introspect - Introspect an access token or refresh token
 WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
@@ -1696,7 +1737,17 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
 
   log.debug('Token introspection request', { tokenPrefix: token ? token.substring(0, 8) + '...' : 'none', tokenTypeHint });
 
-  if (!token) {
+  // RFC 7662 section 2.1: the caller must authenticate. Without that, anyone
+  // holding (or guessing at) a token value could read its scope and patient.
+  const introspectionCaller = await identifyIntrospectionCaller(req);
+  if (!introspectionCaller) {
+    log.warn('Token introspection refused: caller is not authenticated');
+    res.setHeader('WWW-Authenticate', 'Basic realm="introspection", Bearer');
+    res.status(401).json({ error: 'invalid_client', error_description: 'Introspection requires client credentials, an active access token or an administrator login' }).end();
+    return;
+  }
+
+  if (!token || typeof token !== 'string') {
     // RFC 7662: If token is missing, return inactive
     log.debug('Token introspection - no token provided, returning inactive');
     res.status(200).json({ active: false }).end();
@@ -1727,6 +1778,14 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
   if (!client) {
     // Token not found - return inactive
     log.debug('Token introspection - token not found, returning inactive');
+    res.status(200).json({ active: false }).end();
+    return;
+  }
+
+  // A caller learns only about tokens that are theirs (an administrator about
+  // any); for anything else the answer is the same as for an unknown token.
+  if (!introspectionAccess.mayDescribeToken(introspectionCaller, client._id)) {
+    log.debug('Token introspection - token does not belong to the caller, returning inactive', { callerKind: introspectionCaller.kind });
     res.status(200).json({ active: false }).end();
     return;
   }
