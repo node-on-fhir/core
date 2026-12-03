@@ -90,6 +90,7 @@ import { InboundRequests } from '/imports/lib/schemas/SimpleSchemas/InboundReque
 import inboundRequestRedaction from '/server/lib/inboundRequestRedaction.js';
 import tokenClientAuthentication from '/server/lib/tokenClientAuthentication.js';
 import authorizationCodeRules from '/server/lib/authorizationCodeRules.js';
+import clientAssertionClaims from '/server/lib/clientAssertionClaims.js';
 import requestBodyLimit from '/server/lib/requestBodyLimit.js';
 
 
@@ -1004,10 +1005,56 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
           return;
         }
 
+        // Claims of the verified assertion (RFC 7523 / SMART Backend
+        // Services): audience is this token endpoint, lifetime at most five
+        // minutes, jti present (server/lib/clientAssertionClaims.js).
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        const claimsCheck = clientAssertionClaims.validateAssertionClaims({
+          payload: assertionCheck.payload,
+          clientIds: [registeredClient._id, registeredClient.client_id],
+          expectedAudiences: [Meteor.absoluteUrl() + get(Meteor, 'settings.private.fhir.security.tokenEndpoint', 'oauth/token')],
+          nowSeconds: nowSeconds
+        });
+        if (!claimsCheck.ok) {
+          log.warn('client_credentials assertion claims rejected', { clientId: clientId, reason: claimsCheck.description });
+          res.status(claimsCheck.status).json({
+            "error": claimsCheck.error,
+            "error_description": claimsCheck.description
+          });
+          return;
+        }
+
+        // The granted scope is the requested scope cut down to what the
+        // client is registered for; the registration itself is not changed.
+        const scopeGrant = clientAssertionClaims.grantScopes(get(req.body, 'scope'), registeredClient.scope);
+        if (!scopeGrant.ok) {
+          log.warn('client_credentials scope rejected', { clientId: clientId, reason: scopeGrant.description });
+          res.status(scopeGrant.status).json({
+            "error": scopeGrant.error,
+            "error_description": scopeGrant.description
+          });
+          return;
+        }
+        let scopes = scopeGrant.scope;
+
+        // Replay protection: the jti is recorded on the client's record in a
+        // write that only matches while that jti is absent. Entries past their
+        // exp are pruned first.
+        const replayGuard = clientAssertionClaims.jtiReplayGuard(registeredClient._id, claimsCheck.jti, claimsCheck.exp, nowSeconds);
+        await OAuthClients.updateAsync(replayGuard.prune.selector, replayGuard.prune.modifier);
+        const jtiRecorded = await OAuthClients.updateAsync(replayGuard.record.selector, replayGuard.record.modifier);
+        if (jtiRecorded !== 1) {
+          log.warn('client_credentials assertion replayed', { clientId: clientId });
+          res.status(401).json({
+            "error": "invalid_client",
+            "error_description": "client_assertion has already been used"
+          });
+          return;
+        }
+
         // Generate access token for the client
         let access_token = Random.id();
-        let scopes = get(req.body, 'scope', registeredClient.scope || 'system/*.read');
-        
+
         // Update client record with new access token
         await OAuthClients.updateAsync(
           { _id: registeredClient._id },
@@ -1015,8 +1062,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
             $set: {
               access_token: access_token,
               access_token_created_at: new Date(),
-              scope: scopes,
-              requested_scope: scopes  // Also update requested_scope for consistency with BulkData.js
+              requested_scope: scopes  // read by the resource servers (FhirAuth, BulkData)
             }
           }
         );

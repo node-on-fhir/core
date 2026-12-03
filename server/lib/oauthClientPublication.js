@@ -30,7 +30,8 @@ const SECRET_FIELDS = [
   'nonce',
   'launch_context',
   'tokens',
-  'secrets'
+  'secrets',
+  'used_assertion_jtis'
 ];
 
 // Mongo `fields` projection for the publication, or null for "publish nothing".
