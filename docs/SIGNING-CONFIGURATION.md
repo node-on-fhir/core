@@ -96,3 +96,34 @@ HONEYCOMB_TEST_SIGNING_ROUTE=true meteor run --settings <settings file>
 The variable is ignored when `NODE_ENV=production`. When enabled, the request
 must carry `Authorization: Bearer <login token>` for an `admin` or `sysadmin`.
 The application does not use this route.
+
+## Inbound Provenance signatures
+
+A Provenance resource can carry a signature (`signature[0].data`, a compact
+JWS, RS256) over the record it vouches for. The server acts on that signed
+record only when the signature verifies against a key it trusts:
+
+- its own public key, `settings.private.x509.publicKey`, and
+- any PEM public keys listed in `settings.private.fhir.provenanceTrustedPublicKeys`.
+
+```json
+{
+  "private": {
+    "fhir": {
+      "provenanceTrustedPublicKeys": [
+        "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"
+      ]
+    }
+  }
+}
+```
+
+With no trusted key configured, nothing verifies.
+
+| Input | Signature verifies | Signature does not verify |
+|---|---|---|
+| `POST [base]/Provenance` | The Provenance is stored. Its signed payload is also stored if it is an Organization, Practitioner, PractitionerRole, Location, Endpoint, HealthcareService, OrganizationAffiliation, InsurancePlan or Network and no record with that id exists. | The Provenance is stored; the payload is not acted on. |
+| `x-provenance` request header | The header's Provenance is stored. | The header is ignored; the request carries on. |
+
+Public keys are not secrets, but treat the list as a trust decision: every key
+on it can create directory records on this server.
