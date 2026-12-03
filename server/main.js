@@ -17,6 +17,11 @@ import pqcSmokeCheck from './lib/pqcSmokeCheck.js';
 // means this host cannot sign or verify the post-quantum tokens.
 pqcSmokeCheck.reportPqcSmokeCheck(LoggerModule.Logger.for('PqcSmokeCheck'));
 
+// ML-DSA signing keys from settings.private.mlDsa.keys: which purposes have a
+// key (purpose, algorithm and kid only), and any entry that could not be used.
+import { reportMlDsaKeys } from './lib/mlDsaKeyStore.js';
+reportMlDsaKeys();
+
 // Log immediately to see if we're reaching this point
 log.info('==========================================================================================');
 log.info('Starting server initialization...', { TEST_RUN: process.env.TEST_RUN, ENABLE_SYNCED_CRON: process.env.ENABLE_SYNCED_CRON });

@@ -181,3 +181,48 @@ the statement's `iss` must be one of them.
 Trust anchors are public certificates, not secrets, but the list decides who
 can register as a UDAP client: add a certificate authority only when you
 mean to trust every client it issues to.
+
+## ML-DSA (post-quantum) signing keys
+
+The server can sign with ML-DSA (FIPS 204; JOSE algorithms `ML-DSA-44`,
+`ML-DSA-65`, `ML-DSA-87` from RFC 9964) as well as with its RSA key. ML-DSA
+needs Node 24.7 or later; the server logs a `post-quantum smoke check` line at
+start-up that says whether its runtime has it.
+
+ML-DSA keys live in settings beside `private.x509`, **one key per purpose**:
+
+```json
+{
+  "private": {
+    "x509": { "...": "the existing RSA key and certificate" },
+    "mlDsa": {
+      "keys": {
+        "oauth":      { "algorithm": "ML-DSA-87", "privateKey": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n" },
+        "auditEvent": { "algorithm": "ML-DSA-87", "privateKey": "..." },
+        "provenance": { "algorithm": "ML-DSA-87", "privateKey": "..." }
+      }
+    }
+  }
+}
+```
+
+| Purpose | Signs |
+|---|---|
+| `oauth` | OAuth / OpenID Connect tokens issued by this server |
+| `auditEvent` | AuditEvent signatures |
+| `provenance` | Provenance signatures |
+
+- `privateKey` is a PKCS#8 PEM. An ML-DSA private key in this form is short
+  (the 32-byte seed). `privateJwk`, an `AKP` JWK that includes `priv`, is
+  accepted instead.
+- `algorithm` is optional. When present it must match the key, which catches
+  a key pasted under the wrong entry.
+- A purpose that is left out has no ML-DSA key; nothing else changes.
+- The same key under two purposes is refused for both. A signature made for
+  one purpose must never verify as another's.
+- These are secrets. Keep them in a settings file that is not committed, the
+  same as `private.x509.privateKey`. They are never stored in the database.
+
+At start-up the server logs one line per loaded key with its purpose,
+algorithm and `kid` (the RFC 9964 thumbprint of the public key), and a warning
+for any entry it could not use. It never logs the key.
