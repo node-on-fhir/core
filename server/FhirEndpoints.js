@@ -14,6 +14,7 @@ import { SearchParametersEngine } from './SearchParametersEngine.js';
 import patientCompartmentModule from './lib/patientCompartment.js';
 const { isCompartmentExempt, recordMatchesCompartment, buildPatientCompartmentQuery } = patientCompartmentModule;
 import writeSanitizationModule from './lib/writeSanitization.js';
+import inboundRequestRedaction from './lib/inboundRequestRedaction.js';
 const { governSecurityLabels } = writeSanitizationModule;
 
 import { get, has, set, unset, cloneDeep, capitalize, findIndex, countBy } from 'lodash';
@@ -306,21 +307,30 @@ let containerAccessTokenOverride = get(Meteor, 'settings.private.fhir.accessToke
 
 
 async function logToInboundQueue(request){
-  log.debug('request.query', request.query);
-  log.debug('request.params', request.params);
-  log.debug('request.headers', request.headers);
+  // Credentials (authorization headers, secrets, tokens, codes, assertions)
+  // are replaced before the request is logged or stored.
+  const redacted = inboundRequestRedaction.redactInboundRequest({
+    method: get(request, 'method'),
+    url: get(request, 'url'),
+    body: get(request, 'body'),
+    query: get(request, 'query'),
+    originalUrl: get(request, 'originalUrl'),
+    headers: get(request, 'headers')
+  });
+  log.debug('inbound request', { method: redacted.method, url: redacted.url, query: redacted.query, params: get(request, 'params'), headers: redacted.headers });
 
   if(get(Meteor, 'settings.private.fhir.inboundQueue') === true){
-    log.trace('Inbound request', request);
     if(typeof InboundRequests === "object"){
       await InboundRequests.insertAsync({
         date: new Date(),
-        method: get(request, 'method'),
-        url: get(request, 'url'),
-        body: get(request, 'body'),
-        originalUrl: get(request, 'originalUrl'),
-        headers: get(request, 'headers')
+        method: redacted.method,
+        url: redacted.url,
+        body: redacted.body,
+        originalUrl: redacted.originalUrl,
+        headers: redacted.headers
       });
+    } else {
+      log.debug('inbound queue is on but the InboundRequests collection is not available here; request not stored');
     }
   }
 

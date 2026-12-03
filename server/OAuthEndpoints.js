@@ -71,12 +71,15 @@ OAuthServerConfig.oauthserver = new OAuthServer({
 OAuthServerConfig.collections.accessToken = accessTokenCollection;
 OAuthServerConfig.collections.client = clientsCollection;
 
+// App-wide body size limit: 50 MB unless settings.private.fhir.maxRequestBodySize
+// names another size (server/lib/requestBodyLimit.js).
+const requestBodyLimitSetting = requestBodyLimit.resolveBodyLimit(get(Meteor, 'settings.private.fhir.maxRequestBodySize'));
 WebApp.handlers.use(bodyParser.json({
-  limit: '1000mb',
+  limit: requestBodyLimitSetting,
   extended: false
 }));
 WebApp.handlers.use(bodyParser.urlencoded({
-  limit: '1000mb',
+  limit: requestBodyLimitSetting,
   extended: false
 }));
 
@@ -84,20 +87,24 @@ WebApp.handlers.use(bodyParser.urlencoded({
 let fhirPath = get(Meteor, 'settings.private.fhir.fhirPath');
 
 import { InboundRequests } from '/imports/lib/schemas/SimpleSchemas/InboundRequests';
+import inboundRequestRedaction from '/server/lib/inboundRequestRedaction.js';
+import requestBodyLimit from '/server/lib/requestBodyLimit.js';
 
 
 export async function saveToInboundTrafficLog(request) {
   if (get(Meteor, 'settings.private.fhir.inboundQueue') === true) {
     process.env.EXHAUSTIVE && log.debug('Inbound request', { collection: !!InboundRequests });
     if (InboundRequests) {
-      let resultId = await InboundRequests.insertAsync({
-        date: new Date(),
+      // Credentials (authorization headers, secrets, tokens, codes,
+      // assertions) are replaced before the record is stored.
+      const redacted = inboundRequestRedaction.redactInboundRequest({
         method: get(request, 'method'),
         url: get(request, 'url'),
         body: get(request, 'body'),
         query: get(request, 'query'),
         headers: get(request, 'headers')
       });
+      let resultId = await InboundRequests.insertAsync(Object.assign({ date: new Date() }, redacted));
       log.debug('Inbound request saved to InboundRequests collection', { resultId });
     }
   }
