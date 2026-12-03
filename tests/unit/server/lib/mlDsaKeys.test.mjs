@@ -134,3 +134,52 @@ test('describeMlDsaKeys gives purposes, algorithms and kids only', function() {
   assert.equal(text.includes(privatePem.split('\n')[1]), false);
   assert.equal(typeof seed, 'string');
 });
+
+// --- 3.6b: generating keys as a settings snippet
+
+const { DEFAULT_NEW_KEY_ALGORITHM, generateMlDsaSettingsSnippet } = require('../../../../server/lib/mlDsaKeys.js');
+
+test('generated snippet: one fresh ML-DSA-87 key per purpose by default, and it loads', function() {
+  assert.equal(DEFAULT_NEW_KEY_ALGORITHM, 'ML-DSA-87');
+  const generated = generateMlDsaSettingsSnippet();
+  assert.deepEqual(Object.keys(generated.snippet), ['mlDsa']);
+  assert.deepEqual(Object.keys(generated.snippet.mlDsa.keys), ['oauth', 'auditEvent', 'provenance']);
+  assert.deepEqual(generated.keys.map(function(key) { return key.purpose + ' ' + key.algorithm; }), ['oauth ML-DSA-87', 'auditEvent ML-DSA-87', 'provenance ML-DSA-87']);
+
+  // round trip: what an operator pastes under "private" loads with no problems
+  const pasted = JSON.parse(JSON.stringify({ x509: { publicKey: 'existing' }, mlDsa: generated.snippet.mlDsa }));
+  const loaded = loadMlDsaKeys(pasted);
+  assert.deepEqual(loaded.problems, []);
+  for (const key of generated.keys) {
+    assert.equal(loaded.keys[key.purpose].kid, key.kid);
+    assert.equal(loaded.keys[key.purpose].algorithm, 'ML-DSA-87');
+  }
+  // three different keys
+  assert.equal(new Set(generated.keys.map(function(key) { return key.kid; })).size, 3);
+});
+
+test('generated snippet: the public summary carries no key material', function() {
+  const generated = generateMlDsaSettingsSnippet({ algorithm: 'ML-DSA-65' });
+  const summary = JSON.stringify(generated.keys);
+  assert.equal(/PRIVATE|BEGIN|priv/.test(summary), false);
+  for (const purpose of Object.keys(generated.snippet.mlDsa.keys)) {
+    const body = generated.snippet.mlDsa.keys[purpose].privateKey.split('\n')[1];
+    assert.equal(summary.includes(body), false);
+  }
+});
+
+test('generated snippet: algorithm and purposes can be chosen; every call makes new keys', function() {
+  const small = generateMlDsaSettingsSnippet({ algorithm: 'ML-DSA-44', purposes: ['provenance', 'auditEvent'] });
+  assert.deepEqual(Object.keys(small.snippet.mlDsa.keys), ['auditEvent', 'provenance']);
+  assert.equal(loadMlDsaKeys(small.snippet).keys.auditEvent.algorithm, 'ML-DSA-44');
+  const again = generateMlDsaSettingsSnippet({ algorithm: 'ML-DSA-44', purposes: ['auditEvent'] });
+  assert.notEqual(again.keys[0].kid, small.keys[0].kid);
+});
+
+test('generated snippet: bad options are refused', function() {
+  assert.throws(function() { generateMlDsaSettingsSnippet({ algorithm: 'RS256' }); }, /algorithm/);
+  assert.throws(function() { generateMlDsaSettingsSnippet({ algorithm: 'ml-dsa-87' }); }, /algorithm/);
+  assert.throws(function() { generateMlDsaSettingsSnippet({ purposes: [] }); }, /purposes/);
+  assert.throws(function() { generateMlDsaSettingsSnippet({ purposes: ['everything'] }); }, /purposes/);
+  assert.throws(function() { generateMlDsaSettingsSnippet({ purposes: 'oauth' }); }, /purposes/);
+});

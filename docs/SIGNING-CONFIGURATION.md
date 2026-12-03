@@ -226,3 +226,24 @@ ML-DSA keys live in settings beside `private.x509`, **one key per purpose**:
 At start-up the server logs one line per loaded key with its purpose,
 algorithm and `kid` (the RFC 9964 thumbprint of the public key), and a warning
 for any entry it could not use. It never logs the key.
+
+### Generating ML-DSA keys
+
+On the server-configuration page (`/server-configuration`), the card
+**Post-quantum signing keys (ML-DSA)** generates one key per purpose on the
+server and shows them once, as the `mlDsa` block to paste under `private`.
+Choose the parameter set first (ML-DSA-87 by default), copy the snippet into a
+settings file that is not committed, and restart the server. The page needs
+the `admin` or `sysadmin` role.
+
+The server does not keep the generated keys: they are not stored in the
+database and not written to the log (the log records the purpose, algorithm
+and `kid` of each). If the snippet is lost, generate new keys.
+
+The same thing from a script, with an administrator's login token:
+
+```bash
+curl -s -X POST "$ROOT_URL/api/rpc" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $LOGIN_TOKEN" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"serverConfiguration.generateMlDsaKeys","params":{"algorithm":"ML-DSA-87"}}'
+```

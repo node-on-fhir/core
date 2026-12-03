@@ -109,4 +109,38 @@ function describeMlDsaKeys(loaded) {
   };
 }
 
-module.exports = { ML_DSA_KEY_PURPOSES, loadMlDsaKeys, describeMlDsaKeys };
+// New ML-DSA keys default to the largest parameter set.
+const DEFAULT_NEW_KEY_ALGORITHM = 'ML-DSA-87';
+
+// Generate a fresh key for each purpose and return them as the settings
+// snippet an operator pastes beside `private.x509`. The keys exist only in
+// the returned value: nothing here stores or logs them.
+//   options.algorithm — ML-DSA-44 | ML-DSA-65 | ML-DSA-87 (default ML-DSA-87)
+//   options.purposes  — a subset of ML_DSA_KEY_PURPOSES (default: all)
+// Returns { snippet: { mlDsa: { keys: {...} } }, keys: [{ purpose, algorithm, kid }] }.
+function generateMlDsaSettingsSnippet(options) {
+  const algorithm = (options && options.algorithm) || DEFAULT_NEW_KEY_ALGORITHM;
+  if (!tokenSigner.ML_DSA_ALGORITHMS.includes(algorithm)) {
+    throw new Error('algorithm must be one of ' + tokenSigner.ML_DSA_ALGORITHMS.join(', '));
+  }
+  const requested = options && options.purposes !== undefined ? options.purposes : ML_DSA_KEY_PURPOSES;
+  if (!Array.isArray(requested) || requested.length === 0 || requested.some(function(purpose) { return !ML_DSA_KEY_PURPOSES.includes(purpose); })) {
+    throw new Error('purposes must be a non-empty list drawn from ' + ML_DSA_KEY_PURPOSES.join(', '));
+  }
+  const purposes = ML_DSA_KEY_PURPOSES.filter(function(purpose) { return requested.includes(purpose); });
+
+  const crypto = require('crypto');
+  const snippet = { mlDsa: { keys: {} } };
+  const keys = [];
+  purposes.forEach(function(purpose) {
+    const pair = crypto.generateKeyPairSync(algorithm.toLowerCase());
+    snippet.mlDsa.keys[purpose] = {
+      algorithm: algorithm,
+      privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' })
+    };
+    keys.push({ purpose: purpose, algorithm: algorithm, kid: tokenSigner.akpThumbprint(pair.publicKey) });
+  });
+  return { snippet: snippet, keys: keys };
+}
+
+module.exports = { ML_DSA_KEY_PURPOSES, DEFAULT_NEW_KEY_ALGORITHM, loadMlDsaKeys, describeMlDsaKeys, generateMlDsaSettingsSnippet };

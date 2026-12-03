@@ -12,6 +12,7 @@
 import React, { useState, useEffect } from 'react';
 import { Random } from 'meteor/random'
 import { getDemographicPolicy } from '/imports/lib/MedicalPolicies';
+import { MlDsaKeyGeneratorCard } from '/imports/ui-vault-server/MlDsaKeyGeneratorCard.jsx';
 
 import { useFormik, FormikErrors } from 'formik';
 
@@ -2108,6 +2109,7 @@ function ServerConfigurationPage(props){
                 { serverPublicCertElems }
                 { generateKeyElems }
                 { generateCertElems }
+                <MlDsaKeyGeneratorCard />
 
                 <Card sx={{ width: '100%', mb: 2 }}>
                   <CardHeader
