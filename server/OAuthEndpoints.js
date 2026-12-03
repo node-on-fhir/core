@@ -88,6 +88,7 @@ let fhirPath = get(Meteor, 'settings.private.fhir.fhirPath');
 
 import { InboundRequests } from '/imports/lib/schemas/SimpleSchemas/InboundRequests';
 import inboundRequestRedaction from '/server/lib/inboundRequestRedaction.js';
+import tokenClientAuthentication from '/server/lib/tokenClientAuthentication.js';
 import requestBodyLimit from '/server/lib/requestBodyLimit.js';
 
 
@@ -642,10 +643,14 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
       const oauthClientRecord = {
         ...pick(req.body, DYNAMIC_REGISTRATION_METADATA_FIELDS),
         resourceType: 'OAuthClient',
-        client_secret: client_secret,
         verified: false,
         created_at: new Date()
       };
+      // A public client has no secret: the field is left out (a null fails
+      // schema validation, which made every public registration a 500).
+      if (client_secret) {
+        oauthClientRecord.client_secret = client_secret;
+      }
 
       const clientId = await OAuthClients.insertAsync(oauthClientRecord);
 
@@ -1151,53 +1156,36 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
   log.debug('authorizedClient', { found: !!authorizedClient, client_id: authorizedClient && authorizedClient.client_id });
 
   if (authorizedClient) {
-    // Client ID Validation (ONC g(10) 9.17.04 / AUT-PAT-18)
-    // Validate that the client_id in the request matches the client that owns the authorization code
-    let requestClientId = null;
+    // Client authentication (ONC g(10) 9.17.04 / AUT-PAT-18), decided BEFORE
+    // any token is generated or stored: the request must name the client the
+    // code belongs to, and a confidential client must prove it with its secret
+    // (server/lib/tokenClientAuthentication.js). A client_assertion's
+    // signature is verified further down, and tokens are stored only when a
+    // success response is about to be sent (persistIssuedTokens).
+    const postedClientAssertion = get(req.body, 'client_assertion');
+    const decodedPostedAssertion = postedClientAssertion ? jwt.decode(postedClientAssertion, { complete: true }) : null;
+    const clientAuthentication = tokenClientAuthentication.authenticateCodeGrantClient({
+      client: authorizedClient,
+      basic: tokenClientAuthentication.parseBasicCredentials(get(req, 'headers.authorization', '')),
+      bodyClientId: get(req.body, 'client_id'),
+      bodyClientSecret: get(req.body, 'client_secret'),
+      hasClientAssertion: Boolean(postedClientAssertion),
+      assertionClientId: get(decodedPostedAssertion, 'payload.iss') || get(decodedPostedAssertion, 'payload.sub')
+    });
 
-    // Extract client_id from Basic auth header (for confidential clients)
-    const authHeader = get(req, 'headers.authorization', '');
-    if (authHeader.startsWith('Basic ')) {
-      try {
-        const base64Credentials = authHeader.substring(6);
-        const credentials = Buffer.from(base64Credentials, 'base64').toString('utf8');
-        const [clientId, clientSecret] = credentials.split(':');
-        requestClientId = clientId;
-        log.debug('Client ID from Basic auth header', { requestClientId });
-      } catch (e) {
-        log.error('Failed to decode Basic auth header', { error: e.message });
+    if (!clientAuthentication.ok) {
+      log.error('Client authentication failed', { authorizedClientId: authorizedClient._id, reason: clientAuthentication.description });
+      if (!res.headersSent) {
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(clientAuthentication.status).json({
+          error: clientAuthentication.error,
+          error_description: clientAuthentication.description
+        }).end();
       }
+      return;
     }
-
-    // If not in header, check request body (for public clients or client_secret_post)
-    if (!requestClientId) {
-      requestClientId = get(req.body, 'client_id');
-      if (requestClientId) {
-        log.debug('Client ID from request body', { requestClientId });
-      }
-    }
-
-    // Validate client_id matches the authorization code owner
-    if (requestClientId) {
-      // Check if request client_id matches either _id or client_id field of authorized client
-      const clientIdMatches = (requestClientId === authorizedClient._id) ||
-                              (requestClientId === authorizedClient.client_id);
-
-      if (!clientIdMatches) {
-        log.error('Client ID validation failed', { requestClientId, authorizedClientId: authorizedClient._id, authorizedClientClientId: authorizedClient.client_id });
-        if (!res.headersSent) {
-          res.setHeader('Content-Type', 'application/json');
-          res.status(401).json({
-            error: 'invalid_client',
-            error_description: 'Client ID does not match the authorization code'
-          }).end();
-        }
-        return;
-      }
-      log.debug('Client ID validation successful');
-    } else {
-      log.debug('Client ID validation skipped - no client_id provided in request');
-    }
+    log.debug('Client authentication successful', { via: clientAuthentication.via });
 
     // PKCE Validation (RFC 7636 / SMART App Launch 2.x / ONC g(10) 9.18.03)
     // If code_challenge was provided during authorization, code_verifier MUST be validated
@@ -1279,7 +1267,15 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
       updatedAuthorizedClient.refresh_token = Random.id();
     }
 
-    await OAuthClients.updateAsync({ _id: updatedAuthorizedClient._id }, { $set: updatedAuthorizedClient });
+    // The new tokens are written only when a success response is about to be
+    // sent, so a request that fails client-assertion verification below
+    // leaves nothing behind.
+    let issuedTokensPersisted = false;
+    const persistIssuedTokens = async function() {
+      if (issuedTokensPersisted) { return; }
+      await OAuthClients.updateAsync({ _id: updatedAuthorizedClient._id }, { $set: updatedAuthorizedClient });
+      issuedTokensPersisted = true;
+    };
 
     // Build token response per SMART App Launch 2.x / 170.315(g)(10) AUT-PAT-35
     let returnPayload = {
@@ -1465,6 +1461,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         }
 
         log.debug('SMART asymmetric - JWT verified successfully');
+        await persistIssuedTokens();
         // Success - return token response
         if (!res.headersSent) {
           res.setHeader('Content-Type', 'application/json');
@@ -1513,7 +1510,18 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         softwareStatementPem += formatPEM(get(decoded, 'header.x5c[0]', ''));
         softwareStatementPem += "\r\n-----END CERTIFICATE-----\r\n";
 
-        jwt.verify(client_assertion, softwareStatementPem, { algorithms: ['RS256'] }, (error, verifiedJwt) => {
+        jwt.verify(client_assertion, softwareStatementPem, { algorithms: ['RS256'] }, async (error, verifiedJwt) => {
+          if (!error) {
+            try {
+              await persistIssuedTokens();
+            } catch (persistError) {
+              log.error('UDAP flow - storing the issued tokens failed', { message: persistError.message });
+              if (!res.headersSent){
+                res.setHeader('Content-Type', 'application/json').status(500).send(Buffer.from(JSON.stringify({ error: 'server_error' }))).end();
+              }
+              return;
+            }
+          }
           if (error) {
             Object.assign(returnPayload, { code: 400, data: { "error": "invalid_request", "description": "jwt could not be verified", "udap_testscript_step": "IIB4a3" } });
             if (!res.headersSent){
@@ -1545,6 +1553,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
       // Standard OAuth/SMART flow (Basic auth or no client_assertion)
       // This handles both non-UDAP servers and UDAP-capable servers with Basic auth clients
       // Required headers per 170.315(g)(10) AUT-PAT-35
+      await persistIssuedTokens();
       if (!res.headersSent){
         log.debug('Standard OAuth flow - returning token response');
         log.debug('Response Headers', { headers: res.getHeaders() });
