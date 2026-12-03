@@ -251,7 +251,7 @@ function verifyJwt(token, key, options, callback) {
   return jwt.verify(token, key, Object.assign({}, options, { algorithms: classicAlgorithms }));
 }
 
-// ---- ML-DSA keys as JWKs (RFC 9964: key type "AKP") -----------------------
+// ---- ML-DSA keys as JWKs (RFC 9964: key type "AKP")
 
 // The JOSE algorithm name of an ML-DSA key object, or null for any other key.
 function mlDsaAlgorithmOf(keyObject) {
@@ -327,7 +327,7 @@ function exportPublicJwk(key) {
   };
 }
 
-// ---- one key, one algorithm ----------------------------------------------
+// ---- one key, one algorithm
 
 const EC_CURVE_ALGORITHMS = { 'P-256': 'ES256', 'P-384': 'ES384', 'P-521': 'ES512' };
 
