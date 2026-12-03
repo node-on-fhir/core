@@ -95,6 +95,7 @@ import patientAuthorizationRules from '/server/lib/patientAuthorizationRules.js'
 import authorizeRules from '/server/lib/authorizeRules.js';
 import introspectionAccess from '/server/lib/introspectionAccess.js';
 import udapCertificateChain from '/server/lib/udapCertificateChain.js';
+import crlVerification from '/server/lib/crlVerification.js';
 import basicAuthSecrets from '/server/lib/basicAuthSecrets.js';
 import { resolveRpcAuth } from '/server/rpc/RpcAuth.js';
 import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
@@ -227,6 +228,11 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
   log.debug('========================================================================');
   log.debug('Recursive Function');
 
+  // Revocation-list addresses named by the certificates in the chain. They are
+  // processed after the chain has been gathered, when the certificates that
+  // may have signed them are known.
+  const pendingRevocationListUrls = [];
+
   async function fetchCertificate(certificateUrl, certificateArray = [], certificateSerialNumbers = []) {
     log.debug('fetchCertificate.certificateUrl', { certificateUrl });
 
@@ -346,10 +352,10 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
               const httpRevocationIndex = extension.value.toString().indexOf('http');
               const intermediateCertRevokationUrl = extension.value.toString().substring(httpRevocationIndex);
 
-              // Fetch the revocation list (SSRF-guarded at the
-              // fetchRevokationList entry point, CR-10).
-              revokedSerialNumbers = await fetchRevokationList(intermediateCertRevokationUrl);
-              checkRevokedSerialNumbersAgainstCerts(revokedSerialNumbers, certificateSerialNumbers, res);
+              // The list is fetched and checked once the whole chain is
+              // known, so its signature can be verified against its issuer
+              // (see pendingRevocationListUrls in the registration handler).
+              pendingRevocationListUrls.push(intermediateCertRevokationUrl);
             }
           }
         }
@@ -577,8 +583,7 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                 if (get(extension, 'name') === "cRLDistributionPoints") {
                   const httpRevocationIndex = extension.value.toString().indexOf('http');
                   const intermediateCertRevokationUrl = extension.value.toString().substring(httpRevocationIndex);
-                  revokedSerialNumbers = await fetchRevokationList(intermediateCertRevokationUrl);
-                  checkRevokedSerialNumbersAgainstCerts(revokedSerialNumbers, certificateSerialNumbers, res);
+                  pendingRevocationListUrls.push(intermediateCertRevokationUrl);
                 }
                 if (get(extension, 'name') === "subjectAltName") {
                   log.debug('found an subjectAltName extension');
@@ -590,6 +595,36 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                     });
                   }
                 }
+              }
+            }
+
+            // Revocation lists: used only when their signature verifies
+            // against a certificate that could have issued them (a trust
+            // anchor or an intermediate of this chain). A list that was
+            // fetched but does not verify is treated as tampering and the
+            // registration is refused; a list that could not be fetched is
+            // logged and, as before, does not block registration.
+            const revocationIssuerPems = udapTrustAnchors().anchors.slice();
+            fetchedIntermediates.forEach(function(certificate) {
+              try { revocationIssuerPems.push(forge.pki.certificateToPem(certificate)); } catch (pemError) { /* skip */ }
+            });
+            (Array.isArray(get(decoded, 'header.x5c')) ? decoded.header.x5c.slice(1) : []).forEach(function(entry) {
+              try { revocationIssuerPems.push(forge.pki.certificateToPem(udapCertificateChain.certificateFromX5cEntry(entry))); } catch (pemError) { /* skip */ }
+            });
+            for (const revocationListUrl of uniq(pendingRevocationListUrls)) {
+              const revocation = await fetchVerifiedRevocationList(revocationListUrl, revocationIssuerPems);
+              if (revocation.status === 'unverified') {
+                log.warn('UDAP registration refused: revocation list could not be verified', { reason: revocation.reason });
+                if (!res.headersSent) {
+                  res.status(400).json({ "error": "unapproved_software_statement", "description": "revocation list could not be verified", "error_description": revocation.reason }).end();
+                }
+                return;
+              }
+              if (revocation.status === 'ok') {
+                revokedSerialNumbers = revokedSerialNumbers.concat(revocation.revokedSerialNumbers);
+                checkRevokedSerialNumbersAgainstCerts(revocation.revokedSerialNumbers, certificateSerialNumbers, res);
+              } else {
+                log.warn('Revocation list unavailable; revocation not checked for this address', { reason: revocation.reason });
               }
             }
 
@@ -1737,9 +1772,14 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
 
 
   } else {
+    // Unknown, expired-and-cleared or already-redeemed code (RFC 6749 5.2).
+    // (This branch used to reference a variable that only exists in the
+    // other branch, so the caller got an HTML error page.)
     log.warn('No client found with that authorization code');
     if (!res.headersSent){
-      res.setHeader('Content-Type', 'application/json').status(400).send(JSON.stringify(returnPayload.data)).end();
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({ error: 'invalid_grant', error_description: 'Authorization code is not valid' }).end();
     }
   }
 });
@@ -2590,7 +2630,7 @@ function checkRevokedSerialNumbersAgainstCerts(revokedSerialNumbers, recursiveCe
       if (Array.isArray(recursiveCerts)) {
         recursiveCerts.forEach((certSerialNumber) => {
           log.debug('Against cert.serialNumber', { certSerialNumber });
-          if (serialNumber === certSerialNumber) {
+          if (crlVerification.serialIsRevoked(certSerialNumber, [serialNumber])) {
             log.warn('REVOKED CERTIFICATE', { certSerialNumber });
             if (!res.headersSent) {
               res.status(400).json({ "error": "unapproved_software_statement", "description": "revoked client certificate", "udap_testscript_step": "IIA3b1b" }).end();
@@ -2647,6 +2687,36 @@ function checkRevokedSerialNumbersAgainstCerts(revokedSerialNumbers, recursiveCe
 //   }
 // }
 
+// Fetch a revocation list and verify its signature against the certificates
+// that could have issued it (server/lib/crlVerification.js).
+//   { status: 'ok', revokedSerialNumbers, stale }
+//   { status: 'unavailable', reason }   the list could not be fetched
+//   { status: 'unverified', reason }    fetched, but its signature does not verify
+export async function fetchVerifiedRevocationList(revocationListUrl, issuerCertificatePems) {
+  let der;
+  try {
+    const response = await outboundUrlGuardModule.safeFetch(revocationListUrl, { method: 'GET' }, fetch,
+      outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env, 'udapFetchAllowlist'));
+    if (!response.ok) {
+      return { status: 'unavailable', reason: 'the revocation list address answered ' + response.status };
+    }
+    der = Buffer.from(await response.arrayBuffer());
+  } catch (fetchError) {
+    return { status: 'unavailable', reason: fetchError && fetchError.code === 'unsafe-url' ? 'the revocation list address is not allowed' : 'the revocation list could not be fetched' };
+  }
+  const list = crlVerification.readCrl(der, issuerCertificatePems, new Date());
+  if (!list.verified) {
+    return { status: 'unverified', reason: list.reason };
+  }
+  if (list.stale) {
+    log.warn('Revocation list is past its nextUpdate; using it anyway', { nextUpdate: list.nextUpdate });
+  }
+  return { status: 'ok', revokedSerialNumbers: list.revokedSerialNumbers, stale: list.stale };
+}
+
+// Superseded by fetchVerifiedRevocationList (this one parses the list without
+// verifying its signature). Kept because it is exported; nothing in this
+// repository calls it any more.
 export async function fetchRevokationList(revokationUrl) {
   // CR-10 (security audit 2026-07-01): revokationUrl originates from a
   // caller-supplied certificate's CRL extension. Block internal / cloud-metadata
@@ -2746,7 +2816,7 @@ export function certificateIsExpired(validity) {
 }
 
 export function certificateIsRevoked(serialNumber, revokationList) {
-  return revokationList.includes(serialNumber);
+  return crlVerification.serialIsRevoked(serialNumber, revokationList);
 }
 
 

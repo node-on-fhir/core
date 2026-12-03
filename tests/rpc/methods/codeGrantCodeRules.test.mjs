@@ -75,7 +75,8 @@ test('an authorization code is bound to its redirect_uri and redeemed once', asy
 
   await t.test('the same code a second time: refused', async function() {
     const result = await token(Object.assign({ redirect_uri: REDIRECT_URI }, base));
-    assert.ok(result.status === 400 || result.status === 401, 'got ' + result.status);
+    assert.equal(result.status, 400);
+    assert.equal(result.json.error, 'invalid_grant');
     assert.equal(result.json.access_token, undefined);
   });
 });
@@ -101,7 +102,9 @@ test('a token request without a usable code issues nothing', async function() {
     { grant_type: 'authorization_code', code: 'rpc-test-no-such-code', redirect_uri: REDIRECT_URI }
   ]) {
     const result = await token(params);
-    assert.ok(result.status >= 400 && result.status < 500, 'got ' + result.status);
+    assert.equal(result.status, 400);
+    // a JSON OAuth error, not an HTML error page
+    assert.equal(result.json.error, 'invalid_grant');
     assert.equal(result.json.access_token, undefined);
   }
 });
