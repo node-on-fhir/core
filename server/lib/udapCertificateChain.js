@@ -20,6 +20,7 @@
 // (tests/unit/server/lib/udapCertificateChain.test.mjs).
 
 const forge = require('node-forge');
+const crypto = require('crypto');
 
 function isPemCertificate(value) {
   return typeof value === 'string' && value.includes('-----BEGIN CERTIFICATE-----');
@@ -153,7 +154,128 @@ function validateClientChain(input) {
   return { valid: true, leaf: leaf, subjectAltNameUris: uris };
 }
 
+// The DER bytes of an x5c entry (base64 DER, or PEM), as a Buffer.
+function x5cEntryDer(entry) {
+  if (typeof entry !== 'string' || entry.length === 0) {
+    throw new Error('x5c entry is not a string');
+  }
+  const body = isPemCertificate(entry)
+    ? entry.replace(/-----BEGIN CERTIFICATE-----/, '').replace(/-----END CERTIFICATE-----[\s\S]*$/, '')
+    : entry;
+  const der = Buffer.from(body.replace(/\s+/g, ''), 'base64');
+  if (der.length === 0) {
+    throw new Error('x5c entry is empty');
+  }
+  return der;
+}
+
+// SHA-256 of the certificate exactly as it was sent (lowercase hex).
+function fingerprintOfX5cEntry(entry) {
+  return crypto.createHash('sha256').update(x5cEntryDer(entry)).digest('hex');
+}
+
+function commonName(certificate) {
+  const field = certificate && certificate.subject && typeof certificate.subject.getField === 'function'
+    ? certificate.subject.getField('CN')
+    : null;
+  return field && typeof field.value === 'string' ? field.value : null;
+}
+
+// Does this certificate name the registered client? The registered `iss` must
+// be one of its subjectAltName URIs; a certificate with no URI names is
+// matched on its common name (the rule registration applies).
+function certificateIdentifiesClient(certificate, registeredIss) {
+  if (typeof registeredIss !== 'string' || registeredIss.length === 0) {
+    return false;
+  }
+  const uris = subjectAltNameUris(certificate);
+  if (uris.length > 0) {
+    return uris.includes(registeredIss);
+  }
+  return commonName(certificate) === registeredIss;
+}
+
+// What to keep on the client record when a UDAP registration succeeds, so the
+// token endpoint can later tell whether a presented certificate is this
+// client's: the fingerprint of the leaf as sent, and the untrusted
+// intermediates of its validated chain (public certificates).
+function registrationBinding(x5c, intermediates) {
+  const entries = Array.isArray(x5c) ? x5c : [];
+  const chainPems = [];
+  entries.slice(1).forEach(function(entry) {
+    try { chainPems.push(forge.pki.certificateToPem(certificateFromX5cEntry(entry))); } catch (error) { /* skip an unreadable entry */ }
+  });
+  (Array.isArray(intermediates) ? intermediates : []).forEach(function(certificate) {
+    try {
+      const pem = forge.pki.certificateToPem(certificate);
+      if (!chainPems.includes(pem)) { chainPems.push(pem); }
+    } catch (error) { /* skip */ }
+  });
+  return {
+    udap_certificate_sha256: fingerprintOfX5cEntry(entries[0]),
+    udap_chain_pems: chainPems
+  };
+}
+
+// Token endpoint: is the certificate in a client_assertion's x5c header one
+// this registered client may authenticate with?
+//   - the very certificate it registered with (same bytes), still inside its
+//     validity period; or
+//   - a certificate that chains to a trust anchor (using the intermediates in
+//     x5c and those kept from registration) and names the registered client.
+// input: { x5c, client, anchors, now }
+// Returns { valid: true, via, certificatePem } or { valid: false, reason }.
+function validateRegisteredClientCertificate(input) {
+  const client = input && input.client;
+  const x5c = Array.isArray(input && input.x5c) ? input.x5c : [];
+  if (!client || typeof client !== 'object') {
+    return refuse('unknown client');
+  }
+  if (x5c.length === 0) {
+    return refuse('no client certificate');
+  }
+  let leaf;
+  let fingerprint;
+  try {
+    leaf = certificateFromX5cEntry(x5c[0]);
+    fingerprint = fingerprintOfX5cEntry(x5c[0]);
+  } catch (parseError) {
+    return refuse('client certificate could not be parsed');
+  }
+  const now = input.now instanceof Date ? input.now : new Date();
+  if (now < leaf.validity.notBefore || now > leaf.validity.notAfter) {
+    return refuse('client certificate is outside its validity period');
+  }
+  const certificatePem = forge.pki.certificateToPem(leaf);
+
+  if (typeof client.udap_certificate_sha256 === 'string' && client.udap_certificate_sha256.length === 64) {
+    const registered = Buffer.from(client.udap_certificate_sha256, 'hex');
+    const presented = Buffer.from(fingerprint, 'hex');
+    if (registered.length === presented.length && crypto.timingSafeEqual(registered, presented)) {
+      return { valid: true, via: 'registered-certificate', certificatePem: certificatePem };
+    }
+  }
+
+  if (!certificateIdentifiesClient(leaf, client.iss)) {
+    return refuse('the certificate does not name the registered client');
+  }
+  const storedIntermediates = [];
+  (Array.isArray(client.udap_chain_pems) ? client.udap_chain_pems : []).forEach(function(pem) {
+    try { storedIntermediates.push(forge.pki.certificateFromPem(pem)); } catch (error) { /* skip */ }
+  });
+  const chain = validateClientChain({ x5c: x5c, intermediates: storedIntermediates, anchors: input.anchors, iss: client.iss, now: now });
+  if (!chain.valid) {
+    return refuse(chain.reason);
+  }
+  return { valid: true, via: 'chain', certificatePem: certificatePem };
+}
+
 module.exports = {
+  x5cEntryDer,
+  fingerprintOfX5cEntry,
+  certificateIdentifiesClient,
+  registrationBinding,
+  validateRegisteredClientCertificate,
   resolveTrustAnchors,
   certificateFromX5cEntry,
   subjectAltNameUris,

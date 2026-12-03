@@ -198,3 +198,92 @@ test('the bundled EMR Direct test certificates: the client sub-CA chains to the 
   // and it is NOT trusted against an unrelated anchor
   assert.throws(function() { forge.pki.verifyCertificateChain(forge.pki.createCaStore([root.pem]), [subCa], { validityCheckDate: insideValidity }); });
 });
+
+// --- H1.19b: binding a certificate to a registered client (token endpoint)
+
+const binding = require('../../../../server/lib/udapCertificateChain.js');
+
+test('fingerprintOfX5cEntry: the same certificate as base64 DER or PEM gives one fingerprint', function() {
+  const fromDer = binding.fingerprintOfX5cEntry(x5cEntry(leaf));
+  assert.match(fromDer, /^[0-9a-f]{64}$/);
+  assert.equal(binding.fingerprintOfX5cEntry(leaf.pem), fromDer);
+  assert.notEqual(binding.fingerprintOfX5cEntry(x5cEntry(intermediate)), fromDer);
+  assert.throws(function() { binding.fingerprintOfX5cEntry(''); });
+  assert.throws(function() { binding.fingerprintOfX5cEntry(undefined); });
+});
+
+test('certificateIdentifiesClient', function() {
+  assert.equal(binding.certificateIdentifiesClient(leaf.certificate, CLIENT_URI), true);
+  assert.equal(binding.certificateIdentifiesClient(leaf.certificate, 'https://someone-else.example/udap'), false);
+  assert.equal(binding.certificateIdentifiesClient(leaf.certificate, undefined), false);
+  const noSan = issue({ commonName: 'legacy-client', issuer: intermediate });
+  assert.equal(binding.certificateIdentifiesClient(noSan.certificate, 'legacy-client'), true);
+  assert.equal(binding.certificateIdentifiesClient(noSan.certificate, 'other'), false);
+  // a certificate WITH URI names is never matched on its common name
+  const mixed = issue({ commonName: 'https://victim.example/udap', issuer: intermediate, uris: ['https://attacker.example/udap'] });
+  assert.equal(binding.certificateIdentifiesClient(mixed.certificate, 'https://victim.example/udap'), false);
+});
+
+test('registrationBinding keeps the leaf fingerprint and the chain, not the leaf or the anchors\' keys', function() {
+  const kept = binding.registrationBinding([x5cEntry(leaf), x5cEntry(intermediate)], [intermediate.certificate]);
+  assert.equal(kept.udap_certificate_sha256, binding.fingerprintOfX5cEntry(x5cEntry(leaf)));
+  assert.equal(kept.udap_chain_pems.length, 1);
+  assert.ok(kept.udap_chain_pems[0].includes('BEGIN CERTIFICATE'));
+  assert.equal(JSON.stringify(kept).includes('PRIVATE'), false);
+});
+
+test('validateRegisteredClientCertificate', async function(t) {
+  const registered = Object.assign({ _id: 'c1', client_id: 'c1', iss: CLIENT_URI }, binding.registrationBinding([x5cEntry(leaf)], [intermediate.certificate]));
+
+  await t.test('the certificate the client registered with is accepted', function() {
+    const result = binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(leaf)], client: registered, anchors: [root.pem], now: NOW });
+    assert.equal(result.valid, true, result.reason);
+    assert.equal(result.via, 'registered-certificate');
+    assert.ok(result.certificatePem.includes('BEGIN CERTIFICATE'));
+  });
+
+  await t.test('a renewed certificate from the same CA for the same client is accepted through the chain', function() {
+    const renewed = issue({ commonName: CLIENT_URI, issuer: intermediate, uris: [CLIENT_URI] });
+    const result = binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(renewed)], client: registered, anchors: [root.pem], now: NOW });
+    assert.equal(result.valid, true, result.reason);
+    assert.equal(result.via, 'chain');
+  });
+
+  await t.test('a self-signed certificate naming the client is refused', function() {
+    const result = binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(selfSigned)], client: registered, anchors: [root.pem], now: NOW });
+    assert.equal(result.valid, false);
+  });
+
+  await t.test('a trusted certificate that belongs to a different client is refused', function() {
+    const other = issue({ commonName: 'https://other.example/udap', issuer: intermediate, uris: ['https://other.example/udap'] });
+    const result = binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(other), x5cEntry(intermediate)], client: registered, anchors: [root.pem], now: NOW });
+    assert.equal(result.valid, false);
+    assert.match(result.reason, /does not name the registered client/);
+  });
+
+  await t.test('a client that never registered a certificate (for example one registered with a JWKS) is refused', function() {
+    const jwksClient = { _id: 'c2', client_id: 'c2', token_endpoint_auth_method: 'private_key_jwt', jwks: { keys: [] } };
+    const forged = issue({ commonName: 'c2', uris: ['https://attacker.example/udap'] });
+    assert.equal(binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(forged)], client: jwksClient, anchors: [root.pem], now: NOW }).valid, false);
+    const forgedCn = issue({ commonName: 'c2' });
+    assert.equal(binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(forgedCn)], client: jwksClient, anchors: [root.pem], now: NOW }).valid, false);
+  });
+
+  await t.test('the registered certificate is refused once it has expired', function() {
+    const later = new Date(NOW.getTime() + 60 * DAY);
+    assert.equal(binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(leaf)], client: registered, anchors: [root.pem], now: later }).valid, false);
+  });
+
+  await t.test('no anchors: only the registered certificate itself is accepted', function() {
+    assert.equal(binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(leaf)], client: registered, anchors: [], now: NOW }).valid, true);
+    const renewed = issue({ commonName: CLIENT_URI, issuer: intermediate, uris: [CLIENT_URI] });
+    assert.equal(binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(renewed)], client: registered, anchors: [], now: NOW }).valid, false);
+  });
+
+  await t.test('missing or unreadable input is refused', function() {
+    assert.equal(binding.validateRegisteredClientCertificate({ x5c: [], client: registered, anchors: [root.pem] }).valid, false);
+    assert.equal(binding.validateRegisteredClientCertificate({ x5c: ['junk'], client: registered, anchors: [root.pem] }).valid, false);
+    assert.equal(binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(leaf)], client: null, anchors: [root.pem] }).valid, false);
+    assert.equal(binding.validateRegisteredClientCertificate({ x5c: [x5cEntry(leaf)], client: { iss: CLIENT_URI, udap_certificate_sha256: 'zz' }, anchors: [], now: NOW }).valid, false);
+  });
+});

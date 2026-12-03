@@ -31,7 +31,8 @@ const SECRET_FIELDS = [
   'launch_context',
   'tokens',
   'secrets',
-  'used_assertion_jtis'
+  'used_assertion_jtis',
+  'udap_chain_pems'
 ];
 
 // Mongo `fields` projection for the publication, or null for "publish nothing".

@@ -647,7 +647,19 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                     res.status(400).json({ "error": "invalid_software_statement", "description": error }).end();
                   }
                 } else if (verifiedJwt) {
-                  const oauthClientRecord = { ...verifiedJwt, resourceType: 'OAuthClient', verified: true, created_at: new Date() };
+                  // Keep only client metadata and the statement's own claims.
+                  // Spreading the whole statement let it set server-managed
+                  // fields on its record (client_secret, access_token,
+                  // patient_id, ...). The certificate binding lets the token
+                  // endpoint recognise this client's certificate later
+                  // (server/lib/udapCertificateChain.js).
+                  const oauthClientRecord = {
+                    ...pick(verifiedJwt, DYNAMIC_REGISTRATION_METADATA_FIELDS.concat(['iss', 'sub', 'aud', 'iat', 'exp', 'jti'])),
+                    ...udapCertificateChain.registrationBinding(get(decoded, 'header.x5c'), fetchedIntermediates),
+                    resourceType: 'OAuthClient',
+                    verified: true,
+                    created_at: new Date()
+                  };
                   const clientId = await OAuthClients.insertAsync(oauthClientRecord);
 
                   // Store client_id in the document so it can be displayed later
@@ -1647,6 +1659,27 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         let softwareStatementPem = "-----BEGIN CERTIFICATE-----\r\n";
         softwareStatementPem += formatPEM(get(decoded, 'header.x5c[0]', ''));
         softwareStatementPem += "\r\n-----END CERTIFICATE-----\r\n";
+
+        // The certificate in the assertion's own header proves nothing by
+        // itself. It must be the certificate this client registered with, or
+        // chain to a trust anchor and name the registered client
+        // (server/lib/udapCertificateChain.js). Checked before the signature,
+        // and before any token is stored.
+        const certificateCheck = udapCertificateChain.validateRegisteredClientCertificate({
+          x5c: get(decoded, 'header.x5c'),
+          client: authorizedClient,
+          anchors: udapTrustAnchors().anchors
+        });
+        if (!certificateCheck.valid) {
+          log.error('UDAP flow - client certificate rejected', { authorizedClientId: authorizedClient._id, reason: certificateCheck.reason });
+          if (!res.headersSent){
+            res.setHeader('Content-Type', 'application/json');
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(401).json({ error: 'invalid_client', error_description: 'Client certificate is not trusted for this client' }).end();
+          }
+          return;
+        }
+        softwareStatementPem = certificateCheck.certificatePem;
 
         jwt.verify(client_assertion, softwareStatementPem, { algorithms: ['RS256'] }, async (error, verifiedJwt) => {
           if (!error) {
