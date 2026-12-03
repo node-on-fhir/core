@@ -316,7 +316,7 @@ describe('Accounts - Signup/Registration (Enhanced)', function() {
       .pause(1000)
       .waitForElementVisible('form', 5000)
       
-      // One-door create order: email → username → passphrase → (toggle/submit)
+      // One-door create order: email → username → full name → passphrase → (toggle/submit)
       .click('input[name="email"], input[type="email"]')
       .pause(100)
       .sendKeys('input[name="email"], input[type="email"]', client.Keys.TAB)
@@ -324,6 +324,10 @@ describe('Accounts - Signup/Registration (Enhanced)', function() {
       .verify.elementPresent('input[name="username"]:focus')
 
       .sendKeys('input[name="username"]', client.Keys.TAB)
+      .pause(100)
+      .verify.elementPresent('input[name="fullName"]:focus')
+
+      .sendKeys('input[name="fullName"]', client.Keys.TAB)
       .pause(100)
       .verify.elementPresent('input[name="password"]:focus')
 
