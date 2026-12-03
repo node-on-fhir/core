@@ -27,12 +27,17 @@ async function lookupAssignedRole(userId, roles) {
   return Boolean(await Roles.userIsInRoleAsync(userId, roles));
 }
 
-export async function requireSigningRole(context, methodName) {
-  const userId = get(context, 'userId');
-  const allowed = await signingRole.userMaySign(userId, {
+// True when the user holds `admin` or `sysadmin` in either role store.
+export async function userIsAdminOrSysadmin(userId) {
+  return await signingRole.userMaySign(userId, {
     findUserRoles: findUserRoles,
     lookupAssignedRole: lookupAssignedRole
   });
+}
+
+export async function requireSigningRole(context, methodName) {
+  const userId = get(context, 'userId');
+  const allowed = await userIsAdminOrSysadmin(userId);
   if (allowed) {
     return;
   }

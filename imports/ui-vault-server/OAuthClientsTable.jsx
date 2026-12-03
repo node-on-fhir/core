@@ -42,7 +42,9 @@ function dehydrateOauthClient(input){
   result.tos_uri = get(input, 'tos_uri');
   result.token_endpoint_auth_method = get(input, 'token_endpoint_auth_method');
   result.pkce_enabled = get(input, 'pkce_enabled', false);
-  result.has_secret = !!get(input, 'client_secret');
+  // The secret itself is never published to the browser; whether a client has
+  // one follows from its authentication method.
+  result.has_secret = get(input, 'token_endpoint_auth_method', '').includes('client_secret');
 
   result.verified = get(input, 'verified', false);
   result.created_at = get(input, 'created_at');
