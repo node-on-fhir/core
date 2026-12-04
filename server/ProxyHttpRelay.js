@@ -14,10 +14,9 @@ import { Meteor } from 'meteor/meteor';
 import moment from 'moment';
 import sanitize from 'mongo-sanitize';
 
-const smart = require("fhirclient");
+const { smart } = require("fhirclient/node");
 const Session = require("./Session");
 
-import { oauth2 as SMART } from "fhirclient";
 
 // var session = require('express-session');
 

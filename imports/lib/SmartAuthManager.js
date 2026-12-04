@@ -3,7 +3,7 @@
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 import { Random } from 'meteor/random';
-import { oauth2 as SMART } from "fhirclient";
+import * as SMART from "fhirclient/browser";
 
 /**
  * SMART on FHIR Authentication Manager

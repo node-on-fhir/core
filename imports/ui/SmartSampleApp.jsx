@@ -5,7 +5,7 @@ import { Session } from 'meteor/session';
 
 import { get, has } from 'lodash';
 
-import { oauth2 as SMART } from "fhirclient";
+import * as SMART from "fhirclient/browser";
 
 import { FhirClientContext } from "../FhirClientContext";
 import { 

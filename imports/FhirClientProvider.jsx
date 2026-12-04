@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 
-import { oauth2 as SMART } from "fhirclient";
+import * as SMART from "fhirclient/browser";
 import { FhirClientContext } from "./FhirClientContext";
 import { SmartAuthManager } from './lib/SmartAuthManager';
 
