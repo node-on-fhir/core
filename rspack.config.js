@@ -245,6 +245,22 @@ module.exports = defineConfig(Meteor => {
       'tesseract.js',
       '@napi-rs/canvas'
     ];
+
+    // Three dependencies print the same warnings on every server build, and
+    // none of them is something this app can act on:
+    //   - express looks up a view engine by name at run time (unused here);
+    //   - handlebars registers require.extensions hooks when they exist;
+    //   - the mongodb driver probes for optional add-ons inside try/catch.
+    // Each rule names one file and one message, so any other warning, and any
+    // new optional mongodb add-on, still shows.
+    config.ignoreWarnings = (config.ignoreWarnings || []).concat([
+      { module: /node_modules[\\/]express[\\/]lib[\\/]view\.js$/, message: /Dynamic module path/ },
+      { module: /node_modules[\\/]handlebars[\\/]lib[\\/]index\.js$/, message: /require\.extensions is not supported/ },
+      {
+        module: /node_modules[\\/]mongodb[\\/]lib[\\/]deps\.js$/,
+        message: /Can't resolve '(kerberos|@mongodb-js\/zstd|@aws-sdk\/credential-providers|gcp-metadata|snappy|aws4|mongodb-client-encryption)'/
+      }
+    ]);
   }
 
   return config;
