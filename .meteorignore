@@ -10,3 +10,4 @@ deprecated
 graphify-out
 tests_output/
 nightwatch-html-report/
+.desktop-build/

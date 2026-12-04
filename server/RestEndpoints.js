@@ -14,6 +14,13 @@ import { OrganizationAffiliations } from '../imports/lib/schemas/SimpleSchemas/O
 import { PractitionerRoles } from '../imports/lib/schemas/SimpleSchemas/PractitionerRoles';
 
 import bodyParser from "body-parser";
+import { get } from 'lodash';
+
+import ServerMethods from '/imports/lib/ServerMethods.js';
+import { resolveRpcAuth } from '/server/rpc/RpcAuth.js';
+import testSigningRoute from '/server/lib/testSigningRoute.js';
+
+const log = (Meteor.Logger ? Meteor.Logger.for('RestEndpoints') : console);
 
 // WebApp.handlers.use(bodyParser.urlencoded({extended: true}));
 // WebApp.handlers.use(bodyParser.json());
@@ -51,34 +58,38 @@ WebApp.handlers.get("/stats", async (req, res) => {
 
 
 
-WebApp.handlers.post("/generateAndSignJwt", async (req, res) => {
-
-  console.log('POST /generateAndSignJwt');
-
+// POST /generateAndSignJwt is a TEST UTILITY: it signs a JWT with the server
+// key. It answers 404 unless HONEYCOMB_TEST_SIGNING_ROUTE=true is set (and
+// never in production), and even then the caller must present a login token
+// for an admin or sysadmin (the role check is udapCore.signJwt's own).
+// Neither the request nor the signed token is logged. The application itself
+// signs through the udapCore.signJwt method, not this route.
+//
+// The JSON parser is attached to the route because this file is loaded before
+// the app-wide parser is registered (server/FhirEndpoints.js).
+WebApp.handlers.post("/generateAndSignJwt", bodyParser.json({ limit: '100kb' }), async (req, res) => {
   res.setHeader('Content-type', 'application/json');
-  res.setHeader("Access-Control-Allow-Origin", "*"); 
 
-  console.log("");
-  console.log(req);
-  console.log(req.body);
-  console.log(req.content);
-  console.log(req.payload);
-  console.log("");
+  if (!testSigningRoute.isTestSigningRouteEnabled(process.env)) {
+    res.status(404).json({ code: 404 });
+    return;
+  }
 
-  Meteor.call('generateAndSignJwt', req.body, function(error, signResult){
-    if(error){
-      console.error('error', error);
-      res.status(501).json();
-    }
-    if(signResult){
-      let returnPayload = {
-        code: 200,
-        data: signResult
-      }      
-      console.log('Signing software statement...')       
-      res.json(returnPayload);
-    }
-  }) ;  
+  let userId = null;
+  try {
+    const auth = await resolveRpcAuth(req);
+    userId = get(auth, 'userId', null);
+    const signResult = await ServerMethods.invoke('udapCore.signJwt', {
+      jwtHeader: get(req, 'body.jwtHeader'),
+      jwtPayload: get(req, 'body.jwtPayload')
+    }, { userId: userId });
+    log.info('test signing route signed a JWT', { userId: userId });
+    res.json({ code: 200, data: signResult });
+  } catch (error) {
+    const status = testSigningRoute.statusForSigningError(error, userId);
+    log.warn('test signing route refused or failed', { status: status, error: get(error, 'error', 'internal') });
+    res.status(status).json({ code: status });
+  }
 });
 
 

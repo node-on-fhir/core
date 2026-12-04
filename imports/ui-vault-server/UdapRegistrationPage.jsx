@@ -45,6 +45,7 @@ import forge from 'node-forge';
 import base64 from 'base-64';
 
 import moment from 'moment';
+import softwareStatementTimes from '/imports/lib/softwareStatementTimes.js';
 import { useNavigate } from "react-router-dom";
 
 let pki = forge.pki;
@@ -75,21 +76,17 @@ function UdapRegistrationPage(props){
   let [ isSmartMode, setIsSmartMode ] = useState(false);
   let [ hasPublicKey, setHasPublicKey ] = useState(false);
 
-  // Example: Set expiration time to 1 hour from now
-  const expirationTime = moment().add(1, 'year');
-
-  // Convert to NumericDate (seconds since Unix epoch)
-  const expirationNumericDate = Math.floor(expirationTime.valueOf() / 1000);
-
-  console.log('Expiration NumericDate:', expirationNumericDate);
+  // A software statement is issued now and expires within five minutes
+  // (imports/lib/softwareStatementTimes.js).
+  const initialStatementTimes = softwareStatementTimes.freshStatementTimes();
 
   const formik = useFormik({
     initialValues: {
       iss: 'http://example.com/my-b2b-app',
       sub: 'http://example.com/my-b2b-app',
       aud: 'https://oauth.example.net/register',
-      exp: expirationNumericDate,
-      iat: expirationNumericDate,
+      exp: initialStatementTimes.exp,
+      iat: initialStatementTimes.iat,
       jti: 'random-value-109a3bd72',
       client_name: 'Acme B2B App',
       redirect_uris: '',
@@ -147,8 +144,9 @@ function UdapRegistrationPage(props){
         iss: get(values, 'iss'),
         sub: get(values, 'sub'),
         aud: get(values, 'aud'),
-        exp: parseInt(get(values, 'exp')),
-        iat: parseInt(get(values, 'iat')),
+        // The form may have sat open: values that are stale, future-dated or
+        // longer-lived than five minutes are replaced with fresh ones.
+        ...softwareStatementTimes.statementTimesToSign(values),
         jti: get(values, 'jti'),
         client_name: get(values, 'client_name'),
         redirect_uris: get(values, 'redirect_uris'),
@@ -172,66 +170,24 @@ function UdapRegistrationPage(props){
         jwtHeader.x5c.push(certificate);
       }
 
-      let generateAndSignJwtUrl = Meteor.absoluteUrl() + 'generateAndSignJwt';
-      console.log('generateAndSignJwtUrl', generateAndSignJwtUrl);
-
-      // HTTP.post(generateAndSignJwtUrl, {
-      //   headers: {},
-      //   data: {
-      //     jwtHeader: jwtHeader,
-      //     jwtPayload: jwtPayload
-      //   }
-      // }, function(error, signResult){
-      //   if(error){
-      //     console.error('error', error);
-      //   }
-      //   if(signResult){
-      //     console.log('signResult', signResult);
-
-      //     // if we have a certificate from the server, we can begin constructing the JWT header
-      //     // note:  may want to move this server side
-      //     if(get(signResult, 'data.token')){
-      //       setToken(get(signResult, 'data.token'));
-      //     }            
-      //   }
-      // })
-
+      // The server signs through the udapCore.signJwt method (signed-in admin
+      // or sysadmin only). The server sets the algorithm itself and keeps only
+      // typ, kid and x5c from this header.
       let jwtObject = {
         jwtHeader: jwtHeader,
         jwtPayload: jwtPayload
       }
 
-      console.log('jwtObject', jwtObject)
-
       try {
+        const signResult = await Meteor.rpc('udapCore.signJwt', jwtObject);
 
-        const signResultString = await fetch(generateAndSignJwtUrl, {
-          method: 'post',
-          mode: 'cors',
-          cache: 'no-cache',
-          credentials: 'same-origin',
-          redirect: 'follow',
-          referrerPolicy: 'no-referrer',
-          headers: new Headers({'Content-Type': 'application/json'}),
-          body: JSON.stringify(jwtObject)
-        });
-
-        const signResult = await signResultString.json();
-  
-        if(signResult){
-          console.log('signResult', signResult);
-  
-          // if we have a certificate from the server, we can begin constructing the JWT header
-          // note:  may want to move this server side
-          if(get(signResult, 'data.token')){
-            setToken(get(signResult, 'data.token'));
-          }            
+        if(get(signResult, 'token')){
+          setToken(get(signResult, 'token'));
         } else {
           console.error('Unable to sign JWT token');
         }
-  
       } catch (error) {
-        console.log(error);
+        console.error('Unable to sign JWT token', get(error, 'reason', get(error, 'message')));
       }
 
 
@@ -437,8 +393,8 @@ function UdapRegistrationPage(props){
 
   }
   function generateKeys(){
+    // Generated keys are shown in the page only, never written to the console.
     let keys = pki.rsa.generateKeyPair(2048);
-    console.log('keys', keys)
 
     var publicKeyPem = pki.publicKeyToPem(keys.publicKey);
     console.log('publicKeyPem', JSON.stringify(publicKeyPem))
@@ -446,8 +402,6 @@ function UdapRegistrationPage(props){
     setPublicKeyPem(JSON.stringify(publicKeyPem))
 
     var privateKeyPem = pki.privateKeyToPem(keys.privateKey);
-    console.log('privateKeyPem', JSON.stringify(privateKeyPem))
-
     setPrivateKeyPem(JSON.stringify(privateKeyPem))
 
   }

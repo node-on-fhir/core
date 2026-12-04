@@ -6,7 +6,13 @@
 //
 // - keyId          = SHA-256 thumbprint of the key's SPKI public part
 // - signature      = RSA-SHA256 over a canonical subset of the FHIR event,
-//                    verifiable against the installation's certificate
+//                    verifiable against the installation's certificate.
+//                    When the `auditEvent` signing flow is switched to
+//                    ML-DSA (docs/SIGNING-CONFIGURATION.md), the signature is
+//                    a compact JWS from the core token module instead, made
+//                    with settings.private.mlDsa.keys.auditEvent; events
+//                    signed either way verify side by side
+//                    (server/lib/auditEventSignature.js).
 // - field encrypt  = per-field random AES-256-GCM data key, wrapped with the
 //                    RSA public key (OAEP). Envelope v2 is self-describing:
 //                    {v:2, keyId, alg, wrappedKey, iv, tag, data}
@@ -23,6 +29,9 @@ import { get } from 'lodash';
 import crypto from 'crypto';
 import { SecurityLevels } from './Constants';
 import { EXTENSION_URLS, getExtensionValue, setExtensionValue } from './AuditEventMapping';
+import auditEventSignature from '/server/lib/auditEventSignature.js';
+import { currentSigningAlgorithm } from '/server/lib/signingAlgorithmStore.js';
+import { getMlDsaSigningKey, listMlDsaPublicJwks } from '/server/lib/mlDsaKeyStore.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('hipaa-compliance') : console);
 
@@ -303,19 +312,60 @@ export const EncryptionManager = {
     });
   },
 
-  signAuditEvent: function(fhirEvent) {
-    const keyId = this.getActiveKeyId();
-    const signature = crypto.sign(
-      'sha256',
-      Buffer.from(this.canonicalSubset(fhirEvent), 'utf8'),
-      crypto.createPrivateKey(this.getSigningKeyPem())
-    ).toString('base64');
+  // The algorithm AuditEvent signatures use right now: RS256 unless the
+  // `auditEvent` flow has been switched to an ML-DSA parameter set.
+  getSignatureAlgorithm: function() {
+    return currentSigningAlgorithm('auditEvent').algorithm;
+  },
 
-    setExtensionValue(fhirEvent, EXTENSION_URLS.SIGNATURE, signature);
-    setExtensionValue(fhirEvent, EXTENSION_URLS.KEY_ID, keyId);
+  // Can an event be signed at all? With the x509 key (RS256), or with the
+  // ML-DSA audit key when the flow is switched to it.
+  canSignAuditEvents: function() {
+    return this.hasSigningKey() || this.getSignatureAlgorithm() !== 'RS256';
+  },
+
+  // ML-DSA public keys accepted when verifying: the loaded keys, plus keys
+  // that have been retired from signing (settings.private.mlDsa.retiredPublicJwks,
+  // public AKP JWKs) so events they signed keep verifying.
+  getMlDsaVerificationJwks: function() {
+    const retired = get(Meteor, 'settings.private.mlDsa.retiredPublicJwks', []);
+    return listMlDsaPublicJwks().concat(Array.isArray(retired) ? retired : []);
+  },
+
+  signAuditEvent: function(fhirEvent) {
+    const canonical = this.canonicalSubset(fhirEvent);
+    const algorithm = this.getSignatureAlgorithm();
+    let signed = null;
+
+    if (algorithm !== 'RS256') {
+      try {
+        signed = auditEventSignature.signCanonical({ canonical: canonical, algorithm: algorithm, mlDsaKey: getMlDsaSigningKey('auditEvent') });
+      } catch (error) {
+        // Never leave an event unsigned because of the switch: fall back to
+        // the RSA key when there is one.
+        log.error('ML-DSA audit signature failed; falling back to RS256', { algorithm, error: error && error.message });
+        if (!this.hasSigningKey()) {
+          throw error;
+        }
+      }
+    }
+    if (!signed) {
+      signed = auditEventSignature.signCanonical({
+        canonical: canonical,
+        algorithm: 'RS256',
+        rsaPrivateKeyPem: this.getSigningKeyPem(),
+        rsaKeyId: this.getActiveKeyId()
+      });
+    }
+
+    setExtensionValue(fhirEvent, EXTENSION_URLS.SIGNATURE, signed.signature);
+    setExtensionValue(fhirEvent, EXTENSION_URLS.KEY_ID, signed.keyId);
     return fhirEvent;
   },
 
+  // Verifies either kind of signature: the RSA-SHA256 form (every event
+  // signed before the ML-DSA option existed, and every event signed while the
+  // flow is on RS256) and the ML-DSA form.
   verifySignature: function(fhirEvent) {
     const signature = getExtensionValue(fhirEvent, EXTENSION_URLS.SIGNATURE);
     const keyId = getExtensionValue(fhirEvent, EXTENSION_URLS.KEY_ID);
@@ -323,17 +373,18 @@ export const EncryptionManager = {
       return false;
     }
 
-    try {
-      return crypto.verify(
-        'sha256',
-        Buffer.from(this.canonicalSubset(fhirEvent), 'utf8'),
-        this.resolvePublicKeyById(keyId),
-        Buffer.from(signature, 'base64')
-      );
-    } catch (error) {
-      log.error('Signature verification error', { keyId, error: error && error.message });
-      return false;
+    const self = this;
+    const verified = auditEventSignature.verifyCanonical({
+      canonical: this.canonicalSubset(fhirEvent),
+      signature: signature,
+      keyId: keyId,
+      resolveRsaPublicKey: function(rsaKeyId) { return self.resolvePublicKeyById(rsaKeyId); },
+      mlDsaPublicJwks: this.getMlDsaVerificationJwks()
+    });
+    if (!verified) {
+      log.error('Signature verification failed', { keyId, format: auditEventSignature.signatureFormat(signature) });
     }
+    return verified;
   },
 
   // The write-path stage HipaaLogger runs every event through: encrypt when
@@ -348,7 +399,7 @@ export const EncryptionManager = {
       secured = this.encryptAuditEvent(secured);
     }
 
-    if (this.hasSigningKey()) {
+    if (this.canSignAuditEvents()) {
       secured = this.signAuditEvent(secured);
     }
 

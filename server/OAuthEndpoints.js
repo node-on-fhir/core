@@ -18,6 +18,7 @@ import pvutils from 'pvutils';
 import fs from 'fs';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 import forge from 'node-forge';
 // Default-import + destructure (the CJS module is module.exports, not ESM named
 // exports — matches imports/lib/loggerRedact.js usage).
@@ -71,12 +72,15 @@ OAuthServerConfig.oauthserver = new OAuthServer({
 OAuthServerConfig.collections.accessToken = accessTokenCollection;
 OAuthServerConfig.collections.client = clientsCollection;
 
+// App-wide body size limit: 50 MB unless settings.private.fhir.maxRequestBodySize
+// names another size (server/lib/requestBodyLimit.js).
+const requestBodyLimitSetting = requestBodyLimit.resolveBodyLimit(get(Meteor, 'settings.private.fhir.maxRequestBodySize'));
 WebApp.handlers.use(bodyParser.json({
-  limit: '1000mb',
+  limit: requestBodyLimitSetting,
   extended: false
 }));
 WebApp.handlers.use(bodyParser.urlencoded({
-  limit: '1000mb',
+  limit: requestBodyLimitSetting,
   extended: false
 }));
 
@@ -84,20 +88,35 @@ WebApp.handlers.use(bodyParser.urlencoded({
 let fhirPath = get(Meteor, 'settings.private.fhir.fhirPath');
 
 import { InboundRequests } from '/imports/lib/schemas/SimpleSchemas/InboundRequests';
+import inboundRequestRedaction from '/server/lib/inboundRequestRedaction.js';
+import tokenClientAuthentication from '/server/lib/tokenClientAuthentication.js';
+import authorizationCodeRules from '/server/lib/authorizationCodeRules.js';
+import clientAssertionClaims from '/server/lib/clientAssertionClaims.js';
+import patientAuthorizationRules from '/server/lib/patientAuthorizationRules.js';
+import authorizeRules from '/server/lib/authorizeRules.js';
+import introspectionAccess from '/server/lib/introspectionAccess.js';
+import udapCertificateChain from '/server/lib/udapCertificateChain.js';
+import crlVerification from '/server/lib/crlVerification.js';
+import basicAuthSecrets from '/server/lib/basicAuthSecrets.js';
+import { resolveRpcAuth } from '/server/rpc/RpcAuth.js';
+import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
+import requestBodyLimit from '/server/lib/requestBodyLimit.js';
 
 
 export async function saveToInboundTrafficLog(request) {
   if (get(Meteor, 'settings.private.fhir.inboundQueue') === true) {
     process.env.EXHAUSTIVE && log.debug('Inbound request', { collection: !!InboundRequests });
     if (InboundRequests) {
-      let resultId = await InboundRequests.insertAsync({
-        date: new Date(),
+      // Credentials (authorization headers, secrets, tokens, codes,
+      // assertions) are replaced before the record is stored.
+      const redacted = inboundRequestRedaction.redactInboundRequest({
         method: get(request, 'method'),
         url: get(request, 'url'),
         body: get(request, 'body'),
         query: get(request, 'query'),
         headers: get(request, 'headers')
       });
+      let resultId = await InboundRequests.insertAsync(Object.assign({ date: new Date() }, redacted));
       log.debug('Inbound request saved to InboundRequests collection', { resultId });
     }
   }
@@ -125,7 +144,31 @@ export async function saveToInboundTrafficLog(request) {
 let emrDirectPem = await Assets.getTextAsync('udap_testing_certs/EMRDirectTestCA.crt');
 log.info('EMRDirect CA loaded', { sha256: crypto.createHash('sha256').update(emrDirectPem).digest('hex'), bytes: emrDirectPem.length });
 
+// Display only (logged at start-up). Client chains are validated against a
+// trust store built per request from the configured anchors
+// (udapTrustAnchors below); nothing received in a request is ever added to a
+// trust store.
 let caStore = forge.pki.createCaStore([emrDirectPem]);
+
+// UDAP trust anchors: settings.private.x509.trustAnchors (a list of PEM
+// certificates). When that list is empty, the bundled EMR Direct TEST CA is
+// used outside production; in production an empty list means every UDAP
+// client certificate is refused (server/lib/udapCertificateChain.js).
+function udapTrustAnchors() {
+  return udapCertificateChain.resolveTrustAnchors({
+    configuredPems: get(Meteor, 'settings.private.x509.trustAnchors'),
+    bundledTestCaPem: emrDirectPem,
+    isProduction: process.env.NODE_ENV === 'production'
+  });
+}
+{
+  const startupAnchors = udapTrustAnchors();
+  if (startupAnchors.source === 'none') {
+    log.warn('No UDAP trust anchors are configured (settings.private.x509.trustAnchors); UDAP client certificates will be refused');
+  } else {
+    log.info('UDAP trust anchors', { source: startupAnchors.source, count: startupAnchors.anchors.length });
+  }
+}
 
 // Client metadata a caller may supply through plain (non-UDAP) dynamic client
 // registration: the RFC 7591 section 2 fields plus this app's launch/PKCE
@@ -186,6 +229,11 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
   log.debug('========================================================================');
   log.debug('Recursive Function');
 
+  // Revocation-list addresses named by the certificates in the chain. They are
+  // processed after the chain has been gathered, when the certificates that
+  // may have signed them are known.
+  const pendingRevocationListUrls = [];
+
   async function fetchCertificate(certificateUrl, certificateArray = [], certificateSerialNumbers = []) {
     log.debug('fetchCertificate.certificateUrl', { certificateUrl });
 
@@ -202,12 +250,13 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
     try {
       // Fetch the certificate from the URL using meteor/http
 
-      await fetch(certificateUrl, {
+      // Redirect hops and the resolved address are checked as well.
+      await outboundUrlGuardModule.safeFetch(certificateUrl, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/x-x509-ca-cert'
         }
-      })
+      }, fetch, outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env, 'udapFetchAllowlist'))
       .then(response => {
         if (!response.ok) {
           throw new Error(`Failed to fetch ${certificateUrl}: ${response.statusText}`);
@@ -274,8 +323,9 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
 
           if (intermediateCert) {
             // Add the certificate to the array and CA store
+            // Collected as an untrusted link in the chain; never added to a
+            // trust store.
             certificateArray.push(intermediateCert);
-            caStore.addCertificate(intermediateCert);
           }
         } catch (error) {
           log.debug('intermediateCert.error', { error: error && error.message });
@@ -295,7 +345,6 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                 recursiveCerts.forEach(cert => certificateArray.push(cert));
               } else {
                 certificateArray.push(recursiveCerts);
-                caStore.addCertificate(recursiveCerts);
               }
             }
 
@@ -304,10 +353,10 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
               const httpRevocationIndex = extension.value.toString().indexOf('http');
               const intermediateCertRevokationUrl = extension.value.toString().substring(httpRevocationIndex);
 
-              // Fetch the revocation list (SSRF-guarded at the
-              // fetchRevokationList entry point, CR-10).
-              revokedSerialNumbers = await fetchRevokationList(intermediateCertRevokationUrl);
-              checkRevokedSerialNumbersAgainstCerts(revokedSerialNumbers, certificateSerialNumbers, res);
+              // The list is fetched and checked once the whole chain is
+              // known, so its signature can be verified against its issuer
+              // (see pendingRevocationListUrls in the registration handler).
+              pendingRevocationListUrls.push(intermediateCertRevokationUrl);
             }
           }
         }
@@ -485,8 +534,11 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
 
           let certificateSerialNumbers = [];
 
+          // Intermediates fetched through authorityInfoAccess: untrusted
+          // links for the chain check below.
+          const fetchedIntermediates = [];
+
           if (softwareStatementCert) {
-            caStore.addCertificate(softwareStatementCert);
 
             certificateSerialNumbers.push(get(softwareStatementCert, 'serialNumber'));
 
@@ -526,13 +578,13 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                   const httpIndex = extension.value.toString().indexOf('http');
                   const intermediateCertLookupUrl = extension.value.toString().substring(httpIndex);
                   await fetchCertificate(intermediateCertLookupUrl, certificateArray, certificateSerialNumbers);
+                  certificateArray.forEach(function(fetched) { fetchedIntermediates.push(fetched); });
                 }
 
                 if (get(extension, 'name') === "cRLDistributionPoints") {
                   const httpRevocationIndex = extension.value.toString().indexOf('http');
                   const intermediateCertRevokationUrl = extension.value.toString().substring(httpRevocationIndex);
-                  revokedSerialNumbers = await fetchRevokationList(intermediateCertRevokationUrl);
-                  checkRevokedSerialNumbersAgainstCerts(revokedSerialNumbers, certificateSerialNumbers, res);
+                  pendingRevocationListUrls.push(intermediateCertRevokationUrl);
                 }
                 if (get(extension, 'name') === "subjectAltName") {
                   log.debug('found an subjectAltName extension');
@@ -547,12 +599,60 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
               }
             }
 
+            // Revocation lists: used only when their signature verifies
+            // against a certificate that could have issued them (a trust
+            // anchor or an intermediate of this chain). A list that was
+            // fetched but does not verify is treated as tampering and the
+            // registration is refused; a list that could not be fetched is
+            // logged and, as before, does not block registration.
+            const revocationIssuerPems = udapTrustAnchors().anchors.slice();
+            fetchedIntermediates.forEach(function(certificate) {
+              try { revocationIssuerPems.push(forge.pki.certificateToPem(certificate)); } catch (pemError) { /* skip */ }
+            });
+            (Array.isArray(get(decoded, 'header.x5c')) ? decoded.header.x5c.slice(1) : []).forEach(function(entry) {
+              try { revocationIssuerPems.push(forge.pki.certificateToPem(udapCertificateChain.certificateFromX5cEntry(entry))); } catch (pemError) { /* skip */ }
+            });
+            for (const revocationListUrl of uniq(pendingRevocationListUrls)) {
+              const revocation = await fetchVerifiedRevocationList(revocationListUrl, revocationIssuerPems);
+              if (revocation.status === 'unverified') {
+                log.warn('UDAP registration refused: revocation list could not be verified', { reason: revocation.reason });
+                if (!res.headersSent) {
+                  res.status(400).json({ "error": "unapproved_software_statement", "description": "revocation list could not be verified", "error_description": revocation.reason }).end();
+                }
+                return;
+              }
+              if (revocation.status === 'ok') {
+                revokedSerialNumbers = revokedSerialNumbers.concat(revocation.revokedSerialNumbers);
+                checkRevokedSerialNumbersAgainstCerts(revocation.revokedSerialNumbers, certificateSerialNumbers, res);
+              } else {
+                log.warn('Revocation list unavailable; revocation not checked for this address', { reason: revocation.reason });
+              }
+            }
+
             // An earlier check (mismatched iss vs. certificate CN, revoked
             // intermediate) may already have answered 400. Those checks only
             // send the response; without this guard execution carried on to
             // jwt.verify and registered the client anyway.
             if (res.headersSent) {
               log.warn('UDAP registration rejected by an earlier certificate check; not registering client');
+              return;
+            }
+
+            // The client certificate must chain to a configured trust anchor
+            // (per-request trust store), and the statement's iss must be one
+            // of the URIs in its subjectAltName.
+            const chainCheck = udapCertificateChain.validateClientChain({
+              leaf: softwareStatementCert,
+              x5c: get(decoded, 'header.x5c'),
+              intermediates: fetchedIntermediates,
+              anchors: udapTrustAnchors().anchors,
+              iss: get(decoded, 'payload.iss')
+            });
+            if (!chainCheck.valid) {
+              log.warn('UDAP registration refused: client certificate is not trusted', { reason: chainCheck.reason });
+              if (!res.headersSent) {
+                res.status(400).json({ "error": "unapproved_software_statement", "description": "untrusted client certificate", "error_description": chainCheck.reason }).end();
+              }
               return;
             }
 
@@ -575,14 +675,26 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                 }
               }
             } else {
-              jwt.verify(softwareStatement, combinedSoftwareStatementPem, { algorithms: ['RS256'] }, async function(error, verifiedJwt){
+              tokenSigner.verifyJwt(softwareStatement, combinedSoftwareStatementPem, { algorithms: ['RS256'] }, async function(error, verifiedJwt){
                 if (error) {
                   log.error('JWT verification error', { error: error.message });
                   if (!res.headersSent){
                     res.status(400).json({ "error": "invalid_software_statement", "description": error }).end();
                   }
                 } else if (verifiedJwt) {
-                  const oauthClientRecord = { ...verifiedJwt, resourceType: 'OAuthClient', verified: true, created_at: new Date() };
+                  // Keep only client metadata and the statement's own claims.
+                  // Spreading the whole statement let it set server-managed
+                  // fields on its record (client_secret, access_token,
+                  // patient_id, ...). The certificate binding lets the token
+                  // endpoint recognise this client's certificate later
+                  // (server/lib/udapCertificateChain.js).
+                  const oauthClientRecord = {
+                    ...pick(verifiedJwt, DYNAMIC_REGISTRATION_METADATA_FIELDS.concat(['iss', 'sub', 'aud', 'iat', 'exp', 'jti'])),
+                    ...udapCertificateChain.registrationBinding(get(decoded, 'header.x5c'), fetchedIntermediates),
+                    resourceType: 'OAuthClient',
+                    verified: true,
+                    created_at: new Date()
+                  };
                   const clientId = await OAuthClients.insertAsync(oauthClientRecord);
 
                   // Store client_id in the document so it can be displayed later
@@ -635,10 +747,14 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
       const oauthClientRecord = {
         ...pick(req.body, DYNAMIC_REGISTRATION_METADATA_FIELDS),
         resourceType: 'OAuthClient',
-        client_secret: client_secret,
         verified: false,
         created_at: new Date()
       };
+      // A public client has no secret: the field is left out (a null fails
+      // schema validation, which made every public registration a 500).
+      if (client_secret) {
+        oauthClientRecord.client_secret = client_secret;
+      }
 
       const clientId = await OAuthClients.insertAsync(oauthClientRecord);
 
@@ -697,154 +813,132 @@ async function handleAuthorize(req, res, method) {
   // SMART 2.x parameters
   let requestedScope = get(req, 'query.scope') || get(req, 'body.scope');
   let launchContext = get(req, 'query.launch') || get(req, 'body.launch');
-  let patientId = get(req, 'query.patient') || get(req, 'body.patient');
   let codeChallenge = get(req, 'query.code_challenge') || get(req, 'body.code_challenge');
   let codeChallengeMethod = get(req, 'query.code_challenge_method') || get(req, 'body.code_challenge_method');
   let aud = get(req, 'query.aud') || get(req, 'body.aud');
 
-  // SMART on FHIR 2.x: Validate aud parameter if provided (ONC 9.4.04)
-  // The aud must match the FHIR server base URL
-  if (aud) {
-    const fhirPath = get(Meteor, 'settings.private.fhir.fhirPath', 'baseR4');
-    const expectedAud = Meteor.absoluteUrl() + fhirPath;
-
-    // Normalize both URLs (remove trailing slashes for comparison)
-    const normalizedAud = aud.replace(/\/$/, '');
-    const normalizedExpected = expectedAud.replace(/\/$/, '');
-
-    if (normalizedAud !== normalizedExpected) {
-      log.error('OAuth authorize - Invalid aud parameter', { aud, expectedAud });
-
-      // Return error per OAuth 2.0 spec
-      if (redirectUri) {
-        const errorUrl = new URL(redirectUri);
-        errorUrl.searchParams.set('error', 'invalid_request');
-        errorUrl.searchParams.set('error_description', 'Invalid aud parameter - must match FHIR server base URL');
-        if (appState) {
-          errorUrl.searchParams.set('state', appState);
-        }
-        return res.redirect(errorUrl.toString());
-      } else {
-        return res.status(400).json({
-          error: 'invalid_request',
-          error_description: 'Invalid aud parameter - must match FHIR server base URL'
-        }).end();
-      }
-    }
-    log.debug('OAuth authorize - aud parameter validated', { aud });
-  }
-
   if (process.env.DEBUG_OAUTH) {
-    log.debug('SMART 2.x params', { requestedScope, launchContext, patientId });
+    log.debug('SMART 2.x params', { requestedScope, hasLaunch: !!launchContext });
     log.debug('PKCE params', { codeChallenge, codeChallengeMethod });
   }
 
-  if (redirectUri && appState.length === 0) {
-    res.setHeader("Location", `${redirectUri}?state=unspecified&error=invalid_request`);
-
+  if (!clientId || typeof clientId !== 'string') {
     if (!res.headersSent){
-      res.status(301).json(returnPayload).end();
+      res.status(400).json({ "error_message": 'No client_id in request.  Malformed request.' }).end();
     }
+    return;
+  }
+
+  // _id first, then the client_id field: ids are never OR-matched across the
+  // two (see .claude/rules/anti-patterns/id-lookup.md).
+  const client = await findRegisteredClient(clientId);
+
+  // What this request may do (server/lib/authorizeRules.js). This endpoint is
+  // reached by a plain browser navigation with no login, so it issues a code
+  // directly only for a fresh EHR launch token created by a signed-in user;
+  // everything else goes to the patient picker, where the user signs in. The
+  // browser is only ever redirected to a redirect_uri the client registered.
+  // A `patient` request parameter is never trusted.
+  const decision = authorizeRules.decideAuthorization({
+    client: client,
+    redirectUri: redirectUri,
+    state: appState,
+    responseType: responseType,
+    aud: aud,
+    expectedAud: Meteor.absoluteUrl() + get(Meteor, 'settings.private.fhir.fhirPath', 'baseR4'),
+    launch: launchContext,
+    now: new Date()
+  });
+
+  if (decision.action === 'reject') {
+    log.warn('OAuth authorize refused', { clientId: clientId, status: decision.status, error: decision.body.error });
+    if (!res.headersSent){
+      res.status(decision.status).json(Object.assign({ error_message: decision.body.error_description }, decision.body)).end();
+    }
+    return;
+  }
+
+  if (decision.action === 'redirect-error') {
+    log.warn('OAuth authorize error returned to the client', { clientId: clientId, error: decision.error });
+    res.setHeader('Location', decision.location);
+    if (!res.headersSent){
+      res.status(302).end();
+    }
+    return;
+  }
+
+  if (decision.action === 'picker') {
+    log.info('OAuth authorize - sending the user to the patient picker to sign in and approve'); // phi-audit: ok
+
+    const patientPickerUrl = new URL(Meteor.absoluteUrl() + 'oauth-patient-picker');
+    patientPickerUrl.searchParams.set('client_id', clientId);
+    patientPickerUrl.searchParams.set('state', appState);
+    patientPickerUrl.searchParams.set('redirect_uri', decision.redirectUri);
+    patientPickerUrl.searchParams.set('scope', typeof requestedScope === 'string' ? requestedScope : '');
+    patientPickerUrl.searchParams.set('response_type', 'code');
+    if (codeChallenge) {
+      patientPickerUrl.searchParams.set('code_challenge', codeChallenge);
+      patientPickerUrl.searchParams.set('code_challenge_method', codeChallengeMethod || 'S256');
+    }
+    if (aud) {
+      patientPickerUrl.searchParams.set('aud', aud);
+    }
+
+    res.setHeader('Location', patientPickerUrl.toString());
+    if (!res.headersSent) {
+      res.status(302).end();
+    }
+    return;
+  }
+
+  // decision.action === 'issue': an EHR launch. The patient, encounter and
+  // imaging context were stored with the launch token by
+  // oauth.createEhrLaunchContext and are left as they are.
+  const newAuthorizationCode = Random.id();
+  const issueFields = Object.assign(
+    {
+      authorization_code: newAuthorizationCode,
+      launch_type: 'ehr'
+    },
+    authorizationCodeRules.codeIssueFields(new Date(), decision.redirectUri)
+  );
+  if (requestedScope) {
+    issueFields.requested_scope = requestedScope;
+  }
+  const issueUnset = { launch_context: '', launch_context_created_at: '' };
+  if (codeChallenge) {
+    issueFields.code_challenge = codeChallenge;
+    issueFields.code_challenge_method = codeChallengeMethod || 'S256';
   } else {
-    if (clientId) {
-      const client = await OAuthClients.findOneAsync({ $or: [{ _id: clientId }, { client_id: clientId }] });
-      if (client) {
-        // Check if this is a standalone launch that requires patient selection
-        // If launch/patient scope is requested but no patient ID is provided and no launch context,
-        // redirect to the patient picker page
-        const needsPatientPicker = requestedScope &&
-                                   requestedScope.includes('launch/patient') &&
-                                   !patientId &&
-                                   !launchContext;
+    issueUnset.code_challenge = '';
+    issueUnset.code_challenge_method = '';
+  }
 
-        if (needsPatientPicker) {
-          log.info('Standalone launch with launch/patient scope - redirecting to patient picker'); // phi-audit: ok
-
-          // Validate redirect_uri before proceeding
-          if (redirectUri && Array.isArray(client.redirect_uris) && !client.redirect_uris.includes(redirectUri)) {
-            if (!res.headersSent) {
-              res.status(412).json({ "error_message": 'Provided redirect did not match registered redirects...' }).end();
-            }
-            return;
-          }
-
-          // Build URL to patient picker page with OAuth params
-          const patientPickerUrl = new URL(Meteor.absoluteUrl() + 'oauth-patient-picker');
-          patientPickerUrl.searchParams.set('client_id', clientId);
-          patientPickerUrl.searchParams.set('state', appState || '');
-          patientPickerUrl.searchParams.set('redirect_uri', redirectUri || get(client, 'redirect_uris.0', ''));
-          patientPickerUrl.searchParams.set('scope', requestedScope);
-          patientPickerUrl.searchParams.set('response_type', responseType || 'code');
-          if (codeChallenge) {
-            patientPickerUrl.searchParams.set('code_challenge', codeChallenge);
-            patientPickerUrl.searchParams.set('code_challenge_method', codeChallengeMethod || 'S256');
-          }
-          if (aud) {
-            patientPickerUrl.searchParams.set('aud', aud);
-          }
-
-          log.debug('Redirecting to patient picker:', { patientPickerUrl: patientPickerUrl.toString() });
-
-          res.setHeader('Location', patientPickerUrl.toString());
-          if (!res.headersSent) {
-            res.status(302).end();
-          }
-          return;
-        }
-
-        const newAuthorizationCode = Random.id();
-        client.authorization_code = newAuthorizationCode;
-
-        // Store SMART 2.x context for token exchange
-        if (requestedScope) {
-          client.requested_scope = requestedScope;
-        }
-        if (launchContext) {
-          client.launch_context = launchContext;
-          client.launch_type = 'ehr';
-        } else {
-          client.launch_type = 'standalone';
-        }
-        if (patientId) {
-          client.patient_id = patientId;
-        }
-        if (codeChallenge) {
-          client.code_challenge = codeChallenge;
-          client.code_challenge_method = codeChallengeMethod || 'S256';
-        }
-
-        delete client._document;
-        delete client._super_;
-        await OAuthClients._collection.updateAsync({ _id: client._id }, { $set: client });
-
-        if (redirectUri) {
-          if (Array.isArray(client.redirect_uris) && client.redirect_uris.includes(redirectUri)) {
-            setRedirectHeader(res, responseType, redirectUri, appState, newAuthorizationCode);
-            if (!res.headersSent){
-              res.status(302).json({ code: newAuthorizationCode, state: appState }).end();
-            }
-
-          } else {
-            if (!res.headersSent){
-              res.status(412).json({ "error_message": 'Provided redirect did not match registered redirects...' }).end();
-            }
-          }
-        } else {
-          setRedirectHeader(res, responseType, get(client, 'redirect_uris.0', ''), appState, newAuthorizationCode);
-          if (!res.headersSent){
-            res.status(301).json({ "code": newAuthorizationCode, "state": appState, "message": 'No redirect URI provided. Using what was provided during registration.' }).end();
-          }
-        }
-      } else {
-        if (!res.headersSent){
-          res.status(401).json({ "error_message": 'No client record found matching that client_id' }).end();
-        }
-      }
-    } else {
-      if (!res.headersSent){
-        res.status(400).json({ "error_message": 'No client_id in request.  Malformed request.' }).end();
-      }
+  // The launch token is used once: this write only matches while the record
+  // still holds it.
+  const launchConsumed = await OAuthClients._collection.updateAsync(
+    { _id: client._id, launch_context: launchContext },
+    { $set: issueFields, $unset: issueUnset }
+  );
+  if (launchConsumed !== 1) {
+    log.warn('OAuth authorize - launch token was already used', { clientId: clientId });
+    const used = new URL(decision.redirectUri);
+    used.searchParams.set('error', 'access_denied');
+    used.searchParams.set('error_description', 'launch has already been used; start the launch again from the EHR');
+    used.searchParams.set('state', appState);
+    res.setHeader('Location', used.toString());
+    if (!res.headersSent){
+      res.status(302).end();
     }
+    return;
+  }
+
+  const successUrl = new URL(decision.redirectUri);
+  successUrl.searchParams.set('state', appState);
+  successUrl.searchParams.set('code', newAuthorizationCode);
+  res.setHeader('Location', successUrl.toString());
+  if (!res.headersSent){
+    res.status(302).json({ code: newAuthorizationCode, state: appState }).end();
   }
 }
 
@@ -945,10 +1039,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         // Check if client is registered in our system
         // Security: Try _id first (original owner wins), then fall back to client_id field
         // This prevents impersonation if attacker registers client_id matching existing _id
-        let registeredClient = await OAuthClients.findOneAsync({ _id: clientId });
-        if (!registeredClient) {
-          registeredClient = await OAuthClients.findOneAsync({ client_id: clientId });
-        }
+        let registeredClient = await findRegisteredClient(clientId);
         
         if (!registeredClient) {
           res.status(400).json({
@@ -970,7 +1061,9 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         const assertionCheck = await verifyClientAssertionSignature({
           client: registeredClient,
           clientAssertion: client_assertion,
-          fetchImpl: fetch
+          fetchImpl: fetch,
+          // jwks_uri is registration-supplied: guarded before it is fetched.
+          urlGuardOptions: outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env)
         });
 
         if (!assertionCheck.verified) {
@@ -982,10 +1075,56 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
           return;
         }
 
+        // Claims of the verified assertion (RFC 7523 / SMART Backend
+        // Services): audience is this token endpoint, lifetime at most five
+        // minutes, jti present (server/lib/clientAssertionClaims.js).
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        const claimsCheck = clientAssertionClaims.validateAssertionClaims({
+          payload: assertionCheck.payload,
+          clientIds: [registeredClient._id, registeredClient.client_id],
+          expectedAudiences: [Meteor.absoluteUrl() + get(Meteor, 'settings.private.fhir.security.tokenEndpoint', 'oauth/token')],
+          nowSeconds: nowSeconds
+        });
+        if (!claimsCheck.ok) {
+          log.warn('client_credentials assertion claims rejected', { clientId: clientId, reason: claimsCheck.description });
+          res.status(claimsCheck.status).json({
+            "error": claimsCheck.error,
+            "error_description": claimsCheck.description
+          });
+          return;
+        }
+
+        // The granted scope is the requested scope cut down to what the
+        // client is registered for; the registration itself is not changed.
+        const scopeGrant = clientAssertionClaims.grantScopes(get(req.body, 'scope'), registeredClient.scope);
+        if (!scopeGrant.ok) {
+          log.warn('client_credentials scope rejected', { clientId: clientId, reason: scopeGrant.description });
+          res.status(scopeGrant.status).json({
+            "error": scopeGrant.error,
+            "error_description": scopeGrant.description
+          });
+          return;
+        }
+        let scopes = scopeGrant.scope;
+
+        // Replay protection: the jti is recorded on the client's record in a
+        // write that only matches while that jti is absent. Entries past their
+        // exp are pruned first.
+        const replayGuard = clientAssertionClaims.jtiReplayGuard(registeredClient._id, claimsCheck.jti, claimsCheck.exp, nowSeconds);
+        await OAuthClients.updateAsync(replayGuard.prune.selector, replayGuard.prune.modifier);
+        const jtiRecorded = await OAuthClients.updateAsync(replayGuard.record.selector, replayGuard.record.modifier);
+        if (jtiRecorded !== 1) {
+          log.warn('client_credentials assertion replayed', { clientId: clientId });
+          res.status(401).json({
+            "error": "invalid_client",
+            "error_description": "client_assertion has already been used"
+          });
+          return;
+        }
+
         // Generate access token for the client
         let access_token = Random.id();
-        let scopes = get(req.body, 'scope', registeredClient.scope || 'system/*.read');
-        
+
         // Update client record with new access token
         await OAuthClients.updateAsync(
           { _id: registeredClient._id },
@@ -993,8 +1132,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
             $set: {
               access_token: access_token,
               access_token_created_at: new Date(),
-              scope: scopes,
-              requested_scope: scopes  // Also update requested_scope for consistency with BulkData.js
+              requested_scope: scopes  // read by the resource servers (FhirAuth, BulkData)
             }
           }
         );
@@ -1030,7 +1168,9 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     log.debug('Processing refresh_token grant type');
 
     let incomingRefreshToken = get(req.body, 'refresh_token');
-    if (!incomingRefreshToken) {
+    // Only a non-empty string can be a refresh token; any other type is
+    // refused before it reaches a database query.
+    if (typeof incomingRefreshToken !== 'string' || incomingRefreshToken.length === 0) {
       res.status(400).json({
         "error": "invalid_request",
         "error_description": "refresh_token is required"
@@ -1051,6 +1191,18 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     }
 
     log.debug('Found client for refresh token', { client_id: clientWithRefreshToken.client_id });
+
+    // A revoked or expired authorization cannot be refreshed
+    // (server/lib/authorizationCodeRules.js).
+    const refreshCheck = authorizationCodeRules.checkRefresh({ client: clientWithRefreshToken, now: new Date() });
+    if (!refreshCheck.ok) {
+      log.error('Refresh token refused', { client_id: clientWithRefreshToken.client_id, reason: refreshCheck.description });
+      res.status(refreshCheck.status).json({
+        "error": refreshCheck.error,
+        "error_description": refreshCheck.description
+      });
+      return;
+    }
 
     // Generate new access token and refresh token
     let newAccessToken = Random.id();
@@ -1122,7 +1274,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         }
 
         try {
-          tokenResponse.id_token = jwt.sign(idTokenPayload, privateKey, { algorithm: 'RS256' });
+          tokenResponse.id_token = tokenSigner.signJwt(idTokenPayload, privateKey, { algorithm: 'RS256' });
         } catch (idTokenError) {
           log.error('Error signing id_token for refresh', { error: idTokenError.message });
         }
@@ -1140,56 +1292,63 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
 
   // Handle standard authorization_code grant type (user-interactive flow)
   let authCode = get(req.query, 'code') || get(req.body, 'code');
-  let authorizedClient = await OAuthClients.findOneAsync({ authorization_code: authCode });
+  // Only a non-empty string can be a code: an absent or non-string value must
+  // never be used as a query (it would match records that hold no code).
+  let authorizedClient = (typeof authCode === 'string' && authCode.length > 0)
+    ? await OAuthClients.findOneAsync({ authorization_code: authCode })
+    : null;
   log.debug('authorizedClient', { found: !!authorizedClient, client_id: authorizedClient && authorizedClient.client_id });
 
   if (authorizedClient) {
-    // Client ID Validation (ONC g(10) 9.17.04 / AUT-PAT-18)
-    // Validate that the client_id in the request matches the client that owns the authorization code
-    let requestClientId = null;
+    // Client authentication (ONC g(10) 9.17.04 / AUT-PAT-18), decided BEFORE
+    // any token is generated or stored: the request must name the client the
+    // code belongs to, and a confidential client must prove it with its secret
+    // (server/lib/tokenClientAuthentication.js). A client_assertion's
+    // signature is verified further down, and tokens are stored only when a
+    // success response is about to be sent (persistIssuedTokens).
+    const postedClientAssertion = get(req.body, 'client_assertion');
+    const decodedPostedAssertion = postedClientAssertion ? jwt.decode(postedClientAssertion, { complete: true }) : null;
+    const clientAuthentication = tokenClientAuthentication.authenticateCodeGrantClient({
+      client: authorizedClient,
+      basic: tokenClientAuthentication.parseBasicCredentials(get(req, 'headers.authorization', '')),
+      bodyClientId: get(req.body, 'client_id'),
+      bodyClientSecret: get(req.body, 'client_secret'),
+      hasClientAssertion: Boolean(postedClientAssertion),
+      assertionClientId: get(decodedPostedAssertion, 'payload.iss') || get(decodedPostedAssertion, 'payload.sub')
+    });
 
-    // Extract client_id from Basic auth header (for confidential clients)
-    const authHeader = get(req, 'headers.authorization', '');
-    if (authHeader.startsWith('Basic ')) {
-      try {
-        const base64Credentials = authHeader.substring(6);
-        const credentials = Buffer.from(base64Credentials, 'base64').toString('utf8');
-        const [clientId, clientSecret] = credentials.split(':');
-        requestClientId = clientId;
-        log.debug('Client ID from Basic auth header', { requestClientId });
-      } catch (e) {
-        log.error('Failed to decode Basic auth header', { error: e.message });
+    if (!clientAuthentication.ok) {
+      log.error('Client authentication failed', { authorizedClientId: authorizedClient._id, reason: clientAuthentication.description });
+      if (!res.headersSent) {
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(clientAuthentication.status).json({
+          error: clientAuthentication.error,
+          error_description: clientAuthentication.description
+        }).end();
       }
+      return;
     }
+    log.debug('Client authentication successful', { via: clientAuthentication.via });
 
-    // If not in header, check request body (for public clients or client_secret_post)
-    if (!requestClientId) {
-      requestClientId = get(req.body, 'client_id');
-      if (requestClientId) {
-        log.debug('Client ID from request body', { requestClientId });
+    // The code must be fresh and presented with the redirect_uri it was
+    // issued for (server/lib/authorizationCodeRules.js).
+    const codeRedemption = authorizationCodeRules.checkCodeRedemption({
+      client: authorizedClient,
+      now: new Date(),
+      redirectUri: get(req.query, 'redirect_uri') || get(req.body, 'redirect_uri')
+    });
+    if (!codeRedemption.ok) {
+      log.error('Authorization code refused', { authorizedClientId: authorizedClient._id, reason: codeRedemption.description });
+      if (!res.headersSent) {
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(codeRedemption.status).json({
+          error: codeRedemption.error,
+          error_description: codeRedemption.description
+        }).end();
       }
-    }
-
-    // Validate client_id matches the authorization code owner
-    if (requestClientId) {
-      // Check if request client_id matches either _id or client_id field of authorized client
-      const clientIdMatches = (requestClientId === authorizedClient._id) ||
-                              (requestClientId === authorizedClient.client_id);
-
-      if (!clientIdMatches) {
-        log.error('Client ID validation failed', { requestClientId, authorizedClientId: authorizedClient._id, authorizedClientClientId: authorizedClient.client_id });
-        if (!res.headersSent) {
-          res.setHeader('Content-Type', 'application/json');
-          res.status(401).json({
-            error: 'invalid_client',
-            error_description: 'Client ID does not match the authorization code'
-          }).end();
-        }
-        return;
-      }
-      log.debug('Client ID validation successful');
-    } else {
-      log.debug('Client ID validation skipped - no client_id provided in request');
+      return;
     }
 
     // PKCE Validation (RFC 7636 / SMART App Launch 2.x / ONC g(10) 9.18.03)
@@ -1272,7 +1431,36 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
       updatedAuthorizedClient.refresh_token = Random.id();
     }
 
-    await OAuthClients.updateAsync({ _id: updatedAuthorizedClient._id }, { $set: updatedAuthorizedClient });
+    // The new tokens are written only when a success response is about to be
+    // sent, so a request that fails client-assertion verification below
+    // leaves nothing behind.
+    let issuedTokensPersisted = false;
+    // The same write clears the authorization code, and only succeeds while
+    // the record still holds that code: a code is redeemed once, even when two
+    // requests race.
+    const persistIssuedTokens = async function() {
+      if (issuedTokensPersisted) { return true; }
+      const clearedFields = {};
+      authorizationCodeRules.FIELDS_CLEARED_ON_REDEMPTION.forEach(function(field) {
+        delete updatedAuthorizedClient[field];
+        clearedFields[field] = '';
+      });
+      const modified = await OAuthClients.updateAsync(
+        { _id: updatedAuthorizedClient._id, authorization_code: authCode },
+        { $set: updatedAuthorizedClient, $unset: clearedFields }
+      );
+      if (modified !== 1) {
+        log.error('Authorization code was already redeemed', { authorizedClientId: updatedAuthorizedClient._id });
+        if (!res.headersSent) {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(400).json({ error: 'invalid_grant', error_description: 'Authorization code has already been used' }).end();
+        }
+        return false;
+      }
+      issuedTokensPersisted = true;
+      return true;
+    };
 
     // Build token response per SMART App Launch 2.x / 170.315(g)(10) AUT-PAT-35
     let returnPayload = {
@@ -1353,7 +1541,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         try {
           log.debug('Signing id_token with RS256 algorithm...');
           log.debug('id_token payload', { sub: idTokenPayload.sub, iss: idTokenPayload.iss, aud: idTokenPayload.aud });
-          returnPayload.data.id_token = jwt.sign(idTokenPayload, privateKey, { algorithm: 'RS256' });
+          returnPayload.data.id_token = tokenSigner.signJwt(idTokenPayload, privateKey, { algorithm: 'RS256' });
           log.debug('id_token signed successfully', { length: returnPayload.data.id_token.length });
         } catch (idTokenError) {
           log.error('Error signing id_token', { error: idTokenError.message, stack: idTokenError.stack, keyPresent: !!privateKey });
@@ -1414,10 +1602,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         }
 
         // Look up the client to get their JWKS
-        let asymmetricClient = await OAuthClients.findOneAsync({ _id: clientId });
-        if (!asymmetricClient) {
-          asymmetricClient = await OAuthClients.findOneAsync({ client_id: clientId });
-        }
+        let asymmetricClient = await findRegisteredClient(clientId);
 
         if (!asymmetricClient) {
           log.error('SMART asymmetric - client not found', { clientId });
@@ -1442,7 +1627,9 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         const assertionCheck = await verifyClientAssertionSignature({
           client: asymmetricClient,
           clientAssertion: client_assertion,
-          fetchImpl: fetch
+          fetchImpl: fetch,
+          // jwks_uri is registration-supplied: guarded before it is fetched.
+          urlGuardOptions: outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env)
         });
 
         if (!assertionCheck.verified) {
@@ -1458,6 +1645,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         }
 
         log.debug('SMART asymmetric - JWT verified successfully');
+        if (!(await persistIssuedTokens())) { return; }
         // Success - return token response
         if (!res.headersSent) {
           res.setHeader('Content-Type', 'application/json');
@@ -1506,7 +1694,39 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         softwareStatementPem += formatPEM(get(decoded, 'header.x5c[0]', ''));
         softwareStatementPem += "\r\n-----END CERTIFICATE-----\r\n";
 
-        jwt.verify(client_assertion, softwareStatementPem, { algorithms: ['RS256'] }, (error, verifiedJwt) => {
+        // The certificate in the assertion's own header proves nothing by
+        // itself. It must be the certificate this client registered with, or
+        // chain to a trust anchor and name the registered client
+        // (server/lib/udapCertificateChain.js). Checked before the signature,
+        // and before any token is stored.
+        const certificateCheck = udapCertificateChain.validateRegisteredClientCertificate({
+          x5c: get(decoded, 'header.x5c'),
+          client: authorizedClient,
+          anchors: udapTrustAnchors().anchors
+        });
+        if (!certificateCheck.valid) {
+          log.error('UDAP flow - client certificate rejected', { authorizedClientId: authorizedClient._id, reason: certificateCheck.reason });
+          if (!res.headersSent){
+            res.setHeader('Content-Type', 'application/json');
+            res.setHeader('Cache-Control', 'no-store');
+            res.status(401).json({ error: 'invalid_client', error_description: 'Client certificate is not trusted for this client' }).end();
+          }
+          return;
+        }
+        softwareStatementPem = certificateCheck.certificatePem;
+
+        tokenSigner.verifyJwt(client_assertion, softwareStatementPem, { algorithms: ['RS256'] }, async (error, verifiedJwt) => {
+          if (!error) {
+            try {
+              if (!(await persistIssuedTokens())) { return; }
+            } catch (persistError) {
+              log.error('UDAP flow - storing the issued tokens failed', { message: persistError.message });
+              if (!res.headersSent){
+                res.setHeader('Content-Type', 'application/json').status(500).send(Buffer.from(JSON.stringify({ error: 'server_error' }))).end();
+              }
+              return;
+            }
+          }
           if (error) {
             Object.assign(returnPayload, { code: 400, data: { "error": "invalid_request", "description": "jwt could not be verified", "udap_testscript_step": "IIB4a3" } });
             if (!res.headersSent){
@@ -1538,6 +1758,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
       // Standard OAuth/SMART flow (Basic auth or no client_assertion)
       // This handles both non-UDAP servers and UDAP-capable servers with Basic auth clients
       // Required headers per 170.315(g)(10) AUT-PAT-35
+      if (!(await persistIssuedTokens())) { return; }
       if (!res.headersSent){
         log.debug('Standard OAuth flow - returning token response');
         log.debug('Response Headers', { headers: res.getHeaders() });
@@ -1550,9 +1771,14 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
 
 
   } else {
+    // Unknown, expired-and-cleared or already-redeemed code (RFC 6749 5.2).
+    // (This branch used to reference a variable that only exists in the
+    // other branch, so the caller got an HTML error page.)
     log.warn('No client found with that authorization code');
     if (!res.headersSent){
-      res.setHeader('Content-Type', 'application/json').status(400).send(JSON.stringify(returnPayload.data)).end();
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({ error: 'invalid_grant', error_description: 'Authorization code is not valid' }).end();
     }
   }
 });
@@ -1573,6 +1799,41 @@ WebApp.handlers.get("/authorizations/manage", async (req, res) => {
 });
 
 
+// Who is calling the introspection endpoint (server/lib/introspectionAccess.js):
+// a registered client proving itself with its secret (Basic), the holder of an
+// active access token (Bearer), or a signed-in admin or sysadmin (Bearer login
+// token). Returns null for anyone else.
+async function identifyIntrospectionCaller(req) {
+  const authorization = get(req, 'headers.authorization', '');
+
+  const basicCredentials = tokenClientAuthentication.parseBasicCredentials(authorization);
+  if (basicCredentials) {
+    const callingClient = await findRegisteredClient(basicCredentials.clientId);
+    if (callingClient && basicAuthSecrets.storedSecretMatches(basicCredentials.clientSecret, callingClient.client_secret)) {
+      return { kind: 'client', recordId: callingClient._id };
+    }
+    return null;
+  }
+
+  if (typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
+    const bearer = authorization.substring(7).trim();
+    if (!bearer) {
+      return null;
+    }
+    const holder = await OAuthClients.findOneAsync({ access_token: bearer });
+    if (holder) {
+      const active = introspectionAccess.accessTokenIsActive(holder, new Date(), get(Meteor, 'settings.private.fhir.tokenTimeout', 86400));
+      return active ? { kind: 'token-holder', recordId: holder._id } : null;
+    }
+    // Otherwise a Meteor login token: only an administrator may introspect.
+    const rpcAuth = await resolveRpcAuth(req);
+    if (get(rpcAuth, 'via') === 'loginToken' && get(rpcAuth, 'userId') && await userIsAdminOrSysadmin(rpcAuth.userId)) {
+      return { kind: 'admin', userId: rpcAuth.userId };
+    }
+  }
+  return null;
+}
+
 // Token Introspection Endpoint (RFC 7662 / ONC g(10) 9.20.2)
 // POST /authorizations/introspect - Introspect an access token or refresh token
 WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
@@ -1590,9 +1851,19 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
   const token = get(req.body, 'token');
   const tokenTypeHint = get(req.body, 'token_type_hint'); // optional: 'access_token' or 'refresh_token'
 
-  log.debug('Token introspection request', { tokenPrefix: token ? token.substring(0, 8) + '...' : 'none', tokenTypeHint });
+  log.debug('Token introspection request', { hasToken: typeof token === 'string' && token.length > 0, tokenTypeHint: typeof tokenTypeHint === 'string' ? tokenTypeHint : undefined });
 
-  if (!token) {
+  // RFC 7662 section 2.1: the caller must authenticate. Without that, anyone
+  // holding (or guessing at) a token value could read its scope and patient.
+  const introspectionCaller = await identifyIntrospectionCaller(req);
+  if (!introspectionCaller) {
+    log.warn('Token introspection refused: caller is not authenticated');
+    res.setHeader('WWW-Authenticate', 'Basic realm="introspection", Bearer');
+    res.status(401).json({ error: 'invalid_client', error_description: 'Introspection requires client credentials, an active access token or an administrator login' }).end();
+    return;
+  }
+
+  if (!token || typeof token !== 'string') {
     // RFC 7662: If token is missing, return inactive
     log.debug('Token introspection - no token provided, returning inactive');
     res.status(200).json({ active: false }).end();
@@ -1623,6 +1894,14 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
   if (!client) {
     // Token not found - return inactive
     log.debug('Token introspection - token not found, returning inactive');
+    res.status(200).json({ active: false }).end();
+    return;
+  }
+
+  // A caller learns only about tokens that are theirs (an administrator about
+  // any); for anything else the answer is the same as for an unknown token.
+  if (!introspectionAccess.mayDescribeToken(introspectionCaller, client._id)) {
+    log.debug('Token introspection - token does not belong to the caller, returning inactive', { callerKind: introspectionCaller.kind });
     res.status(200).json({ active: false }).end();
     return;
   }
@@ -1802,14 +2081,49 @@ WebApp.handlers.get("/oauth/getIdentity", async (req, res) => {
 //
 // Canonical names are lowercased to 'oauth.*' (the registry's name grammar
 // requires a lowercase first segment); the legacy 'OAuth.*' names stay
-// callable as aliases. AUTH POSTURE IS PRESERVED EXACTLY:
-// completeWithPatient / createEhrLaunchContext are part of the OAuth
-// authorization flow and historically had NO auth guard (requireAuth: false,
-// flagged for a dedicated security review rather than silently broken);
-// getPatientAuthorizations / revokePatientAuthorization had guards, now
-// expressed as requireAuth (the default). In-handler invalid_request /
+// callable as aliases. AUTH: completeWithPatient / createEhrLaunchContext
+// bind a patient to an app's authorization, so both require a signed-in
+// caller who may act for that patient (requirePatientAuthority below: a
+// clinician or administrator for any patient, anyone else only for their own
+// record or a ward's). getPatientAuthorizations / revokePatientAuthorization
+// require a signed-in caller (the default). In-handler invalid_request /
 // invalid_client validation is kept verbatim (no strict schemaObject) so
 // OAuth error semantics are unchanged.
+
+// Look a client up by its Mongo _id first, then by its client_id field. The
+// two are never OR-matched in one query (a value can be one record's _id and
+// another's client_id; see .claude/rules/anti-patterns/id-lookup.md), and only
+// a non-empty string is ever used as a query value (anything else, such as a
+// Mongo operator object sent as JSON, finds nothing).
+async function findRegisteredClient(clientId) {
+  if (typeof clientId !== 'string' || clientId.length === 0) {
+    return null;
+  }
+  const byMongoId = await OAuthClients.findOneAsync({ _id: clientId });
+  if (byMongoId) {
+    return byMongoId;
+  }
+  return await OAuthClients.findOneAsync({ client_id: clientId });
+}
+
+// Refuses unless the signed-in caller may authorize an app for the patient
+// whose id is about to be bound (server/lib/patientAuthorizationRules.js).
+async function requirePatientAuthority(context, boundPatientId, methodName) {
+  const userId = get(context, 'userId');
+  const user = userId
+    ? await Meteor.users.findOneAsync({ _id: userId }, { fields: { roles: 1, patientId: 1, guardianshipIds: 1 } })
+    : null;
+  const decision = patientAuthorizationRules.mayAuthorizePatient({
+    user: user,
+    boundPatientId: boundPatientId,
+    hasAdministrativeRole: user ? await userIsAdminOrSysadmin(userId) : false
+  });
+  if (!decision.allowed) {
+    log.warn('patient authorization refused', { method: methodName, userId: userId || null, reason: decision.reason });
+    throw new Meteor.Error('not-authorized', 'You may not authorize an application for this patient.');
+  }
+  return decision;
+}
 
 /**
  * oauth.completeWithPatient
@@ -1819,9 +2133,9 @@ WebApp.handlers.get("/oauth/getIdentity", async (req, res) => {
 ServerMethods.define('oauth.completeWithPatient', {
   description: 'Complete a standalone SMART launch by binding the selected patient and minting an authorization code',
   aliases: ['OAuth.completeWithPatient'],
-  // Public by PRE-MIGRATION design: invoked during the OAuth authorization
-  // flow (patient picker) with no auth guard. Flagged for security review.
-  requireAuth: false,
+  // The patient picker requires a login; the caller must be signed in and
+  // may only bind a patient they may act for.
+  requireAuth: true,
   phi: true,   // binds patient context into the OAuth client record
   schemaObject: { type: 'object' }   // validated field-by-field below (preserves invalid_request errors)
 }, async function(params, context) {
@@ -1839,10 +2153,12 @@ ServerMethods.define('oauth.completeWithPatient', {
       throw new Meteor.Error('invalid_request', 'Missing redirect_uri');
     }
 
+    // The id bound below is `patientFhirId || patientId`; the caller must be
+    // allowed to act for exactly that patient.
+    await requirePatientAuthority(context, patientFhirId || patientId, 'oauth.completeWithPatient');
+
     // Find the OAuth client record
-    const client = await OAuthClients.findOneAsync({
-      $or: [{ _id: clientId }, { client_id: clientId }]
-    });
+    const client = await findRegisteredClient(clientId);
 
     if (!client) {
       log.error('OAuth.completeWithPatient - No client found with client_id:', { clientId });
@@ -1861,6 +2177,8 @@ ServerMethods.define('oauth.completeWithPatient', {
     // Update client with patient context and authorization code
     const updateFields = {
       authorization_code: authorizationCode,
+      // Valid for ten minutes and only with this redirect_uri.
+      ...authorizationCodeRules.codeIssueFields(new Date(), redirectUri),
       patient_id: patientFhirId || patientId,  // Use FHIR ID if available
       launch_type: 'standalone',
       requested_scope: scope || client.scope
@@ -1915,9 +2233,9 @@ ServerMethods.define('oauth.completeWithPatient', {
 ServerMethods.define('oauth.createEhrLaunchContext', {
   description: 'Create an EHR launch context (launch token, patient, encounter, DICOM context) for a registered SMART client',
   aliases: ['OAuth.createEhrLaunchContext'],
-  // Public by PRE-MIGRATION design: no auth guard historically. Flagged for
-  // security review.
-  requireAuth: false,
+  // The caller must be signed in and may only create a launch for a patient
+  // they may act for.
+  requireAuth: true,
   phi: true,   // resolves patient/encounter context into the launch
   schemaObject: { type: 'object' }   // validated field-by-field below (preserves invalid_request errors)
 }, async function(params, context) {
@@ -1932,10 +2250,18 @@ ServerMethods.define('oauth.createEhrLaunchContext', {
       throw new Meteor.Error('invalid_request', 'Missing patient ID');
     }
 
+    // The launch is bound to the patient's FHIR id (resolved from the Mongo
+    // _id when only that was given, exactly as below); the caller must be
+    // allowed to act for that patient.
+    let patientIdToBind = patientFhirId;
+    if (!patientIdToBind && patientId) {
+      const patientToBind = await Patients.findOneAsync({ _id: patientId }, { fields: { id: 1 } });
+      patientIdToBind = get(patientToBind, 'id') || patientId;
+    }
+    await requirePatientAuthority(context, patientIdToBind, 'oauth.createEhrLaunchContext');
+
     // Find the OAuth client record
-    const client = await OAuthClients.findOneAsync({
-      $or: [{ _id: clientId }, { client_id: clientId }]
-    });
+    const client = await findRegisteredClient(clientId);
 
     if (!client) {
       log.error('OAuth.createEhrLaunchContext - No client found with client_id', { clientId });
@@ -1962,6 +2288,9 @@ ServerMethods.define('oauth.createEhrLaunchContext', {
     // Update client with launch context
     const updateFields = {
       launch_context: launchToken,
+      // /oauth/authorize accepts this launch for ten minutes, once
+      // (server/lib/authorizeRules.js).
+      launch_context_created_at: new Date(),
       launch_type: 'ehr',
       patient_id: resolvedPatientFhirId
     };
@@ -2300,7 +2629,7 @@ function checkRevokedSerialNumbersAgainstCerts(revokedSerialNumbers, recursiveCe
       if (Array.isArray(recursiveCerts)) {
         recursiveCerts.forEach((certSerialNumber) => {
           log.debug('Against cert.serialNumber', { certSerialNumber });
-          if (serialNumber === certSerialNumber) {
+          if (crlVerification.serialIsRevoked(certSerialNumber, [serialNumber])) {
             log.warn('REVOKED CERTIFICATE', { certSerialNumber });
             if (!res.headersSent) {
               res.status(400).json({ "error": "unapproved_software_statement", "description": "revoked client certificate", "udap_testscript_step": "IIA3b1b" }).end();
@@ -2357,6 +2686,36 @@ function checkRevokedSerialNumbersAgainstCerts(revokedSerialNumbers, recursiveCe
 //   }
 // }
 
+// Fetch a revocation list and verify its signature against the certificates
+// that could have issued it (server/lib/crlVerification.js).
+//   { status: 'ok', revokedSerialNumbers, stale }
+//   { status: 'unavailable', reason }   the list could not be fetched
+//   { status: 'unverified', reason }    fetched, but its signature does not verify
+export async function fetchVerifiedRevocationList(revocationListUrl, issuerCertificatePems) {
+  let der;
+  try {
+    const response = await outboundUrlGuardModule.safeFetch(revocationListUrl, { method: 'GET' }, fetch,
+      outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env, 'udapFetchAllowlist'));
+    if (!response.ok) {
+      return { status: 'unavailable', reason: 'the revocation list address answered ' + response.status };
+    }
+    der = Buffer.from(await response.arrayBuffer());
+  } catch (fetchError) {
+    return { status: 'unavailable', reason: fetchError && fetchError.code === 'unsafe-url' ? 'the revocation list address is not allowed' : 'the revocation list could not be fetched' };
+  }
+  const list = crlVerification.readCrl(der, issuerCertificatePems, new Date());
+  if (!list.verified) {
+    return { status: 'unverified', reason: list.reason };
+  }
+  if (list.stale) {
+    log.warn('Revocation list is past its nextUpdate; using it anyway', { nextUpdate: list.nextUpdate });
+  }
+  return { status: 'ok', revokedSerialNumbers: list.revokedSerialNumbers, stale: list.stale };
+}
+
+// Superseded by fetchVerifiedRevocationList (this one parses the list without
+// verifying its signature). Kept because it is exported; nothing in this
+// repository calls it any more.
 export async function fetchRevokationList(revokationUrl) {
   // CR-10 (security audit 2026-07-01): revokationUrl originates from a
   // caller-supplied certificate's CRL extension. Block internal / cloud-metadata
@@ -2373,12 +2732,13 @@ export async function fetchRevokationList(revokationUrl) {
 
     let revokedSerialNumbers = [];
 
-    await fetch(revokationUrl, {
+    // Redirect hops and the resolved address are checked as well.
+    await outboundUrlGuardModule.safeFetch(revokationUrl, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/x-x509-ca-cert'
       }
-    })
+    }, fetch, outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env, 'udapFetchAllowlist'))
     .then(response => {
       if (!response.ok) {
         throw new Error(`Failed to fetch ${url}: ${response.statusText}`);
@@ -2455,7 +2815,7 @@ export function certificateIsExpired(validity) {
 }
 
 export function certificateIsRevoked(serialNumber, revokationList) {
-  return revokationList.includes(serialNumber);
+  return crlVerification.serialIsRevoked(serialNumber, revokationList);
 }
 
 

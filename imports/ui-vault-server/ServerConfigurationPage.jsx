@@ -12,6 +12,7 @@
 import React, { useState, useEffect } from 'react';
 import { Random } from 'meteor/random'
 import { getDemographicPolicy } from '/imports/lib/MedicalPolicies';
+import { MlDsaKeyGeneratorCard } from '/imports/ui-vault-server/MlDsaKeyGeneratorCard.jsx';
 
 import { useFormik, FormikErrors } from 'formik';
 
@@ -1067,8 +1068,8 @@ function ServerConfigurationPage(props){
     });
   }
   function generateKeys(){
+    // Generated keys are shown in the page only, never written to the console.
     let keys = pki.rsa.generateKeyPair(2048);
-    console.log('keys', keys)
 
     var publicKeyText = pki.publicKeyToPem(keys.publicKey);
     console.log('publicKeyText', JSON.stringify(publicKeyText))
@@ -1076,8 +1077,6 @@ function ServerConfigurationPage(props){
     setPublicKeyText(JSON.stringify(publicKeyText))
 
     var privateKeyText = pki.privateKeyToPem(keys.privateKey);
-    console.log('privateKeyText', JSON.stringify(privateKeyText));
-
     setPrivateKeyText(JSON.stringify(privateKeyText))
 
     // Flag that keys need to be saved to server before cert generation
@@ -1366,14 +1365,21 @@ function ServerConfigurationPage(props){
             color="primary"
             onClick={() => {
               // rpc-migration: ddp-straggler
+              // The server signs only for a configured settings.public.smartOnFhir
+              // target, so the audience is that entry's token endpoint, resolved
+              // the way SmartAuthManager resolves it.
+              const smartTarget = get(Meteor, 'settings.public.smartOnFhir[0]', {});
+              const smartTokenEndpoint = get(smartTarget, 'token_endpoint')
+                || get(smartTarget, 'tokenUri')
+                || get(smartTarget, 'fhirServiceUrl', '').replace('/api/FHIR/R4', '/oauth2/token');
               Meteor.call('generateClientAssertionJwt',
-                get(Meteor, 'settings.public.smartOnFhir[0].client_id', 'test-client'),
-                get(Meteor, 'settings.public.smartOnFhir[0].fhirServiceUrl', '') + '/oauth2/token',
+                get(smartTarget, 'client_id', ''),
+                smartTokenEndpoint,
                 null,
                 300,
                 function(error, result){
                   if(error){
-                    alert('Error generating test JWT: ' + error.message);
+                    alert('Error generating test JWT: ' + get(error, 'reason', error.message));
                   } else {
                     copyToClipboard(result.jwt, "Test JWT copied to clipboard!");
                   }
@@ -2103,6 +2109,7 @@ function ServerConfigurationPage(props){
                 { serverPublicCertElems }
                 { generateKeyElems }
                 { generateCertElems }
+                <MlDsaKeyGeneratorCard />
 
                 <Card sx={{ width: '100%', mb: 2 }}>
                   <CardHeader

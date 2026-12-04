@@ -8,6 +8,7 @@ import forge from 'node-forge';
 
 let pki = forge.pki;
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 
 import ndjsonParser from 'ndjson-parse';
 
@@ -49,6 +50,9 @@ import {
   loadStructureDefinitions
 } from './terminologyLoader.js';
 import { requireSysadmin } from './requireSysadmin.js';
+import { Roles } from 'meteor/alanning:roles';
+import { hasRole } from '../lib/roleCheck.mjs';
+import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('methods') : console);
 
@@ -138,8 +142,6 @@ const __pdMethods = {
         var certificatePem = "";
 
         if(privateKey){
-            console.log('privateKey', privateKey)
-            console.log('publicKey', publicKey)
 
             let cert = pki.createCertificate();
 
@@ -169,7 +171,8 @@ const __pdMethods = {
             }];
             // cert.setSubject(attrs);
             cert.setIssuer(attrs);
-            cert.sign(privateKey);
+            // SHA-256, not forge's SHA-1 default.
+            cert.sign(privateKey, forge.md.sha256.create());
 
             console.log('cert', cert);
 
@@ -180,26 +183,24 @@ const __pdMethods = {
         return certificatePem;
     },
     generateAndSignJwt: async function(jwtPayload){
-        console.log("Signing certificate...")
-        console.log('jwtPayload', jwtPayload);
-
+        // Neither the payload, the key nor the signed token is logged.
         let result = {};
 
         let privateKeyPem = get(Meteor, 'settings.private.x509.privateKey');
-        console.log('privateKeyPem')   
-        console.log(privateKeyPem)            
+        if (!privateKeyPem) {
+            throw new Meteor.Error('feature-disabled', 'JWT signing is not configured: set Meteor.settings.private.x509.privateKey');
+        }
 
-        jwt.sign(jwtPayload, privateKeyPem.trim(), {
-            algorithm: 'RS256',
-        }, function(error, token){
-            if(error){
-                console.error('error', error)
-            }
-            if(token){
-                console.log('token', token)
-                result.token = token;
-            }
-        });
+        // Signed synchronously through the token module. (The earlier
+        // callback form returned before the callback had run, so the caller
+        // received an empty result.)
+        try {
+            result.token = tokenSigner.signJwt(jwtPayload, privateKeyPem.trim(), {
+                algorithm: 'RS256',
+            });
+        } catch (error) {
+            log.error('JWT signing failed', { message: error.message });
+        }
 
         return result;
     },
@@ -320,10 +321,11 @@ const __pdMethods = {
         return await loadValueSets();
     },
     fetchWellKnownUdap: async function(wellKnownUdapUrl){
-        console.log('fetchWellKnownUdap', wellKnownUdapUrl);
+        // The URL is caller-supplied: no loopback, private or internal targets.
+        assertSafeOutboundUrl(wellKnownUdapUrl, 'udap.fetchWellKnown');
 
         try {
-            const response = await fetch(wellKnownUdapUrl);
+            const response = await safeOutboundFetch(wellKnownUdapUrl, {}, 'udap.fetchWellKnown');
             return await response.json();
         } catch (error) {
             // node-fetch throws TypeError on malformed URLs; response.json()
@@ -332,10 +334,12 @@ const __pdMethods = {
         }
     },
     sendSoftwareStatement: async function(options){
-        console.log('sendSoftwareStatement', options);
+        // The URL is caller-supplied: no loopback, private or internal targets.
+        // The statement itself is not logged.
+        assertSafeOutboundUrl(get(options, 'url'), 'udap.sendSoftwareStatement');
 
         try {
-            const response = await fetch(options.url, {
+            const response = await safeOutboundFetch(options.url, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -461,13 +465,35 @@ const __pdMethods = {
 // Auth notes: the init/sync/config methods mutate server data. They require a
 // signed-in user (requireAuth: true) and the sysadmin role
 // (requireSysadmin, server/requireSysadmin.js).
-// udap.signJwt stays requireAuth: false: it is invoked server-side by the
-// PUBLIC UDAP registration endpoints (server/RestEndpoints.js,
-// provider-directory/server/https.js) with no user context — flagged for a
-// dedicated security review rather than silently broken.
+// udap.signJwt signs with the server key, so it requires a signed-in admin or
+// sysadmin (requireSigningRole below).
 
 // Legacy alias only when the app core hasn't already claimed the name
 // (core UDAP / search-parameter / vault-server methods win, as before).
+// Role gate for signing with the server key: `admin` or `sysadmin`, read from
+// the user document's `roles` array or from alanning:roles (an account can
+// hold a role in either store).
+const SIGNING_ROLES = ['admin', 'sysadmin'];
+async function requireSigningRole(context){
+  const userId = get(context, 'userId');
+  if (userId && typeof userId === 'string') {
+    const user = await Meteor.users.findOneAsync({ _id: userId }, { fields: { roles: 1 } });
+    const roles = get(user, 'roles');
+    if (SIGNING_ROLES.some(function(role){ return hasRole(roles, role); })) {
+      return;
+    }
+    try {
+      if ((await Roles.userIsInRoleAsync(userId, SIGNING_ROLES)) === true) {
+        return;
+      }
+    } catch (error) {
+      log.warn('role lookup through alanning:roles failed; treating as not permitted', { error: error.message });
+    }
+  }
+  log.warn('signing refused: caller is not an admin or sysadmin', { userId: userId || null });
+  throw new Meteor.Error('not-authorized', 'This action requires the admin or sysadmin role.');
+}
+
 function aliasIfFree(legacyName){
   const handlers = (Meteor.server && Meteor.server.method_handlers) || {};
   if (handlers[legacyName]) {
@@ -488,10 +514,12 @@ Meteor.ServerMethods.define('certificates.generate', {
 Meteor.ServerMethods.define('udap.signJwt', {
   description: 'Sign a JWT payload with the server x509 key (UDAP software statements)',
   aliases: aliasIfFree('generateAndSignJwt'),
-  // Public by PRE-MIGRATION design: invoked server-side by the public UDAP
-  // registration endpoints with no user context. Flagged for security review.
-  requireAuth: false
+  // Signs with the server key: signed-in admin or sysadmin only.
+  requireAuth: true,
+  // Params (the JWT payload) are kept out of the rpc log.
+  sensitive: true
 }, async function(params, context){
+  await requireSigningRole(context);
   return await __pdMethods.generateAndSignJwt(params);
 });
 

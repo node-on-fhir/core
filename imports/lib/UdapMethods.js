@@ -2,6 +2,11 @@
 
 import { Meteor } from 'meteor/meteor';
 import ServerMethods from '/imports/lib/ServerMethods.js';
+import signingRole from '/server/lib/signingRole.js';
+import clientAssertionTargets from '/server/lib/clientAssertionTargets.js';
+import certificateSigning from '/server/lib/certificateSigning.js';
+import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
+import { requireSigningRole } from '/server/lib/requireSigningRole.js';
 import { Random } from 'meteor/random';
 import { fetch } from 'meteor/fetch';
 import { get, has, set } from 'lodash';
@@ -14,6 +19,7 @@ import base64url from 'base64-url';
 let pki = forge.pki;
 
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 
 import ndjsonParser from 'ndjson-parse';
 
@@ -127,12 +133,12 @@ let UdapUtilities = {
 // legacy map below, each method gets a declarative
 // ServerMethods.define() at the bottom of the file.
 //
-// AUTH POSTURE PRESERVED EXACTLY: pre-migration none of these methods had an
-// auth guard. Several are invoked from pre-login / server-side contexts
-// (SmartAuthManager calls generateClientAssertionJwt during SMART token
-// exchange; UDAP registration flows run without a signed-in user), so every
-// method keeps requireAuth: false. Flagged for a dedicated security review
-// rather than silently changing behavior.
+// AUTH POSTURE: the methods that sign with the server key or mint a
+// certificate from it (udapCore.signJwt, udapCore.generateCertificate)
+// require a signed-in admin or sysadmin (server/lib/requireSigningRole.js).
+// The rest keep requireAuth: false: several are invoked from pre-login
+// contexts (SmartAuthManager calls generateClientAssertionJwt during SMART
+// token exchange).
 if(Meteor.isServer){
 
     const __udapMethods = {
@@ -274,9 +280,12 @@ if(Meteor.isServer){
         sendSoftwareStatement: async function(options){
             console.log('sendSoftwareStatement', options);
 
+            // The URL is caller-supplied: no loopback, private or internal targets.
+            assertSafeOutboundUrl(get(options, 'url'), 'udapCore.sendSoftwareStatement');
+
             let response;
             try {
-                response = await fetch(options.url, {
+                response = await safeOutboundFetch(options.url, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -313,9 +322,12 @@ if(Meteor.isServer){
             //     }
             // })
 
+            // The URL is caller-supplied: no loopback, private or internal targets.
+            assertSafeOutboundUrl(wellKnownUdapUrl, 'udapCore.fetchWellKnown');
+
             let response;
             try {
-                response = await fetch(wellKnownUdapUrl);
+                response = await safeOutboundFetch(wellKnownUdapUrl, {}, 'udapCore.fetchWellKnown');
             } catch (error) {
                 throw new Meteor.Error('fetch-failed', 'Unable to fetch .well-known/udap from ' + wellKnownUdapUrl + ': ' + error.message);
             }
@@ -326,13 +338,7 @@ if(Meteor.isServer){
             return body;
         },
         async generateAndSignJwt(jwtObject){
-            console.log("--------------------------------------------------------------")
-            console.log("Signing JWT...")
-            console.log("")
-            console.log('jwtHeader', get(jwtObject, 'jwtHeader'));
-            console.log('jwtPayload', get(jwtObject, 'jwtPayload'));
-            console.log("")
-
+            // Neither the payload nor the signed token is logged.
             let result = {};
 
             let privateKeyPem = get(Meteor, 'settings.private.x509.privateKey');
@@ -340,31 +346,24 @@ if(Meteor.isServer){
                 throw new Meteor.Error('feature-disabled', 'JWT signing is not configured: set Meteor.settings.private.x509.privateKey');
             }
 
-            await jwt.sign(get(jwtObject, 'jwtPayload'), privateKeyPem.trim(), {
-                algorithm: 'RS256',
-                header: get(jwtObject, 'jwtHeader')
-            }, function(error, token){
-                if(error){
-                    console.error('error', error)
-                }
-                if(token){
-                    console.log('token', token)
-                    result.token = token;
-                }
-            });
-            console.log("--------------------------------------------------------------")
+            // Signed synchronously through the token module. (The earlier
+            // callback form returned before the callback had run, so the
+            // caller could receive an empty result.)
+            try {
+                result.token = tokenSigner.signJwt(get(jwtObject, 'jwtPayload'), privateKeyPem.trim(), {
+                    algorithm: 'RS256',
+                    // The caller may set typ, kid and x5c only; alg is fixed here.
+                    header: signingRole.buildSignedHeader(get(jwtObject, 'jwtHeader'), 'RS256')
+                });
+            } catch (error) {
+                log.error('JWT signing failed', { message: error.message });
+            }
+            log.info('JWT signed with the server key', { signed: Boolean(result.token) });
             return result;
         },
         decodeJwt: function(encodedJwt){
-            console.log("--------------------------------------------------------------")
-            console.log("Decoding JWT...")
-            console.log("")
-            console.log('encodedJwt', encodedJwt);
-            console.log("")
-
+            // The token and its claims are not logged.
             let decoded = jwt.decode(encodedJwt, {complete: true});
-            console.log("decoded", decoded)
-            console.log("--------------------------------------------------------------")
             return decoded;
         },
         generateClientAssertionJwt: function(clientId, audience, privateKeyPem, expiresIn = 300){
@@ -372,11 +371,7 @@ if(Meteor.isServer){
             // Used when Node On FHIR acts as a client connecting to external FHIR servers (Epic, Cerner, etc.)
             // This is for backend service-to-service authentication without user interaction
             
-            console.log("--------------------------------------------------------------")
-            console.log("Generating Client Assertion JWT...")
-            console.log("Client ID:", clientId);
-            console.log("Audience:", audience);
-            console.log("Expires In:", expiresIn, "seconds");
+            log.info('generating client assertion', { clientId: clientId, audience: audience, expiresIn: expiresIn });
             
             const jwtPayload = {
                 iss: clientId,        // Issuer is our client ID
@@ -404,17 +399,15 @@ if(Meteor.isServer){
                     throw new Meteor.Error('no-private-key', 'No private key available for JWT signing');
                 }
                 
-                const signedJwt = jwt.sign(jwtPayload, privateKey.trim(), jwtOptions);
-                console.log("Generated JWT:", signedJwt);
-                console.log("--------------------------------------------------------------")
-                
+                const signedJwt = tokenSigner.signJwt(jwtPayload, privateKey.trim(), jwtOptions);
+
                 return {
                     jwt: signedJwt,
                     payload: jwtPayload,
                     header: jwtOptions.header
                 };
             } catch (error) {
-                console.error('Error generating client assertion JWT:', error);
+                log.error('client assertion generation failed', { message: error.message });
                 throw new Meteor.Error('jwt-generation-failed', 'Failed to generate client assertion JWT: ' + error.message);
             }
         },
@@ -505,9 +498,6 @@ if(Meteor.isServer){
 
                 var certificatePem = "";
 
-                console.log('privateKey', privateKey)
-                console.log('publicKey', publicKey)
-
                 let cert = pki.createCertificate();
 
                 cert.publicKey = publicKey;
@@ -536,14 +526,13 @@ if(Meteor.isServer){
                 }];
                 // cert.setSubject(attrs);
                 cert.setIssuer(attrs);
-                cert.sign(privateKey);
-
-                console.log('cert', cert);
+                // SHA-256, not forge's SHA-1 default.
+                certificateSigning.signCertificateSha256(cert, privateKey);
 
                 certificatePem = pki.certificateToPem(cert);
-                console.log('certificatePem', certificatePem)
+                log.info('certificate generated from the server key pair');
             } else {
-                console.error('No private key found in settings.private.x509.privateKey')
+                log.error('certificate not generated: no key configured', { setting: 'settings.private.x509' });
             }
 
             return certificatePem;
@@ -634,21 +623,26 @@ if(Meteor.isServer){
     ServerMethods.define('udapCore.signJwt', {
         description: 'Sign a JWT payload (with optional header) using the server x509 private key',
         aliases: aliasIfFree('generateAndSignJwt'),
-        // Public by pre-migration design: invoked by UDAP flows without a user context; flagged for security review.
-        requireAuth: false,
+        // Signs with the server key: signed-in admin or sysadmin only.
+        requireAuth: true,
+        // Params (the JWT payload) are kept out of the rpc log.
+        sensitive: true,
         schemaObject: {
             type: 'object',
             properties: { jwtHeader: { type: 'object' }, jwtPayload: { type: 'object' } }
         }
     }, async function(params, context){
+        await requireSigningRole(context, 'udapCore.signJwt');
         return await __udapMethods.generateAndSignJwt(params);
     });
 
     ServerMethods.define('udapCore.decodeJwt', {
         description: 'Decode a JWT (header and payload) without verifying the signature',
         aliases: aliasIfFree('decodeJwt'),
-        // Public by pre-migration design: pure decode utility, no secrets involved.
+        // Public by pre-migration design: pure decode utility.
         requireAuth: false,
+        // The token being decoded is kept out of the rpc log.
+        sensitive: true,
         positionalParams: ['encodedJwt'],
         schemaObject: {
             type: 'object',
@@ -662,9 +656,13 @@ if(Meteor.isServer){
     ServerMethods.define('udapCore.generateClientAssertionJwt', {
         description: 'Generate a signed JWT client assertion for OAuth2 client_credentials authentication to external FHIR servers',
         aliases: aliasIfFree('generateClientAssertionJwt'),
-        // Public by pre-migration design: called by SmartAuthManager during SMART
-        // token exchange, which can run before any user is signed in.
+        // Callable before login (SmartAuthManager uses it during the SMART token
+        // exchange), so it is bounded by configuration instead of by a role:
+        // client id and audience must match a settings.public.smartOnFhir
+        // entry. See docs/SIGNING-CONFIGURATION.md.
         requireAuth: false,
+        // Params can carry a caller-supplied private key: kept out of the rpc log.
+        sensitive: true,
         positionalParams: ['clientId', 'audience', 'privateKeyPem', 'expiresIn'],
         schemaObject: {
             type: 'object',
@@ -677,11 +675,20 @@ if(Meteor.isServer){
             required: ['clientId', 'audience']
         }
     }, async function(params, context){
+        const target = clientAssertionTargets.findAssertionTarget(
+            get(Meteor, 'settings.public.smartOnFhir'),
+            get(params, 'clientId'),
+            get(params, 'audience')
+        );
+        if (!target.allowed) {
+            context.log.warn('client assertion refused: not a configured target', { reason: target.reason });
+            throw new Meteor.Error('not-authorized', 'Client assertion refused: ' + target.reason + '.');
+        }
         return __udapMethods.generateClientAssertionJwt(
             get(params, 'clientId'),
             get(params, 'audience'),
             get(params, 'privateKeyPem', null),
-            get(params, 'expiresIn', 300)
+            clientAssertionTargets.clampAssertionLifetime(get(params, 'expiresIn', 300))
         );
     });
 
@@ -713,9 +720,10 @@ if(Meteor.isServer){
     ServerMethods.define('udapCore.generateCertificate', {
         description: 'Generate a self-signed x509 certificate from the configured server key pair',
         aliases: aliasIfFree('generateCertificate'),
-        // Public by pre-migration design (no auth guard historically); flagged for security review.
-        requireAuth: false
+        // Mints a certificate from the server key: signed-in admin or sysadmin only.
+        requireAuth: true
     }, async function(params, context){
+        await requireSigningRole(context, 'udapCore.generateCertificate');
         return __udapMethods.generateCertificate();
     });
 }

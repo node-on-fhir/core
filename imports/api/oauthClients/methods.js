@@ -1,15 +1,28 @@
 // imports/api/oauthClients/methods.js
 //
-// AUTH POSTURE NOTE (rpc migration): these are admin CRUD helpers over the
-// OAuthClients registry (mark-verified, edit whitelisted client fields). They
-// do NOT mint or validate tokens and are NOT part of the public OAuth dynamic
-// client-registration flow (which lives in the OAuth server routes). Both
-// methods were guarded by `if (!this.userId) throw` pre-migration, so the
-// requireAuth default (true) preserves the exact auth posture.
+// Admin helpers over the OAuthClients registry (mark verified, edit
+// whitelisted client fields). They do NOT mint or validate tokens and are NOT
+// part of the public OAuth dynamic client-registration flow (which lives in
+// the OAuth server routes).
+//
+// AUTH: a signed-in admin or sysadmin only. A registration has no owner
+// field (registration is anonymous; `user_id` on a record is the person who
+// authorized the app, not someone entitled to edit its redirect URIs or key
+// URL), so there is no owner path. The role check runs before the record
+// lookup, so a caller without the role cannot probe which ids exist.
 
 import { Meteor } from 'meteor/meteor';
 
 import { OAuthClients } from '/imports/collections/OAuthClients';
+import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
+
+async function requireClientAdministrator(context, methodName) {
+  if (await userIsAdminOrSysadmin(context.userId)) {
+    return;
+  }
+  context.log.warn('OAuth client change refused: caller is not an admin or sysadmin', { method: methodName, userId: context.userId || null });
+  throw new Meteor.Error('not-authorized', 'This action requires the admin or sysadmin role.');
+}
 
 Meteor.ServerMethods.define('oauthClients.validate', {
   description: 'Mark a registered OAuth client record as verified',
@@ -21,6 +34,7 @@ Meteor.ServerMethods.define('oauthClients.validate', {
     required: ['oauthClientId']
   }
 }, async function(params, context){
+  await requireClientAdministrator(context, 'oauthClients.validate');
   const existing = await OAuthClients.findOneAsync({ _id: params.oauthClientId });
   if (!existing) {
     throw new Meteor.Error('not-found', 'OAuth client not found.');
@@ -47,6 +61,7 @@ Meteor.ServerMethods.define('oauthClients.update', {
     required: ['oauthClientId', 'updateData']
   }
 }, async function(params, context){
+  await requireClientAdministrator(context, 'oauthClients.update');
   const oauthClientId = params.oauthClientId;
   const updateData = params.updateData;
 
@@ -64,7 +79,7 @@ Meteor.ServerMethods.define('oauthClients.update', {
 
   const updates = {};
   allowedFields.forEach(function(field) {
-    if (updateData.hasOwnProperty(field)) {
+    if (Object.hasOwn(updateData, field)) {
       updates[field] = updateData[field];
     }
   });

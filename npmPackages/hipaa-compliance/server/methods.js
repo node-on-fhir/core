@@ -13,6 +13,19 @@ import { SecurityValidators } from '../lib/SecurityValidators';
 import { EncryptionManager } from '../lib/EncryptionManager';
 import { buildAuditQuery, flattenAuditEvent } from '../lib/AuditEventMapping';
 
+// check() for method params: a mismatch is the caller's error, so it is
+// reported as validation-failed instead of surfacing as an internal error.
+function checkParams(value, pattern) {
+  try {
+    check(value, pattern);
+  } catch (error) {
+    if (error instanceof Match.Error) {
+      throw new Meteor.Error('validation-failed', error.message);
+    }
+    throw error;
+  }
+}
+
 const log = (Meteor.Logger ? Meteor.Logger.for('hipaa-compliance') : console);
 
 function getAuditEventsCollection() {
@@ -289,7 +302,7 @@ Meteor.ServerMethods.define('hipaa.exportAuditTrail', {
   schemaObject: { type: 'object', properties: { options: { type: 'object' } }, required: ['options'] }
 }, async function(params, context) {
   const options = get(params, 'options');
-  check(options, {
+  checkParams(options, {
     format: Match.OneOf('csv', 'json', 'fhir'),
     dateRange: {
       start: Date,
@@ -380,7 +393,7 @@ Meteor.ServerMethods.define('hipaa.auditEvents.exportCsv', {
   schemaObject: { type: 'object', properties: { filters: { type: 'object' } }, required: ['filters'] }
 }, async function(params, context) {
   const filters = get(params, 'filters');
-  check(filters, {
+  checkParams(filters, {
     startDate: Date,
     endDate: Date,
     userId: Match.Optional(String),

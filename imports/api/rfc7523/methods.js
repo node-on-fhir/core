@@ -1,14 +1,17 @@
 // /imports/api/rfc7523/methods.js  (formerly /imports/api/epic/methods.js)
 //
-// RFC 7523 JWT-bearer backend-services auth flow (Epic-style). AUTH-ADJACENT:
-// pre-migration NONE of these methods had a this.userId guard (they are used
-// by the BackendAuthPage flow, which may run before an app login exists), so
-// each keeps requireAuth: false to preserve the exact pre-migration posture.
-// Flagged for security review — see the rpc migration notes.
+// RFC 7523 JWT-bearer backend-services auth flow (Epic-style).
+// rfc7523.generateJwtAssertion signs with the server key, so it requires a
+// signed-in admin or sysadmin (server/lib/requireSigningRole.js). The other
+// methods keep requireAuth: false (pre-migration posture, used by the
+// BackendAuthPage flow).
 import { Meteor } from 'meteor/meteor';
 import { fetch } from 'meteor/fetch';
 import { get } from 'lodash';
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
+import { requireSigningRole } from '/server/lib/requireSigningRole.js';
+import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 
 // Public by pre-migration behavior (no auth guard): returns only whether a
 // private key is configured plus its key id — no key material leaks.
@@ -25,18 +28,19 @@ Meteor.ServerMethods.define('rfc7523.checkPrivateKeyExists', {
   };
 });
 
-// Public by pre-migration behavior (no auth guard — auth-adjacent: this mints
-// the client-assertion JWT that BOOTSTRAPS the backend auth flow, so it cannot
-// depend on an existing login). Preserved exactly; flagged for review.
+// Signs a client assertion with the server key: signed-in admin or sysadmin
+// only. The role check sits outside the try block so a refusal is reported as
+// not-authorized, not as a signing failure.
 Meteor.ServerMethods.define('rfc7523.generateJwtAssertion', {
   description: 'Sign an RFC 7523 client-assertion JWT with the server private key',
-  requireAuth: false,
+  requireAuth: true,
   schemaObject: {
     type: 'object',
     properties: { clientId: { type: 'string' }, tokenEndpoint: { type: 'string' } },
     required: ['clientId', 'tokenEndpoint']
   }
 }, async function(params, context) {
+  await requireSigningRole(context, 'rfc7523.generateJwtAssertion');
   try {
     // Get private key from server settings
     const privateKeyRaw = get(Meteor, 'settings.private.x509.privateKey', '');
@@ -58,7 +62,7 @@ Meteor.ServerMethods.define('rfc7523.generateJwtAssertion', {
     };
 
     // Sign with private key
-    const assertion = jwt.sign(jwtPayload, privateKey, {
+    const assertion = tokenSigner.signJwt(jwtPayload, privateKey, {
       algorithm: 'RS384',
       header: {
         typ: 'JWT',
@@ -90,10 +94,14 @@ Meteor.ServerMethods.define('rfc7523.exchangeBackendToken', {
 }, async function(params, context) {
   context.log.info('rfc7523.exchangeBackendToken called', { tokenEndpoint: params.tokenEndpoint });
 
+  // The URL is caller-supplied: no loopback, private or internal targets.
+  // Checked outside the try block so a refusal is reported as such.
+  assertSafeOutboundUrl(params.tokenEndpoint, 'rfc7523.exchangeBackendToken');
+
   try {
     context.log.debug('Making POST request to token endpoint...');
 
-    const response = await fetch(params.tokenEndpoint, {
+    const response = await safeOutboundFetch(params.tokenEndpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -155,10 +163,13 @@ Meteor.ServerMethods.define('rfc7523.makeFhirRequest', {
     required: ['url', 'accessToken']
   }
 }, async function(params, context) {
+  // The URL is caller-supplied: no loopback, private or internal targets.
+  assertSafeOutboundUrl(params.url, 'rfc7523.makeFhirRequest');
+
   try {
     context.log.info('Making FHIR request', { url: params.url });
 
-    const response = await fetch(params.url, {
+    const response = await safeOutboundFetch(params.url, {
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${params.accessToken}`,

@@ -14,6 +14,10 @@ import { SearchParametersEngine } from './SearchParametersEngine.js';
 import patientCompartmentModule from './lib/patientCompartment.js';
 const { isCompartmentExempt, recordMatchesCompartment, buildPatientCompartmentQuery } = patientCompartmentModule;
 import writeSanitizationModule from './lib/writeSanitization.js';
+import inboundRequestRedaction from './lib/inboundRequestRedaction.js';
+import provenanceVerification from './lib/provenanceVerification.js';
+import { currentSigningAlgorithm } from './lib/signingAlgorithmStore.js';
+import { getMlDsaSigningKey } from './lib/mlDsaKeyStore.js';
 const { governSecurityLabels } = writeSanitizationModule;
 
 import { get, has, set, unset, cloneDeep, capitalize, findIndex, countBy } from 'lodash';
@@ -25,6 +29,7 @@ import OAuthServerConfig from './OAuthServer.js';
 
 
 import jwt from 'jsonwebtoken';
+import tokenSigner from '/server/lib/TokenSigner.js';
 import forge from 'node-forge';
 
 import { Bundle } from '../imports/lib/schemas/SimpleSchemas/Bundles'
@@ -253,6 +258,18 @@ if(Meteor.isServer){
   Collections.Tasks = Tasks;
   Collections.ValueSets = ValueSets;
   // Collections.VerificationResults = VerificationResults;
+
+  // A resource type enabled in settings but missing from the list above is
+  // looked up in global.Collections (filled by server/main.js), so its routes
+  // work instead of failing on an undefined collection.
+  Collections = new Proxy(Collections, {
+    get: function(target, name){
+      if(name in target){
+        return target[name];
+      }
+      return global.Collections ? global.Collections[name] : undefined;
+    }
+  });
 }
 
 //==========================================================================================
@@ -306,29 +323,73 @@ let containerAccessTokenOverride = get(Meteor, 'settings.private.fhir.accessToke
 
 
 async function logToInboundQueue(request){
-  log.debug('request.query', request.query);
-  log.debug('request.params', request.params);
-  log.debug('request.headers', request.headers);
+  // Credentials (authorization headers, secrets, tokens, codes, assertions)
+  // are replaced before the request is logged or stored.
+  const redacted = inboundRequestRedaction.redactInboundRequest({
+    method: get(request, 'method'),
+    url: get(request, 'url'),
+    body: get(request, 'body'),
+    query: get(request, 'query'),
+    originalUrl: get(request, 'originalUrl'),
+    headers: get(request, 'headers')
+  });
+  log.debug('inbound request', { method: redacted.method, url: redacted.url, query: redacted.query, params: get(request, 'params'), headers: redacted.headers });
 
   if(get(Meteor, 'settings.private.fhir.inboundQueue') === true){
-    log.trace('Inbound request', request);
     if(typeof InboundRequests === "object"){
       await InboundRequests.insertAsync({
         date: new Date(),
-        method: get(request, 'method'),
-        url: get(request, 'url'),
-        body: get(request, 'body'),
-        originalUrl: get(request, 'originalUrl'),
-        headers: get(request, 'headers')
+        method: redacted.method,
+        url: redacted.url,
+        body: redacted.body,
+        originalUrl: redacted.originalUrl,
+        headers: redacted.headers
       });
+    } else {
+      log.debug('inbound queue is on but the InboundRequests collection is not available here; request not stored');
     }
   }
 
   return request;
 }
+// The keys an inbound Provenance signature may verify against: the settings
+// keys plus this server's own ML-DSA provenance key.
+function trustedProvenanceKeys(){
+  const ownMlDsaKey = getMlDsaSigningKey('provenance');
+  return provenanceVerification.trustedProvenanceKeys(get(Meteor, 'settings.private'), ownMlDsaKey ? ownMlDsaKey.publicJwk : null);
+}
+
+// The signature token for an outgoing Provenance, by the `provenance` flow's
+// current algorithm (RS256 unless switched; docs/SIGNING-CONFIGURATION.md).
+// Returns null when there is no key to sign with.
+function signProvenancePayload(record){
+  const rsaPrivateKeyPem = get(Meteor, 'settings.private.x509.privateKey');
+  const algorithm = currentSigningAlgorithm('provenance').algorithm;
+  if(algorithm !== 'RS256'){
+    try {
+      return provenanceVerification.signProvenanceToken({ record: record, algorithm: algorithm, mlDsaKey: getMlDsaSigningKey('provenance') });
+    } catch (signError) {
+      log.error('ML-DSA Provenance signature failed; falling back to RS256', { algorithm: algorithm, message: signError.message });
+    }
+  }
+  if(rsaPrivateKeyPem){
+    return provenanceVerification.signProvenanceToken({ record: record, algorithm: 'RS256', rsaPrivateKeyPem: rsaPrivateKeyPem });
+  }
+  return null;
+}
+
+// Sets x-provenance when there is a key to sign with; with none, the header
+// is left off.
+async function setProvenanceHeader(res, record){
+  const provenance = await signProvenance(record);
+  if(provenance){
+    res.setHeader("x-provenance", provenance);
+  } else {
+    log.debug('x-provenance not sent: no Provenance signing key');
+  }
+}
+
 async function signProvenance(record){
-  let publicKey = get(Meteor, 'settings.private.x509.publicKey');
-  let privateKey = get(Meteor, 'settings.private.x509.privateKey');
 
   if(record){
     delete record._document;
@@ -337,8 +398,8 @@ async function signProvenance(record){
     log.debug('signProvenance', record);  
   }
 
-  if(privateKey){
-    var token = jwt.sign(JSON.stringify(record), privateKey, { algorithm: 'RS256'})
+  const token = signProvenancePayload(record);
+  if(token){
 
     let provenanceRecord = {
       resourceType: "Provenance",                  
@@ -688,7 +749,7 @@ if(typeof serverRouteManifest === "object"){
                   log.debug('jsonPayload', jsonPayload);
 
                   res.setHeader('Content-disposition', 'attachment; filename=' + collectionName + ".fhir");
-                  res.setHeader("x-provenance", await signProvenance(jsonPayload));
+                  await setProvenanceHeader(res, jsonPayload);
 
                   // Success
                   res.status(200).json(Bundle.generate(jsonPayload));
@@ -869,7 +930,6 @@ if(typeof serverRouteManifest === "object"){
                     if(get(records[0], 'meta.lastUpdated')){
                       res.setHeader("Last-Modified", new Date(get(records[0], 'meta.lastUpdated')).toUTCString());
                     }
-                    res.setHeader("x-provenance", await signProvenance(records[0]));
 
                     // check for security labels; otherwise assume normal access patterns
                     let recordSecurityLevel = get(records[0], 'meta.security[0].display', 'normal');
@@ -921,6 +981,8 @@ if(typeof serverRouteManifest === "object"){
     
                     log.debug('accessGranted: ' + accessGranted);
                     if(accessGranted){
+                      // The header embeds the record, so it is sent only with the record.
+                      await setProvenanceHeader(res, records[0]);
                       res.status(200).json(RestHelpers.prepForFhirTransfer(records[0]));
                     } else {
                       res.status(403).json();
@@ -1001,7 +1063,7 @@ if(typeof serverRouteManifest === "object"){
                     }
 
                     if(accessGranted){
-                      res.setHeader("x-provenance", await signProvenance(mostRecentRecord));
+                      await setProvenanceHeader(res, mostRecentRecord);
                       res.status(200).json(RestHelpers.prepForFhirTransfer(mostRecentRecord));
                     } else {
                       res.status(403).json();
@@ -1742,12 +1804,32 @@ if(typeof serverRouteManifest === "object"){
   
               //------------------------------------------------------------------------------------------------
   
+              // An x-provenance request header is stored only when it is a
+              // Provenance whose signature verifies against a trusted key
+              // (server/lib/provenanceVerification.js). Anything else is
+              // ignored; the request itself carries on.
               if(get(req, 'headers.x-provenance')){
-                let xProvenance = JSON.parse(get(req, 'headers.x-provenance'));
-  
-                if(Collections["Provenances"]){
-                  log.debug("Received an x-provenance record.  Writing it to the Provenances collection....");
-                  await Collections["Provenances"].insertAsync(xProvenance);
+                let xProvenance = null;
+                try {
+                  xProvenance = JSON.parse(get(req, 'headers.x-provenance'));
+                } catch (parseError) {
+                  log.warn('x-provenance header ignored: not JSON');
+                }
+
+                if(xProvenance){
+                  const headerCheck = provenanceVerification.verifyProvenanceSignature(
+                    xProvenance,
+                    trustedProvenanceKeys()
+                  );
+                  if(headerCheck.verified && Collections["Provenances"]){
+                    log.debug("Received a signed x-provenance record.  Writing it to the Provenances collection....");
+                    let verifiedProvenance = RestHelpers.toMongo(xProvenance);
+                    verifiedProvenance.resourceType = 'Provenance';
+                    delete verifiedProvenance._id;
+                    await Collections["Provenances"].insertAsync(verifiedProvenance);
+                  } else {
+                    log.warn('x-provenance header ignored', { reason: headerCheck.verified ? 'Provenances collection not available' : headerCheck.reason });
+                  }
                 }
               }
   
@@ -1813,24 +1895,36 @@ if(typeof serverRouteManifest === "object"){
                         // Now that the record is written; if it was a Provenance, lets check the payload
                         if(collectionName === "Provenances"){
 
-                          let xProvenanceData = get(newRecord, 'signature[0].data');
+                          // The signed payload is stored only when the
+                          // signature verifies against a trusted key and the
+                          // payload is a directory resource
+                          // (server/lib/provenanceVerification.js). A decode
+                          // alone proves nothing about who signed it.
+                          const provenanceCheck = provenanceVerification.verifyProvenanceSignature(
+                            newRecord,
+                            trustedProvenanceKeys()
+                          );
+                          const provenancePayload = provenanceCheck.verified ? provenanceCheck.payload : null;
+                          const provenancePayloadResourceType = provenanceVerification.payloadInsertTarget(provenancePayload);
 
-                          let decodedProvenanceData = jwt.decode(xProvenanceData, {complete: true})
-                          log.debug('decodedProvenanceData', decodedProvenanceData);
-
-                          let provenancePayloadResourceType = get(decodedProvenanceData, 'payload.resourceType');
-                          log.debug('provenancePayload.resourceType', provenancePayloadResourceType);
-
-                          let provenancePayload = get(decodedProvenanceData, 'payload');
-                          log.debug('provenancePayload.payload', provenancePayload);
-
-                          if(provenancePayloadResourceType){
+                          if(!provenanceCheck.verified){
+                            log.warn('Provenance stored, but its signed payload was not acted on', { reason: provenanceCheck.reason });
+                          } else if(!provenancePayloadResourceType){
+                            log.warn('Provenance signature verified, but its payload is not a resource type that may be created this way', { resourceType: get(provenancePayload, 'resourceType') });
+                          } else {
                             let provenanceCollectionName = FhirUtilities.pluralizeResourceName(provenancePayloadResourceType)
                             if(Collections[provenanceCollectionName]){
-                              log.debug('Adding a new ' + provenancePayloadResourceType + ' which was found in the x-provenance header payload.');
+                              log.debug('Adding a new ' + provenancePayloadResourceType + ' from a verified Provenance signature payload.');
                               if(! await Collections[provenanceCollectionName].findOneAsync({id: provenancePayload.id})){
-                                await Collections[provenanceCollectionName].insertAsync(provenancePayload)
+                                let payloadRecord = RestHelpers.toMongo(provenancePayload);
+                                payloadRecord.resourceType = provenancePayloadResourceType;
+                                delete payloadRecord._id;
+                                await Collections[provenanceCollectionName].insertAsync(payloadRecord)
+                              } else {
+                                log.debug('A ' + provenancePayloadResourceType + ' with that id already exists; not replaced.');
                               }
+                            } else {
+                              log.warn('No collection for a verified Provenance payload', { resourceType: provenancePayloadResourceType });
                             }
                           }
                         }

@@ -5,6 +5,7 @@ import { Random } from 'meteor/random';
 import { Meteor } from 'meteor/meteor';
 import { fetch } from 'meteor/fetch';
 import { validateOutbound } from '/server/lib/OutboundValidation';
+import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 
 // Imported directly (not via the Meteor.ServerMethods global) because this
 // module is loaded from server/main.js BEFORE server/rpc/rpcSetup.js runs.
@@ -29,7 +30,10 @@ async function relayRequest(method, params, context){
   }
 
   if(process.env.PROXY_RELAY_ENABLED){
-      return await fetch(sendToServerUrl, {
+      // The URL is caller-supplied: no loopback, private or internal targets.
+      assertSafeOutboundUrl(sendToServerUrl, 'proxyRelay.' + method.toLowerCase());
+
+      return await safeOutboundFetch(sendToServerUrl, {
           method: method,
           headers: sendToServerHeaders,
           body: JSON.stringify(sendToServerPayload)

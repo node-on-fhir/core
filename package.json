@@ -21,6 +21,9 @@
     "extensions/merkalis/kastoria-core/ranged-index",
     "extensions/merkalis/kastoria-core/versioned-named-roots"
   ],
+  "engines": {
+    "node": ">=24.7.0"
+  },
   "scripts": {
     "start": "meteor run",
     "test": "meteor test --once --driver-package meteortesting:mocha",
@@ -66,7 +69,8 @@
     "test:workflow-parser": "node --test workflows/rspack.workflowParser.test.mjs",
     "audit:collections": "node scripts/audit-global-collections.js",
     "audit:desktop-settings": "node scripts/audit-desktop-settings.js",
-    "test:rpc-methods": "node --test tests/rpc/",
+    "test:rpc-methods": "node --test tests/rpc/*.test.mjs tests/rpc/*/*.test.mjs",
+    "test:pqc-smoke": "node --test tests/unit/server/lib/pqcSmokeCheck.test.mjs",
     "test:oauth-assertion": "node --test tests/unit/server/lib/verifyClientAssertion.test.mjs",
     "test:pan-lib": "node --test tests/unit/extensions/personal-area-network/mdc.test.mjs tests/unit/extensions/personal-area-network/phdObservationFactory.test.mjs",
     "test:patient-compartment": "node --test tests/unit/server/lib/patientCompartment.test.mjs",
@@ -185,12 +189,12 @@
     "fqm-execution": "1.8.5",
     "google-map-react": "2.2.1",
     "history": "^5.3.0",
+    "jose": "6.2.10",
     "jsonwebtoken": "^9.0.2",
     "limiter": "2.1.0",
     "lodash": "4.18.1",
     "material-ui-rc-color-picker": "1.0.4",
-    "meteor": "^3.3.2",
-    "meteor-node-stubs": "1.2.27",
+    "meteor-node-stubs": "1.2.30",
     "moment": "^2.31.0",
     "mongo-query": "^0.5.7",
     "mongoose": "^8.24.10",
@@ -201,6 +205,7 @@
     "pkijs": "^3.2.4",
     "playwright": "^1.54.1",
     "promise": "^8.3.0",
+    "pvutils": "1.1.5",
     "qrcode": "^1.5.4",
     "react": "^18.2.0",
     "react-ace": "13.0.0",
@@ -224,7 +229,7 @@
     "three-spritetext": "^1.10.0",
     "validator": "^13.12.0",
     "ws": "^8.23.0",
-    "xlsx": "0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "xml2js": "0.6.2"
   },
   "meteor": {
@@ -245,7 +250,7 @@
   "devDependencies": {
     "@babel/preset-env": "^7.29.7",
     "@babel/preset-react": "^7.29.7",
-    "@meteorjs/rspack": "^1.0.0",
+    "@meteorjs/rspack": "^2.2.0",
     "@nightwatch/react": "^3.1.2",
     "@rsdoctor/rspack-plugin": "^1.5.16",
     "@rspack/cli": "^1.7.1",
@@ -278,14 +283,14 @@
     "protobufjs": "^8.0.1",
     "hono": "^4.12.21",
     "dompurify": "^3.4.9",
-    "basic-ftp": "^5.3.1",
+    "basic-ftp": "^6.2.6",
     "qs": "^6.17.1",
     "fast-uri": "^3.1.9",
-    "follow-redirects": "^1.16.0",
+    "follow-redirects": "^1.16.2",
     "ip-address": "^10.1.1",
     "tmp": "^0.2.6",
     "babelfhir-ts": {
-      "tar": "^7.5.16"
+      "tar": "^7.5.24"
     },
     "micromatch": {
       "picomatch": "^2.3.2"
@@ -300,10 +305,25 @@
       "flatted": "^3.4.2"
     },
     "react-simple-chatbot": {
-      "flatted": "^3.4.2"
+      "flatted": "^3.4.2",
+      "onchange": "^7.1.0"
     },
     "jsonwebtoken": "^9.0.2",
     "node-fetch": "^2.7.0",
-    "browserslist": "^4.29.3"
+    "browserslist": "^4.29.3",
+    "nightwatch": {
+      "minimatch": "^3.1.4"
+    },
+    "editorconfig": {
+      "minimatch": "^9.0.7"
+    },
+    "mocha": {
+      "serialize-javascript": "^7.0.3"
+    },
+    "d3-color": "^3.1.0",
+    "xmlbuilder2": {
+      "js-yaml": "^3.15.2"
+    },
+    "websocket-driver": "^0.8.0"
   }
 }

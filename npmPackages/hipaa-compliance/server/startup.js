@@ -104,6 +104,8 @@ function validateEncryptionConfig() {
     } catch (error) {
       log.error('Configured x509 private key is unreadable', { error: error && error.message });
     }
+  } else if (EncryptionManager.canSignAuditEvents()) {
+    log.info('No x509 key configured; audit events are signed with the ML-DSA audit key', { algorithm: EncryptionManager.getSignatureAlgorithm() });
   } else {
     log.warn('No x509 key configured — audit events will not be signed (set settings.private.x509.privateKey to enable tamper evidence)');
   }

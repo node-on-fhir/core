@@ -14,6 +14,84 @@ import { get, set } from 'lodash';
 
 import { ServerConfiguration } from '/imports/lib/schemas/SimpleSchemas/ServerConfiguration';
 import { DEMOGRAPHIC_POLICY_DEFAULTS } from '/imports/lib/MedicalPolicies';
+import mlDsaKeys from '/server/lib/mlDsaKeys.js';
+import { requireSigningRole } from '/server/lib/requireSigningRole.js';
+import { describeSigningAlgorithms, setSigningAlgorithm } from '/server/lib/signingAlgorithmStore.js';
+
+// Which algorithm each signing flow uses now, and what it could be switched
+// to. Admin or sysadmin.
+Meteor.ServerMethods.define('serverConfiguration.getSigningAlgorithms', {
+  description: 'List each signing flow with its current algorithm and the algorithms it can be switched to (admin or sysadmin)',
+  phi: false,
+  schemaObject: { type: 'object', additionalProperties: false }
+}, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.getSigningAlgorithms');
+  return { flows: describeSigningAlgorithms() };
+});
+
+// Switch one signing flow to another algorithm at run time, or back. Takes
+// effect on this server at once and on other instances within seconds; no
+// deploy or restart. `algorithm: null` clears the run-time choice, returning
+// the flow to what settings say (by default, its current algorithm).
+Meteor.ServerMethods.define('serverConfiguration.setSigningAlgorithm', {
+  description: 'Switch a signing flow (auditEvent, provenance) to an algorithm at run time, or clear the run-time choice (admin or sysadmin)',
+  phi: false,
+  schemaObject: {
+    type: 'object',
+    properties: {
+      flow: { type: 'string', enum: ['auditEvent', 'provenance'] },
+      algorithm: { type: ['string', 'null'], enum: ['RS256', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87', null] }
+    },
+    required: ['flow', 'algorithm'],
+    additionalProperties: false
+  }
+}, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.setSigningAlgorithm');
+  const resolved = await setSigningAlgorithm(params.flow, params.algorithm, context.userId);
+  return { flow: resolved };
+});
+
+// Generate ML-DSA (post-quantum) signing keys, one per purpose, and hand them
+// back ONCE as the settings snippet to paste beside `private.x509`. Admin or
+// sysadmin only. The keys are created on the server (ML-DSA needs Node 24.7+,
+// which a browser may not have), returned in the response, and nowhere else:
+// they are not stored in the database and not written to the log. Only the
+// purpose, algorithm and kid of each key are logged.
+Meteor.ServerMethods.define('serverConfiguration.generateMlDsaKeys', {
+  description: 'Generate ML-DSA signing keys and return them once as a settings snippet (admin or sysadmin)',
+  phi: false,
+  // Nothing about this call belongs in the rpc log.
+  sensitive: true,
+  schemaObject: {
+    type: 'object',
+    properties: {
+      algorithm: { type: 'string', enum: ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'] },
+      purposes: { type: 'array', items: { type: 'string', enum: ['oauth', 'auditEvent', 'provenance'] }, minItems: 1, uniqueItems: true }
+    },
+    additionalProperties: false
+  }
+}, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.generateMlDsaKeys');
+
+  let generated;
+  try {
+    generated = mlDsaKeys.generateMlDsaSettingsSnippet({
+      algorithm: get(params, 'algorithm'),
+      purposes: get(params, 'purposes')
+    });
+  } catch (generationError) {
+    context.log.error('ML-DSA key generation failed', { message: generationError.message });
+    throw new Meteor.Error('feature-disabled', 'ML-DSA keys could not be generated on this server (Node 24.7 or later is required): ' + generationError.message);
+  }
+
+  context.log.info('ML-DSA keys generated for an administrator to place in settings (not stored)', { userId: context.userId, keys: generated.keys });
+
+  return {
+    // Paste under "private", beside "x509", in a settings file that is not committed.
+    settingsSnippet: JSON.stringify(generated.snippet, null, 2),
+    keys: generated.keys
+  };
+});
 
 // Runtime overrides for demographic-display "medical policies" (sex/gender/
 // karyotype visibility + inference). Stored as a single ServerConfiguration doc

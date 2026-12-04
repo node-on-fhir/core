@@ -7,7 +7,20 @@ import LoggerModule from '/imports/lib/Logger.js';
 const log = LoggerModule.Logger.for('main');
 
 import assertSecureConfigModule from './lib/assertSecureConfig.js';
+import oauthClientPublication from './lib/oauthClientPublication.js';
+import { userIsAdminOrSysadmin } from './lib/requireSigningRole.js';
 const { checkProductionAuthConfig } = assertSecureConfigModule;
+import pqcSmokeCheck from './lib/pqcSmokeCheck.js';
+
+// Post-quantum smoke check: says in the log, once per boot, whether this
+// runtime has ML-DSA and ML-KEM (Node 24.7+ on OpenSSL 3.5+). A warning here
+// means this host cannot sign or verify the post-quantum tokens.
+pqcSmokeCheck.reportPqcSmokeCheck(LoggerModule.Logger.for('PqcSmokeCheck'));
+
+// ML-DSA signing keys from settings.private.mlDsa.keys: which purposes have a
+// key (purpose, algorithm and kid only), and any entry that could not be used.
+import { reportMlDsaKeys } from './lib/mlDsaKeyStore.js';
+reportMlDsaKeys();
 
 // Log immediately to see if we're reaching this point
 log.info('==========================================================================================');
@@ -851,8 +864,16 @@ Meteor.startup(async () => {
     return LinksCollection.find();
   });
 
-  Meteor.publish("OAuthClients", function () {
-    return OAuthClients.find();
+  // Signed out: nothing. Signed in: the fields needed to list and launch an
+  // app. Admin or sysadmin: the registration record without secrets, tokens,
+  // codes or launch context (server/lib/oauthClientPublication.js).
+  Meteor.publish("OAuthClients", async function () {
+    const isAdministrator = this.userId ? await userIsAdminOrSysadmin(this.userId) : false;
+    const fields = oauthClientPublication.publicationFields(oauthClientPublication.audienceFor(this.userId, isAdministrator));
+    if (!fields) {
+      return this.ready();
+    }
+    return OAuthClients.find({}, { fields: fields });
   });
 
   // Patient-specific OAuth authorizations publication

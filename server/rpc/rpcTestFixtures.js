@@ -110,8 +110,23 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       // Optional email so fixtures can exercise email-keyed paths
       // (e.g. auth.lookupIdentifier's email branch).
       if (params && params.email) { createOptions.email = params.email; }
-      const userId = await Accounts.createUserAsync(createOptions);
-      user = await Meteor.users.findOneAsync({ _id: userId });
+      // Test files run in parallel and can ask for the same new user at the
+      // same moment. Whoever loses that race gets a create error; the user
+      // then exists (or is about to), so look it up again rather than fail.
+      try {
+        const userId = await Accounts.createUserAsync(createOptions);
+        user = await Meteor.users.findOneAsync({ _id: userId });
+      } catch (createError) {
+        for (let attempt = 0; attempt < 20 && !user; attempt++) {
+          user = await Meteor.users.findOneAsync({ username: username });
+          if (!user) {
+            await new Promise(function(resolve) { setTimeout(resolve, 50); });
+          }
+        }
+        if (!user) {
+          throw createError;
+        }
+      }
     }
     const update = { $push: { 'services.resume.loginTokens': null } };
     const stamped = Accounts._generateStampedLoginToken();

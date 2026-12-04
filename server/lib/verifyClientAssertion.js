@@ -25,24 +25,36 @@
 // this file MAY revert to clean ESM `export` + named imports. See memory
 // dual-context-lib-must-be-cjs. Confirm the CI node version before reverting.
 const jwt = require('jsonwebtoken');
+const tokenSigner = require('./TokenSigner.js');
 const { createPublicKey } = require('crypto');
+const { isSafeOutboundUrl, safeFetch } = require('./outboundUrlGuard.js');
 
 // Asymmetric signature algorithms only. Deliberately excludes 'none' and the
 // HS* family — a client_assertion is proof-of-possession of a PRIVATE key, so
 // symmetric/none algorithms are never valid here and allowing them opens
 // alg-confusion / downgrade attacks.
-const ALLOWED_ALGS = ['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512', 'PS256', 'PS384', 'PS512'];
+// ML-DSA (RFC 9964) is accepted beside the classic algorithms.
+const ALLOWED_ALGS = ['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512', 'PS256', 'PS384', 'PS512', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
 
 // Resolve a client's JWKS: inline `client.jwks` wins; otherwise fetch
 // `client.jwks_uri`. Returns { keys: [...] } or null. fetchImpl is injectable
 // for tests; production passes meteor/fetch.
-async function resolveJwks(client, fetchImpl) {
+//
+// jwks_uri comes from client registration, which anyone may submit, so it is
+// checked with the outbound URL guard before the server fetches it (no
+// loopback, private or internal targets; urlGuardOptions carries the
+// deployment's allowlist and development opt-in).
+async function resolveJwks(client, fetchImpl, urlGuardOptions) {
   if (client && client.jwks && Array.isArray(client.jwks.keys)) {
     return client.jwks;
   }
   if (client && client.jwks_uri && typeof fetchImpl === 'function') {
+    if (!isSafeOutboundUrl(client.jwks_uri, urlGuardOptions || {}).safe) {
+      return null;
+    }
     try {
-      const response = await fetchImpl(client.jwks_uri);
+      // Checks what the host resolves to and every redirect hop.
+      const response = await safeFetch(client.jwks_uri, {}, fetchImpl, urlGuardOptions || {});
       if (response && response.ok) {
         const body = await response.json();
         if (body && Array.isArray(body.keys)) {
@@ -65,7 +77,7 @@ async function resolveJwks(client, fetchImpl) {
 //
 // Returns { verified: boolean, reason?: string, payload?: object }. NEVER
 // throws — the caller treats any non-verified result as invalid_client.
-async function verifyClientAssertionSignature({ client, clientAssertion, fetchImpl } = {}) {
+async function verifyClientAssertionSignature({ client, clientAssertion, fetchImpl, urlGuardOptions } = {}) {
   if (!clientAssertion) {
     return { verified: false, reason: 'no client_assertion provided' };
   }
@@ -86,7 +98,7 @@ async function verifyClientAssertionSignature({ client, clientAssertion, fetchIm
     return { verified: false, reason: `disallowed or missing alg: ${alg || '(none)'}` };
   }
 
-  const jwks = await resolveJwks(client, fetchImpl);
+  const jwks = await resolveJwks(client, fetchImpl, urlGuardOptions);
   if (!jwks || !Array.isArray(jwks.keys) || jwks.keys.length === 0) {
     return { verified: false, reason: 'client has no jwks / jwks_uri key material' };
   }
@@ -105,17 +117,29 @@ async function verifyClientAssertionSignature({ client, clientAssertion, fetchIm
     return { verified: false, reason: 'client_assertion header has no kid and client publishes multiple keys' };
   }
 
-  let pem;
-  try {
-    pem = createPublicKey({ key: jwk, format: 'jwk' }).export({ type: 'spki', format: 'pem' });
-  } catch (keyError) {
-    return { verified: false, reason: 'client public key could not be parsed' };
+  // A key answers to one algorithm: the header may not name this key's kid
+  // while claiming an algorithm of another family or parameter set.
+  if (!tokenSigner.jwkAcceptsAlgorithm(jwk, alg)) {
+    return { verified: false, reason: `the selected key is not bound to algorithm ${alg}` };
+  }
+
+  // An ML-DSA (AKP) key is handed to the token module as its public JWK; the
+  // classic key types are converted to PEM as before.
+  let verificationKey;
+  if (jwk.kty === 'AKP') {
+    verificationKey = { kty: jwk.kty, alg: jwk.alg, pub: jwk.pub };
+  } else {
+    try {
+      verificationKey = createPublicKey({ key: jwk, format: 'jwk' }).export({ type: 'spki', format: 'pem' });
+    } catch (keyError) {
+      return { verified: false, reason: 'client public key could not be parsed' };
+    }
   }
 
   try {
-    // Pin the algorithm to the (already whitelisted) header alg; jwt.verify
-    // enforces exp when present.
-    const payload = jwt.verify(clientAssertion, pem, { algorithms: [alg] });
+    // Pin the algorithm to the (already whitelisted) header alg; the token
+    // module enforces exp when present.
+    const payload = tokenSigner.verifyJwt(clientAssertion, verificationKey, { algorithms: [alg] });
     return { verified: true, payload };
   } catch (verifyError) {
     return { verified: false, reason: verifyError && verifyError.message ? verifyError.message : 'signature verification failed' };

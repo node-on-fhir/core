@@ -24,43 +24,15 @@ Meteor.startup(() => {
   logger.info('Client accounts configuration:', clientConfig);
   Accounts.config(clientConfig);
 
-  // Setup OAuth service configurations if available
-  const oauthConfig = get(Meteor, 'settings.public.accounts.oauth', {});
-  
-  if (oauthConfig.google) {
-    ServiceConfiguration.configurations.upsert(
-      { service: 'google' },
-      {
-        $set: {
-          loginStyle: 'popup',
-          ...oauthConfig.google
-        }
-      }
-    );
-  }
-
-  if (oauthConfig.github) {
-    ServiceConfiguration.configurations.upsert(
-      { service: 'github' },
-      {
-        $set: {
-          loginStyle: 'popup',
-          ...oauthConfig.github
-        }
-      }
-    );
-  }
-
-  if (oauthConfig.facebook) {
-    ServiceConfiguration.configurations.upsert(
-      { service: 'facebook' },
-      {
-        $set: {
-          loginStyle: 'popup',
-          ...oauthConfig.facebook
-        }
-      }
-    );
+  // Login-service configuration (Google, GitHub, Facebook) is written by the
+  // server only (imports/accounts/server/accounts-server.js
+  // configureOAuthServices, from settings.private.accounts.oauth) and reaches
+  // the browser through the service-configuration package's own publication.
+  // The browser used to upsert it here from settings.public.accounts.oauth;
+  // from Meteor 3.5.5 that write is refused, and it could never carry the
+  // secret the server needs.
+  if (Object.keys(get(Meteor, 'settings.public.accounts.oauth', {}) || {}).length > 0) {
+    logger.warn('settings.public.accounts.oauth is no longer used; configure login services in settings.private.accounts.oauth');
   }
 
   // Note: Account validation is handled on the server side
