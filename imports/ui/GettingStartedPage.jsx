@@ -677,22 +677,24 @@ function GettingStartedPage(props){
     } else {
       // Normal update path
       // Ensure all nested paths exist
-      for (let i = 0; i < pathParts.length; i++) {
+      for (let i = 0; i < pathParts.length - 1; i++) {
         const key = pathParts[i];
         if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
           console.warn('[GettingStartedPage] Refusing reserved settings path:', path);
           return;
         }
-      }
-      for (let i = 0; i < pathParts.length - 1; i++) {
-        const key = pathParts[i];
         if (!Object.prototype.hasOwnProperty.call(current, key) || !current[key]) {
           current[key] = {};
         }
         current = current[key];
       }
-      
-      current[pathParts[pathParts.length - 1]] = value;
+
+      const lastKey = pathParts[pathParts.length - 1];
+      if (lastKey === '__proto__' || lastKey === 'constructor' || lastKey === 'prototype') {
+        console.warn('[GettingStartedPage] Refusing reserved settings path:', path);
+        return;
+      }
+      current[lastKey] = value;
     }
     
     setSettings(newSettings);
