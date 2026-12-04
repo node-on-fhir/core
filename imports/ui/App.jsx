@@ -656,7 +656,6 @@ window.ReactRouter = ReactRouterDOM;
 //===============================================================================================================
 // Router History
 
-import { unstable_HistoryRouter as HistoryRouter } from 'react-router-dom';
 import { createBrowserHistory } from 'history';
 export const history = createBrowserHistory();
 import { NavigationProvider, useNavigation } from './NavigationContext';
