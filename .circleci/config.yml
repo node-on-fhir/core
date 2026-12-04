@@ -950,82 +950,102 @@ workflows:
       - test-group:
           name: actors
           group-name: actors
+          # Dependabot branches skip the Nightwatch groups (accounts still runs as a
+          # browser smoke test); unit, RPC, onboarding and a11y jobs still gate them.
+          filters: &skip-dependabot
+            branches:
+              ignore: /^dependabot\/.*/
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.patients.js tests/nightwatch/honeycomb/enable_autopublish/crud.practitioners.js tests/nightwatch/honeycomb/enable_autopublish/crud.practitionerRoles.js tests/nightwatch/honeycomb/enable_autopublish/crud.careteams.js tests/nightwatch/honeycomb/enable_autopublish/crud.organizations.js"
       
       - test-group:
           name: clinical-history
           group-name: clinical-history
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.observations.js tests/nightwatch/honeycomb/enable_autopublish/crud.conditions.js tests/nightwatch/honeycomb/enable_autopublish/crud.encounters.js tests/nightwatch/honeycomb/enable_autopublish/crud.procedures.js tests/nightwatch/honeycomb/enable_autopublish/crud.bodystructures.js tests/nightwatch/honeycomb/enable_autopublish/crud.clinicalimpressions.js tests/nightwatch/honeycomb/enable_autopublish/crud.riskassessments.js"
 
       - test-group:
           name: autoimmune
           group-name: autoimmune
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.allergyintolerances.js tests/nightwatch/honeycomb/enable_autopublish/crud.immunizations.js"
 
       - test-group:
           name: pharmacy
           group-name: pharmacy
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.medications.js tests/nightwatch/honeycomb/enable_autopublish/crud.medicationrequests.js tests/nightwatch/honeycomb/enable_autopublish/crud.medicationadministrations.js"
       
       - test-group:
           name: radiology
           group-name: radiology
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.diagnosticreports.js tests/nightwatch/honeycomb/enable_autopublish/crud.imagingstudies.js"
       
       - test-group:
           name: care-management
           group-name: care-management
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.careplans.js tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionintakes.js tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionorders.js tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionProducts.js tests/nightwatch/honeycomb/enable_autopublish/crud.servicerequests.js tests/nightwatch/honeycomb/enable_autopublish/crud.activitydefinitions.js"
       
       - test-group:
           name: scheduling
           group-name: scheduling
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.appointments.js tests/nightwatch/honeycomb/enable_autopublish/crud.schedules.js"
       
       - test-group:
           name: structured-data-capture
           group-name: structured-data-capture
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.questionnaires.js tests/nightwatch/honeycomb/enable_autopublish/crud.questionnaireresponses.js"
       
       - test-group:
           name: clinical-trials
           group-name: clinical-trials
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.researchstudy.js tests/nightwatch/honeycomb/enable_autopublish/crud.researchsubjects.js"
       
       - test-group:
           name: administrative
           group-name: administrative
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.auditevents.js tests/nightwatch/honeycomb/enable_autopublish/crud.consents.js tests/nightwatch/honeycomb/enable_autopublish/crud.tasks.js tests/nightwatch/honeycomb/enable_autopublish/crud.plandefinitions.js"
 
       - test-group:
           name: supply-chain
           group-name: supply-chain
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.devices.js tests/nightwatch/honeycomb/enable_autopublish/crud.locations.js tests/nightwatch/honeycomb/enable_autopublish/crud.supplydeliveries.js tests/nightwatch/honeycomb/enable_autopublish/crud.supplyRequests.js"
 
       - test-group:
           name: communications
           group-name: communications
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/crud.messageheaders.js tests/nightwatch/honeycomb/enable_autopublish/crud.communications.js"
 
       - test-group:
           name: public-health
           group-name: public-health
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/crud.measures.js tests/nightwatch/honeycomb/crud.measurereports.js"
 
       - test-group:
           name: library-sciences
           group-name: library-sciences
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.medias.js tests/nightwatch/honeycomb/enable_autopublish/crud.documentreferences.js"
 
       - test-group:
           name: framework
           group-name: framework
+          filters: *skip-dependabot
           test-files: "tests/nightwatch/honeycomb/enable_autopublish/simple-sorting-test.js tests/nightwatch/honeycomb/dev_auto_login/my.profile.js tests/nightwatch/honeycomb/default/localhost.js tests/nightwatch/honeycomb/enable_autopublish/crud.endpoints.js tests/nightwatch/honeycomb/theme/ambianceControls.js"
       
       # ONC Health IT Certification test groups
       - test-group:
           name: base-ehr
           group-name: base-ehr
+          filters: *skip-dependabot
           # ONC-cert tests exercise the package UIs, so load every package that owns a
           # Base EHR criterion route (45 CFR 170.102, HTI-1 final rule definition).
           extra-workflows: "@node-on-fhir/reference-app,@node-on-fhir/us-core,@node-on-fhir/pacio-core,@node-on-fhir/order-catalog,@node-on-fhir/implantable-devices,@node-on-fhir/secure-messaging,@node-on-fhir/quality-measures,@node-on-fhir/decision-support,@node-on-fhir/prescription-benefit"
