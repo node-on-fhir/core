@@ -254,6 +254,7 @@
     "@rspack/core": "^2.3.6",
     "@rspack/dev-server": "^2.2.3",
     "@rspack/plugin-react-refresh": "^2.0.4",
+    "@swc/core": "^1.16.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^15.0.7",
     "@testing-library/user-event": "^14.6.1",

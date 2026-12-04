@@ -30,6 +30,19 @@ module.exports = defineConfig(Meteor => {
     // The EventSource endpoint conflicts with Meteor's dev server
     // (returns text/html instead of text/event-stream), causing Cornerstone3D init to fail
     lazyCompilation: false,
+    // Rspack 2 changed two parser defaults. Keep the Rspack 1 behaviour:
+    //  - exportsPresence: an import of a name the module does not export is
+    //    reported, not a build error (several legacy files and npm packages
+    //    still have such imports);
+    //  - requireAlias: renamed require() calls are still parsed and bundled.
+    module: {
+      parser: {
+        javascript: {
+          exportsPresence: 'auto',
+          requireAlias: true,
+        },
+      },
+    },
   };
 
   // Production: do not emit source maps. End users never load *.map files at
@@ -64,7 +77,10 @@ module.exports = defineConfig(Meteor => {
 
     config.plugins.push(
       new (require('@rspack/core').ProvidePlugin)({
-        process: 'process/browser',
+        // Absolute path: strict-ESM modules (.mjs, or "type": "module") only
+        // resolve fully specified requests, so the bare 'process/browser'
+        // fails inside them (react-router 7, @rspack/dev-server 2).
+        process: require.resolve('process/browser'),
         Buffer: ['buffer', 'Buffer']
       })
     );
@@ -126,10 +142,12 @@ module.exports = defineConfig(Meteor => {
       ]
     };
 
-    // Enable experiments for modern features
+    // Top-level await is stable in Rspack 2 (the experiments flag is gone).
+    // Rspack 2 turns asyncWebAssembly on by default; keep it off so the
+    // .wasm asset/resource rule above stays the one that handles WASM files.
     config.experiments = {
       ...config.experiments,
-      topLevelAwait: true,
+      asyncWebAssembly: false,
     };
 
     // Disable HMR in CI - WebSocket connections can fail in headless Chrome
