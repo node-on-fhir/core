@@ -202,7 +202,9 @@ describe('Medias CRUD Operations', function() {
         
         // Check for any content on the page
         const pageContent = document.body.innerText || '';
-        const hasNotFound = pageContent.includes('Page not found') || pageContent.includes('404');
+        // A standalone 404, not the digits 404 inside a longer number: the test
+        // patient's identifier is time-based and periodically contains them.
+        const hasNotFound = pageContent.includes('Page not found') || /(^|[^0-9])404([^0-9]|$)/.test(pageContent);
         
         // Check if Meteor settings are loaded
         const mediasEnabled = Meteor.settings && Meteor.settings.public && 
