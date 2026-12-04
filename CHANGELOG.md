@@ -51,6 +51,12 @@ Nothing switches to ML-DSA by itself. See `docs/SIGNING-CONFIGURATION.md`.
   private and loopback addresses unless allowed in settings.
 - Generated certificates are signed with SHA-256.
 - JWT verification always names the accepted algorithms.
+- **AuditEvents are written by the server only**; the collection takes no
+  client-side insert, update or remove.
+- **`x-provenance`** accompanies a single-resource read only when the read is
+  granted, and is left off when the server has no Provenance signing key.
+- **Audit exports** (`hipaa.exportAuditTrail`, `hipaa.auditEvents.exportCsv`)
+  report malformed options as a validation error.
 
 ### Removed
 
@@ -71,6 +77,9 @@ Nothing switches to ML-DSA by itself. See `docs/SIGNING-CONFIGURATION.md`.
   `settings.private.fhir.maxRequestBodySize` if large Bundles are posted.
 - A local Inferno or other tool on a private address needs
   `settings.private.fhir.allowPrivateOutboundUrls`.
+- Desktop shells: the Meteor bundle is built into `.desktop-build/meteor`
+  (`_build` belongs to the rspack plugin), and the shell needs an Electron
+  whose built-in Node is 24.7 or later (Electron 45 is used).
 - An ML-DSA-87 signature is about 6.5 KB. A Provenance signed with it can
   exceed 8 KB in the `x-provenance` response header; check proxy limits
   before switching that flow.

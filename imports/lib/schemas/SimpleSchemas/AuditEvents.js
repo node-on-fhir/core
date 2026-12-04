@@ -369,9 +369,12 @@ AuditEvent.prototype.displayName = function () {
 
 //=================================================================
 
-AuditEvents.allow({
-  update() { return true; },
+// The audit trail is written by the server only (imports/api/AuditEvents,
+// HipaaLogger). No client may insert, change or remove an AuditEvent through
+// the collection, signed in or not.
+AuditEvents.deny({
   insert() { return true; },
+  update() { return true; },
   remove() { return true; }
 });
 

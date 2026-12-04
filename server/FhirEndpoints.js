@@ -366,6 +366,17 @@ function signProvenancePayload(record){
   return null;
 }
 
+// Sets x-provenance when there is a key to sign with; with none, the header
+// is left off.
+async function setProvenanceHeader(res, record){
+  const provenance = await signProvenance(record);
+  if(provenance){
+    res.setHeader("x-provenance", provenance);
+  } else {
+    log.debug('x-provenance not sent: no Provenance signing key');
+  }
+}
+
 async function signProvenance(record){
 
   if(record){
@@ -726,7 +737,7 @@ if(typeof serverRouteManifest === "object"){
                   log.debug('jsonPayload', jsonPayload);
 
                   res.setHeader('Content-disposition', 'attachment; filename=' + collectionName + ".fhir");
-                  res.setHeader("x-provenance", await signProvenance(jsonPayload));
+                  await setProvenanceHeader(res, jsonPayload);
 
                   // Success
                   res.status(200).json(Bundle.generate(jsonPayload));
@@ -907,7 +918,6 @@ if(typeof serverRouteManifest === "object"){
                     if(get(records[0], 'meta.lastUpdated')){
                       res.setHeader("Last-Modified", new Date(get(records[0], 'meta.lastUpdated')).toUTCString());
                     }
-                    res.setHeader("x-provenance", await signProvenance(records[0]));
 
                     // check for security labels; otherwise assume normal access patterns
                     let recordSecurityLevel = get(records[0], 'meta.security[0].display', 'normal');
@@ -959,6 +969,8 @@ if(typeof serverRouteManifest === "object"){
     
                     log.debug('accessGranted: ' + accessGranted);
                     if(accessGranted){
+                      // The header embeds the record, so it is sent only with the record.
+                      await setProvenanceHeader(res, records[0]);
                       res.status(200).json(RestHelpers.prepForFhirTransfer(records[0]));
                     } else {
                       res.status(403).json();
@@ -1039,7 +1051,7 @@ if(typeof serverRouteManifest === "object"){
                     }
 
                     if(accessGranted){
-                      res.setHeader("x-provenance", await signProvenance(mostRecentRecord));
+                      await setProvenanceHeader(res, mostRecentRecord);
                       res.status(200).json(RestHelpers.prepForFhirTransfer(mostRecentRecord));
                     } else {
                       res.status(403).json();

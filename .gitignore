@@ -114,3 +114,6 @@ certification/inferno-report-meta.tex
 # Meteor Modern-Tools build context directories
 */build-assets*
 */build-chunks*
+
+# Desktop shells: meteor build output (extensions/desktop-*/scripts/build-production.js)
+.desktop-build
