@@ -2681,7 +2681,7 @@ if(typeof serverRouteManifest === "object"){
                 // Reference resources that don't belong to patient compartment per FHIR R4 spec
                 // These are organizational resources accessible with appropriate scope without patient references
                 const referenceResources = ['Location', 'Practitioner', 'PractitionerRole',
-                                            'Organization', 'HealthcareService', 'Endpoint'];
+                                            'Organization', 'HealthcareService', 'Endpoint', 'Medication'];
                 const isReferenceResource = referenceResources.includes(routeResourceType);
 
                 if (userRole === "noauth" || userRole === "SYSTEM") {

@@ -88,6 +88,9 @@ test-only package that has no fixed version.
 
 ### Fixed
 
+- A patient-scoped app can read a `Medication` that a `MedicationRequest`
+  points to. Medication is outside the FHIR patient compartment and is now
+  authorized by scope alone, like Location and Organization.
 - The URL pattern in the SMART Web Messaging schemas no longer backtracks
   exponentially on crafted input.
 - Narrative text extracted for questionnaire prefill leaves no markup behind

@@ -25,7 +25,10 @@ const { get } = require('lodash');
 
 // Resource types OUTSIDE the patient compartment per FHIR R4 — organizational /
 // directory resources reachable by scope alone. Mirrors FhirEndpoints.js:1264.
-const REFERENCE_RESOURCES = ['Location', 'Practitioner', 'PractitionerRole', 'Organization', 'HealthcareService', 'Endpoint'];
+// Medication is here too: the Patient CompartmentDefinition does not list it
+// and it carries no patient reference, so a patient-scoped app that follows
+// MedicationRequest.medicationReference reads it on scope alone.
+const REFERENCE_RESOURCES = ['Location', 'Practitioner', 'PractitionerRole', 'Organization', 'HealthcareService', 'Endpoint', 'Medication'];
 
 // True when the patient-compartment filter should NOT be applied for a request:
 // privileged roles and non-compartment resource types. Fail-closed — only
