@@ -3,11 +3,15 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — Post-quantum signatures, Meteor 3.5.5
+## [post-quantum] — 2026-12-04
 
-Meteor 3.5.5 on Node 24, a tightened signing and OAuth surface, and ML-DSA
+Meteor 3.6.2 on Node 26, a tightened signing and OAuth surface, and ML-DSA
 (FIPS 204, RFC 9964) signatures as an option beside the existing algorithms.
 Nothing switches to ML-DSA by itself. See `docs/SIGNING-CONFIGURATION.md`.
+
+The release also clears the dependency and code-scanning backlog: every open
+Dependabot alert and CodeQL finding is resolved, apart from two alerts for a
+test-only package that has no fixed version.
 
 ### Added
 
@@ -31,8 +35,23 @@ Nothing switches to ML-DSA by itself. See `docs/SIGNING-CONFIGURATION.md`.
 
 ### Changed
 
-- **Meteor 3.5.5 / Node 24.22.3**; CI images and `.nvmrc` on the same Node
-  line; `engines.node >= 24.7.0`.
+- **Meteor 3.6.2 / Node 26.13.1** (from Meteor 3.4 / Node 22, by way of
+  3.5.5 / Node 24); CI images and `.nvmrc` on the same Node line;
+  `engines.node >= 26.13.0`. Local development uses MongoDB 8.
+- **Rspack 2** (`@rspack/core` 2.3, `@meteorjs/rspack` 3.0). `rspack.config.js`
+  keeps the Rspack 1 handling of missing exports and of `.wasm` files.
+- **react-router-dom 7.18**. The app uses the component router and the
+  navigation hooks, which are unchanged.
+- **fhirclient 3.0.2**, imported from `fhirclient/browser`. It no longer sends
+  the `Authorization` header to origins other than the configured FHIR server.
+- **dcmjs from npm**: `@dcmjs-org/dcmjs` and `@dcmjs-org/fhir` 1.1.0 replace
+  the `libraries/dcmjs` submodule. A plain `npm install` is all a fresh clone
+  needs.
+- **xlsx 0.20.3**, installed from the SheetJS distribution because the npm
+  registry copy has no fixed release.
+- **Dependency updates** for security advisories across the tree, including
+  `tar`, `ws`, `js-yaml`, `minimatch`, `glob`, `uuid`, `d3-color`,
+  `follow-redirects`, `websocket-driver` and `meteor-node-stubs`.
 - **Signing methods need the `admin` or `sysadmin` role**, sign only for
   configured targets, and no longer accept a caller-chosen algorithm.
 - **Authorization-code grant**: the client is authenticated before tokens are
@@ -58,15 +77,41 @@ Nothing switches to ML-DSA by itself. See `docs/SIGNING-CONFIGURATION.md`.
 - **Audit exports** (`hipaa.exportAuditTrail`, `hipaa.auditEvents.exportCsv`)
   report malformed options as a validation error.
 
+### Fixed
+
+- The URL pattern in the SMART Web Messaging schemas no longer backtracks
+  exponentially on crafted input.
+- Narrative text extracted for questionnaire prefill leaves no markup behind
+  and decodes each HTML entity once.
+- Names read from imported files and settings paths are never used as
+  `__proto__`, `constructor` or `prototype` keys.
+- Routes for resource types enabled in settings, but absent from the built-in
+  collection list, find their collection.
+
 ### Removed
 
 - Private keys, client secrets and signed tokens from server logs and from the
   OAuth client publication.
 - The built-in default for the Basic-auth system secret; one must be
   configured.
+- The `libraries/dcmjs` submodule, its `postinstall` build and the `dcmjs:*`
+  scripts.
+- Unused packages: the npm `meteor` installer, `babelfhir-ts`,
+  `@nightwatch/react` and `material-ui-rc-color-picker`.
 
 ### Upgrade notes
 
+- **Local database.** Meteor 3.6 bundles MongoDB 8. A local database written
+  by an earlier Meteor must have its feature compatibility version at 7.0
+  before MongoDB 8 opens it; set it while still on the previous release, or
+  run `meteor reset` if the local data is disposable. Databases reached
+  through `MONGO_URL` are not touched.
+- **Node 26.** Run `meteor npm install` after updating so native modules are
+  rebuilt.
+- **Workflow packages** that declare a `react-router-dom` peer of `^6` need
+  the range widened to accept 7.
+- **DICOM imports.** An imported `ImagingStudy.started` is date-only when the
+  DICOM file states no UTC offset.
 - Apps that relied on the old behaviour need changes: confidential clients must
   send their secret at the token endpoint, introspection callers must
   authenticate, and Backend Services assertions must use the token endpoint as
@@ -78,8 +123,8 @@ Nothing switches to ML-DSA by itself. See `docs/SIGNING-CONFIGURATION.md`.
 - A local Inferno or other tool on a private address needs
   `settings.private.fhir.allowPrivateOutboundUrls`.
 - Desktop shells: the Meteor bundle is built into `.desktop-build/meteor`
-  (`_build` belongs to the rspack plugin), and the shell needs an Electron
-  whose built-in Node is 24.7 or later (Electron 45 is used).
+  (`_build` belongs to the rspack plugin). The bundle now targets Node 26;
+  Electron 45, the version last tested, embeds Node 24.
 - An ML-DSA-87 signature is about 6.5 KB. A Provenance signed with it can
   exceed 8 KB in the `x-provenance` response header; check proxy limits
   before switching that flow.
