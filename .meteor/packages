@@ -6,33 +6,33 @@
 
 meteor-base@1.5.2             # Packages every Meteor app 
 mobile-experience@1.1.2       # Packages for a great mobile UX
-mongo@2.5.2                   # The database Meteor supports right now
+mongo@2.6.2                   # The database Meteor supports right now
 reactive-var@1.0.13            # Reactive variable for tracker
-session@1.2.3                  # Session variable (previously transitive via clinical:extended-api)
-random@1.2.2                   # Random global (previously implied via clinical:extended-api; 17 files use it bare)
+session@1.2.4                  # Session variable (previously transitive via clinical:extended-api)
+random@1.2.3                   # Random global (previously implied via clinical:extended-api; 17 files use it bare)
 
 standard-minifier-css@1.10.1   # CSS minifier run for production mode
-standard-minifier-js@3.2.0    # JS minifier run for production mode
+standard-minifier-js@3.3.0    # JS minifier run for production mode
 es5-shim@4.8.1                # ECMAScript 5 compatibility for older browsers
-ecmascript@0.19.1             # Enable ECMAScript2015+ syntax in app code
-typescript@5.11.1              # Enable TypeScript syntax in .ts and .tsx modules
-shell-server@0.7.1            # Server-side component of the `meteor shell` command
-hot-module-replacement@0.6.0  # Update client in development without reloading the page
+ecmascript@0.19.2             # Enable ECMAScript2015+ syntax in app code
+typescript@5.11.2              # Enable TypeScript syntax in .ts and .tsx modules
+shell-server@0.7.2            # Server-side component of the `meteor shell` command
+hot-module-replacement@0.6.1  # Update client in development without reloading the page
 
 static-html@1.5.0             # Define static page content in .html files
 react-meteor-data             # React higher-order component for reactively tracking Meteor data
 
 matb33:collection-hooks
 
-service-configuration@1.3.5
-accounts-password@3.3.1_2
-accounts-base@3.3.2
+service-configuration@1.3.6
+accounts-password@3.3.4
+accounts-base@3.4.1
 
 browser-policy@1.1.3                # Content-Security-Policy support 
 
 mdg:validated-method
-fetch@0.2.0
-ddp-rate-limiter@1.3.0
+fetch@0.2.1
+ddp-rate-limiter@1.3.1
 
 ## Base EHR
 # clinical:reference-app
@@ -75,7 +75,7 @@ ddp-rate-limiter@1.3.0
 
 # US Core 7.0.0 profiles for CapabilityStatement (ONC g(10) certification)
 
-rspack@1.3.2
+rspack@1.4.0
 # typed:modal
 
 

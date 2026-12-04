@@ -163,7 +163,7 @@ jobs:
         type: string
         default: "@node-on-fhir/reference-app,@node-on-fhir/us-core,@node-on-fhir/pacio-core"
     docker:
-      - image: cimg/node:24.22.3-browsers
+      - image: cimg/node:26.13.1-browsers
         environment:
           CIRCLE_ARTIFACTS: /tmp/circleci-artifacts
           CIRCLE_TEST_REPORTS: /tmp/circleci-test-results
@@ -199,13 +199,13 @@ jobs:
 
       - restore_cache:
           keys:
-            - meteor-install-v3.5.5-{{ arch }}
-            - meteor-install-v3.5.5-
+            - meteor-install-v3.6.2-{{ arch }}
+            - meteor-install-v3.6.2-
 
       - restore_cache:
           keys:
-            - npm-deps-v4-{{ checksum "package-lock.json" }}
-            - npm-deps-v4-
+            - npm-deps-v5-{{ checksum "package-lock.json" }}
+            - npm-deps-v5-
 
       - run:
           name: Install Chrome with retry
@@ -334,7 +334,7 @@ jobs:
             else
               echo "Installing Meteor fresh..."
               rm -rf ~/.meteor
-              curl https://install.meteor.com/?release=3.5.5 | sh
+              curl https://install.meteor.com/?release=3.6.2 | sh
             fi
             echo 'export PATH="$HOME/.meteor:$PATH"' >> $BASH_ENV
             source $BASH_ENV
@@ -420,7 +420,7 @@ jobs:
             npx update-browserslist-db@latest || true
 
       - save_cache:
-          key: meteor-install-v3.5.5-{{ arch }}
+          key: meteor-install-v3.6.2-{{ arch }}
           paths:
             - ~/.meteor
 
@@ -476,7 +476,7 @@ jobs:
             echo "Pre-build completed"
 
       - save_cache:
-          key: npm-deps-v4-{{ checksum "package-lock.json" }}
+          key: npm-deps-v5-{{ checksum "package-lock.json" }}
           paths:
             - node_modules
             - .meteor/local
@@ -625,7 +625,7 @@ jobs:
   # `npm test` in their own per-repo CI.
   lib-unit-tests:
     docker:
-      - image: cimg/node:24.22.3
+      - image: cimg/node:26.13.1
     resource_class: small
     steps:
       - checkout
@@ -732,7 +732,7 @@ jobs:
   # found on the sweep's first run, burn-down tracked there).
   rpc-method-tests:
     docker:
-      - image: cimg/node:24.22.3
+      - image: cimg/node:26.13.1
         environment:
           TZ: "America/Chicago"
           NODE_ENV: test
@@ -755,12 +755,12 @@ jobs:
           command: git submodule update --init libraries/dcmjs
       - restore_cache:
           keys:
-            - meteor-install-v3.5.5-{{ arch }}
-            - meteor-install-v3.5.5-
+            - meteor-install-v3.6.2-{{ arch }}
+            - meteor-install-v3.6.2-
       - restore_cache:
           keys:
-            - npm-deps-v4-{{ checksum "package-lock.json" }}
-            - npm-deps-v4-
+            - npm-deps-v5-{{ checksum "package-lock.json" }}
+            - npm-deps-v5-
       - run:
           name: Install Meteor
           command: |
@@ -770,7 +770,7 @@ jobs:
             else
               echo "Installing Meteor fresh..."
               rm -rf ~/.meteor
-              curl https://install.meteor.com/?release=3.5.5 | sh
+              curl https://install.meteor.com/?release=3.6.2 | sh
             fi
             echo 'export PATH="$HOME/.meteor:$PATH"' >> $BASH_ENV
             source $BASH_ENV
@@ -865,7 +865,7 @@ jobs:
   # violation or a11y test failure. See scripts/a11y-ci.js.
   accessibility-gate:
     docker:
-      - image: cimg/node:24.22.3
+      - image: cimg/node:26.13.1
     resource_class: medium
     steps:
       - checkout
@@ -875,8 +875,8 @@ jobs:
           command: git submodule update --init libraries/dcmjs
       - restore_cache:
           keys:
-            - npm-deps-v4-{{ checksum "package-lock.json" }}
-            - npm-deps-v4-
+            - npm-deps-v5-{{ checksum "package-lock.json" }}
+            - npm-deps-v5-
       - run:
           name: Install npm dependencies
           command: npm install
@@ -892,7 +892,7 @@ jobs:
   # `git clone && npm install && meteor run` takes; this one does.
   onboarding:
     docker:
-      - image: cimg/node:24.22.3
+      - image: cimg/node:26.13.1
     resource_class: medium
     steps:
       - checkout
