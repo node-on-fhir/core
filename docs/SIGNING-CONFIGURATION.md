@@ -69,6 +69,34 @@ is a working example.
 Two entries may share a `client_id` (the same registration against two
 servers); each is matched with its own token endpoint.
 
+### Signing the assertion with ML-DSA
+
+An entry signs with RS256 unless it names another algorithm:
+
+```json
+{
+  "vendor": "Care Commons",
+  "client_id": "the-client-id-the-other-server-issued",
+  "token_endpoint": "https://other-node.example.org/oauth/token",
+  "client_assertion_signing_alg": "ML-DSA-87"
+}
+```
+
+- Accepted values are `RS256`, `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`.
+  Anything else makes the server refuse to sign for that entry.
+- An ML-DSA assertion is signed with the server's `clientAssertion` ML-DSA key
+  (`settings.private.mlDsa.keys.clientAssertion`, below) and names that key's
+  `kid`. The key's parameter set must be the one the entry asks for.
+- There is no fallback. If the key is missing or of another parameter set,
+  the server signs nothing for that entry; it does not sign with RSA instead.
+- A key supplied by the caller is not accepted for an ML-DSA entry.
+- The other server must hold this key's public half. It is published in this
+  server's JWK Set (`/.well-known/jwks.json`) as an `AKP` key; give it to the
+  other server at client registration, inline as `jwks` or by `jwks_uri`.
+
+The whole procedure for two nodes is in
+[Two nodes exchanging with ML-DSA-87](#two-nodes-exchanging-with-ml-dsa-87).
+
 ### When a launch stops working
 
 A refused assertion is logged on the server as
@@ -199,7 +227,8 @@ ML-DSA keys live in settings beside `private.x509`, **one key per purpose**:
       "keys": {
         "oauth":      { "algorithm": "ML-DSA-87", "privateKey": "<PKCS#8 PEM, as written by the key generator>" },
         "auditEvent": { "algorithm": "ML-DSA-87", "privateKey": "..." },
-        "provenance": { "algorithm": "ML-DSA-87", "privateKey": "..." }
+        "provenance": { "algorithm": "ML-DSA-87", "privateKey": "..." },
+        "clientAssertion": { "algorithm": "ML-DSA-87", "privateKey": "..." }
       }
     }
   }
@@ -211,6 +240,7 @@ ML-DSA keys live in settings beside `private.x509`, **one key per purpose**:
 | `oauth` | OAuth / OpenID Connect tokens issued by this server |
 | `auditEvent` | AuditEvent signatures |
 | `provenance` | Provenance signatures |
+| `clientAssertion` | Client assertions this server presents to another server, for entries that ask for ML-DSA |
 
 - `privateKey` is a PKCS#8 PEM. An ML-DSA private key in this form is short
   (the 32-byte seed). `privateJwk`, an `AKP` JWK that includes `priv`, is
@@ -349,3 +379,95 @@ travels in a response header. Many proxies and clients refuse headers over
 8 KB. Check what sits in front of the server, or use a smaller parameter set
 for the provenance key, before switching this flow where clients read the
 header.
+
+## Two nodes exchanging with ML-DSA-87
+
+Two Node on FHIR servers can authenticate to each other, and vouch for records,
+with ML-DSA-87 (the CNSA 2.0 parameter set). Below, **A** is the node that
+calls and signs (a Chronicle workstation, say) and **B** is the node that
+receives and verifies (a Care Commons server).
+
+Both nodes need a runtime with ML-DSA: Node 24.7 or later. Check the
+`post-quantum smoke check` line each one logs at start-up.
+
+### 1. A: generate keys
+
+On A's server-configuration page, generate ML-DSA-87 keys and paste the `mlDsa`
+block into A's settings file (see [Generating ML-DSA keys](#generating-ml-dsa-keys)).
+Restart A. Its log lists each key's purpose and `kid`; the two that matter
+here are `clientAssertion` and `provenance`.
+
+### 2. A: read its public keys
+
+`GET /.well-known/jwks.json` on A returns its public keys. The ML-DSA ones are
+the entries with `"kty": "AKP"`; match them to the `kid`s from A's log.
+
+### 3. B: register A as a client
+
+Register A at B with its `clientAssertion` public key:
+
+```bash
+curl -s -X POST "$B/oauth/registration" -H "Content-Type: application/json" -d '{
+  "client_name": "Chronicle workstation",
+  "grant_types": ["client_credentials"],
+  "token_endpoint_auth_method": "private_key_jwt",
+  "scope": "system/Patient.rs",
+  "jwks": { "keys": [ { "kty": "AKP", "alg": "ML-DSA-87", "kid": "...", "pub": "...", "use": "sig" } ] }
+}'
+```
+
+B answers with a `client_id`. B accepts an assertion for this client only when
+it is signed by that key, with that algorithm.
+
+### 4. A: add B as a target
+
+```json
+{
+  "public": {
+    "smartOnFhir": [
+      {
+        "vendor": "Care Commons",
+        "client_id": "<the client_id B issued>",
+        "fhirServiceUrl": "https://b.example.org/baseR4",
+        "token_endpoint": "https://b.example.org/oauth/token",
+        "client_assertion_signing_alg": "ML-DSA-87",
+        "tokenExchange": { "method": "client_credentials", "clientAuth": "jwt_bearer" }
+      }
+    ]
+  }
+}
+```
+
+Take `token_endpoint` from B's `/.well-known/smart-configuration`; the match is
+exact. From here, the client assertions A's SMART client makes for B
+(`udapCore.generateClientAssertionJwt`, used by the `jwt_bearer` and
+`client_credentials` token exchanges) are ML-DSA-87, and B's token endpoint
+issues A an access token in exchange.
+
+The backend-authentication test page (`rfc7523.generateJwtAssertion`) is a
+separate signing path and still signs with RS256.
+
+### 5. Provenance, in either direction
+
+To have A's Provenance signatures accepted by B:
+
+1. On A, switch the `provenance` flow to `ML-DSA-87`
+   (see [Choosing the algorithm per flow](#choosing-the-algorithm-per-flow-at-run-time)).
+2. On B, add A's `provenance` public key (the `AKP` JWK from step 2) to
+   `settings.private.fhir.provenanceTrustedPublicKeys`.
+
+B then acts on a Provenance from A only when its ML-DSA-87 signature verifies,
+and only for the directory resource types listed under
+[Inbound Provenance signatures](#inbound-provenance-signatures).
+
+### What to check before relying on it
+
+- **What the token may read** is decided by B's consent and access-control
+  records, not by the signature. A node with none initialised answers FHIR
+  reads with `501`.
+- **Size.** An ML-DSA-87 client assertion is about 6.5 KB and travels in a
+  form body. A signed Provenance for a small record is close to 9 KB and can
+  travel in the `x-provenance` response header; check proxy header limits.
+- **Transport is separate.** These are signatures. Whether the connection
+  between the nodes uses a post-quantum key exchange depends on what
+  terminates TLS in front of each node.

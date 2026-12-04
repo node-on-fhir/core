@@ -9,7 +9,8 @@
 //       "keys": {
 //         "oauth":      { "algorithm": "ML-DSA-87", "privateKey": "-----BEGIN PRIVATE KEY-----\n..." },
 //         "auditEvent": { "algorithm": "ML-DSA-87", "privateKey": "..." },
-//         "provenance": { "algorithm": "ML-DSA-87", "privateKey": "..." }
+//         "provenance": { "algorithm": "ML-DSA-87", "privateKey": "..." },
+//         "clientAssertion": { "algorithm": "ML-DSA-87", "privateKey": "..." }
 //       }
 //     }
 //   }
@@ -26,7 +27,7 @@
 
 const tokenSigner = require('./TokenSigner.js');
 
-const ML_DSA_KEY_PURPOSES = ['oauth', 'auditEvent', 'provenance'];
+const ML_DSA_KEY_PURPOSES = ['oauth', 'auditEvent', 'provenance', 'clientAssertion'];
 
 function loadOne(purpose, entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
