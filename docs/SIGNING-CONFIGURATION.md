@@ -197,7 +197,7 @@ ML-DSA keys live in settings beside `private.x509`, **one key per purpose**:
     "x509": { "...": "the existing RSA key and certificate" },
     "mlDsa": {
       "keys": {
-        "oauth":      { "algorithm": "ML-DSA-87", "privateKey": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n" },
+        "oauth":      { "algorithm": "ML-DSA-87", "privateKey": "<PKCS#8 PEM, as written by the key generator>" },
         "auditEvent": { "algorithm": "ML-DSA-87", "privateKey": "..." },
         "provenance": { "algorithm": "ML-DSA-87", "privateKey": "..." }
       }

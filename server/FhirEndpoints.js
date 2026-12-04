@@ -258,6 +258,18 @@ if(Meteor.isServer){
   Collections.Tasks = Tasks;
   Collections.ValueSets = ValueSets;
   // Collections.VerificationResults = VerificationResults;
+
+  // A resource type enabled in settings but missing from the list above is
+  // looked up in global.Collections (filled by server/main.js), so its routes
+  // work instead of failing on an undefined collection.
+  Collections = new Proxy(Collections, {
+    get: function(target, name){
+      if(name in target){
+        return target[name];
+      }
+      return global.Collections ? global.Collections[name] : undefined;
+    }
+  });
 }
 
 //==========================================================================================
