@@ -287,11 +287,11 @@
     "basic-ftp": "^5.3.1",
     "qs": "^6.17.1",
     "fast-uri": "^3.1.9",
-    "follow-redirects": "^1.16.0",
+    "follow-redirects": "^1.16.2",
     "ip-address": "^10.1.1",
     "tmp": "^0.2.6",
     "babelfhir-ts": {
-      "tar": "^7.5.16"
+      "tar": "^7.5.24"
     },
     "micromatch": {
       "picomatch": "^2.3.2"
@@ -310,6 +310,15 @@
     },
     "jsonwebtoken": "^9.0.2",
     "node-fetch": "^2.7.0",
-    "browserslist": "^4.29.3"
+    "browserslist": "^4.29.3",
+    "nightwatch": {
+      "minimatch": "^3.1.4"
+    },
+    "editorconfig": {
+      "minimatch": "^9.0.7"
+    },
+    "mocha": {
+      "serialize-javascript": "^7.0.3"
+    }
   }
 }
