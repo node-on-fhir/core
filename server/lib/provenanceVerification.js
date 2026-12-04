@@ -6,8 +6,7 @@
 // A Provenance's signature[0].data is a compact JWS over the record it vouches
 // for: RS256, or an ML-DSA parameter set (RFC 9964) when the signer's
 // `provenance` flow is switched to one (signProvenanceToken below makes
-// either). Before this module the server only DECODED that token and
-// inserted the payload into whichever collection its resourceType named. Now:
+// either). Before a Provenance's payload is acted on:
 //   - the signature must verify against a trusted public key, and
 //   - the payload must be one of the directory resource types below.
 // Trusted keys are this server's own public key (settings.private.x509.publicKey),

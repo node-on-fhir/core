@@ -257,12 +257,11 @@ async function parseUserAuthorization(req){
   }
 
   // BACKEND SERVICES (JWT)
-  // settings.private.accessControl.enableJwtBackendServices used to grant the
-  // system role to ANY request that carried an Authorization header, without
-  // looking at it. That path is gone. A backend service authenticates with a
-  // signed client_assertion at POST /oauth/token (client_credentials) and
-  // then presents the access token it receives, which the bearer check below
-  // validates.
+  // A backend service authenticates with a signed client_assertion at
+  // POST /oauth/token (client_credentials) and then presents the access token
+  // it receives, which the bearer check below validates. The
+  // settings.private.accessControl.enableJwtBackendServices flag is retired
+  // and grants nothing.
   if(get(Meteor, 'settings.private.accessControl.enableJwtBackendServices')){
     log.warn('settings.private.accessControl.enableJwtBackendServices is set but no longer grants access; backend services use the client_credentials grant');
   }

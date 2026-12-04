@@ -640,8 +640,7 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
 
             // The client certificate must chain to a configured trust anchor
             // (per-request trust store), and the statement's iss must be one
-            // of the URIs in its subjectAltName. Without this, a self-signed
-            // certificate was enough to register.
+            // of the URIs in its subjectAltName.
             const chainCheck = udapCertificateChain.validateClientChain({
               leaf: softwareStatementCert,
               x5c: get(decoded, 'header.x5c'),
@@ -1169,9 +1168,8 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     log.debug('Processing refresh_token grant type');
 
     let incomingRefreshToken = get(req.body, 'refresh_token');
-    // Only a non-empty string can be a refresh token. A JSON body can carry an
-    // object here, and an object used as a query value would match records
-    // (for example { "$ne": null } matches any client that holds a token).
+    // Only a non-empty string can be a refresh token; any other type is
+    // refused before it reaches a database query.
     if (typeof incomingRefreshToken !== 'string' || incomingRefreshToken.length === 0) {
       res.status(400).json({
         "error": "invalid_request",

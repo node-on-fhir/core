@@ -1,12 +1,8 @@
 // tests/rpc/methods/udapTokenCertificate.test.mjs
 //
 // Token endpoint, authorization_code grant, client_assertion with an x5c
-// header (the UDAP form). The assertion used to be verified against whatever
-// certificate its own header carried, so anyone holding an authorization code
-// could authenticate as the client with a certificate they made themselves,
-// even for a client registered with its own keys (private_key_jwt + jwks).
-// The certificate must now be the one the client registered with, or chain to
-// a trust anchor and name the registered client.
+// header (the UDAP form). The certificate must be the one the client
+// registered with, or chain to a trust anchor and name the registered client.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
