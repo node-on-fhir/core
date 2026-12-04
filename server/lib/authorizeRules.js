@@ -76,7 +76,11 @@ function launchIsValid(client, launch, now) {
   return age >= -60 * 1000 && age <= LAUNCH_LIFETIME_SECONDS * 1000;
 }
 
-// input: { client, redirectUri, state, responseType, aud, expectedAud, launch, now }
+// input: { client, redirectUri, state, responseType, aud, expectedAud,
+//          additionalAudiences, launch, now }
+// expectedAud is this server's own FHIR base URL. additionalAudiences is the
+// operator's list of other base URLs the same server answers on (for example a
+// hosting alias); a presented aud must equal one of them exactly.
 function decideAuthorization(input) {
   const client = input && input.client;
   if (!client || typeof client !== 'object') {
@@ -103,8 +107,10 @@ function decideAuthorization(input) {
   }
   if (input.aud !== undefined && input.aud !== null && input.aud !== '') {
     const presented = typeof input.aud === 'string' ? input.aud.replace(/\/$/, '') : null;
-    const expected = typeof input.expectedAud === 'string' ? input.expectedAud.replace(/\/$/, '') : null;
-    if (!presented || !expected || presented !== expected) {
+    const accepted = [input.expectedAud].concat(Array.isArray(input.additionalAudiences) ? input.additionalAudiences : [])
+      .filter(function(url) { return typeof url === 'string' && url.trim().length > 0; })
+      .map(function(url) { return url.trim().replace(/\/$/, ''); });
+    if (!presented || !accepted.includes(presented)) {
       return errorRedirect(redirectUri, 'invalid_request', 'Invalid aud parameter - must match FHIR server base URL', input.state);
     }
   }

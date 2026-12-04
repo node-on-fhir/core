@@ -104,6 +104,21 @@ test('redirects only go to a registered redirect_uri', async function(t) {
     assert.equal(decide({ aud: AUD + '/' }).action, 'picker');
   });
 
+  await t.test('aud may be another base URL the operator listed, and nothing else', function() {
+    const ALIAS = 'https://ehr-alias.example.org/baseR4';
+    assert.equal(decide({ aud: ALIAS }).action, 'redirect-error', 'not accepted unless listed');
+    assert.equal(decide({ aud: ALIAS, additionalAudiences: [ALIAS] }).action, 'picker');
+    assert.equal(decide({ aud: ALIAS + '/', additionalAudiences: [ALIAS] }).action, 'picker');
+    assert.equal(decide({ aud: ALIAS, additionalAudiences: [ALIAS + '/'] }).action, 'picker');
+    assert.equal(decide({ aud: AUD, additionalAudiences: [ALIAS] }).action, 'picker', 'the canonical base still works');
+    assert.equal(decide({ aud: 'https://wrong.example/baseR4', additionalAudiences: [ALIAS] }).action, 'redirect-error');
+    assert.equal(decide({ aud: ALIAS + '/extra', additionalAudiences: [ALIAS] }).action, 'redirect-error', 'exact match, no prefix match');
+    for (const bad of ['', null, 42, {}, [ALIAS]]) {
+      assert.equal(decide({ aud: ALIAS, additionalAudiences: [bad] }).action, 'redirect-error', JSON.stringify(bad));
+    }
+    assert.equal(decide({ aud: ALIAS, additionalAudiences: ALIAS }).action, 'redirect-error', 'a bare string is not a list');
+  });
+
   await t.test('missing state: error to the registered redirect', function() {
     for (const state of [undefined, '', null]) {
       const result = decide({ state: state });
