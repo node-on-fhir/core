@@ -1,7 +1,8 @@
 // imports/ui/DICOM/utils/DicomProcessing.js
 // In-browser DICOM tag filtering, de-identification, and batch-consistent
-// UID regeneration, built on the dcmjs event-stream API (libraries/dcmjs
-// submodule): fromPart10 -> [filters] -> Part10Writer -> cleanTags -> write.
+// UID regeneration, built on the dcmjs event-stream API
+// (@dcmjs-org/dcmjs/eventStream): fromPart10 -> [filters] -> Part10Writer ->
+// cleanTags -> write.
 //
 // The SetFilter/DropFilter shapes are ported from dcmjs-commands
 // src/commands/filter.js @ d8759fd (PR #3), which is Node-only CLI; this
@@ -17,7 +18,8 @@
 // Isomorphic: works on client, server, and under node --test (no Meteor
 // imports; Meteor.Logger is feature-detected).
 
-import dcmjs from 'dcmjs';
+import dcmjs from '@dcmjs-org/dcmjs';
+import { fromPart10, Part10Writer } from '@dcmjs-org/dcmjs/eventStream';
 import get from 'lodash/get.js';
 
 import { parseDicomWithDcmjs } from './DcmjsMetadata.js';
@@ -26,7 +28,6 @@ const log = (typeof Meteor !== 'undefined' && Meteor.Logger)
   ? Meteor.Logger.for('DicomProcessing')
   : console;
 
-const { fromPart10, Part10Writer } = dcmjs.eventStream;
 const { cleanTags, getTagsNameToEmpty } = dcmjs.anonymizer;
 const { DicomMetaDictionary } = dcmjs.data;
 

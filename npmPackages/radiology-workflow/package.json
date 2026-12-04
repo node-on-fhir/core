@@ -16,7 +16,7 @@
     "@mui/material": "^5.0.0",
     "@mui/icons-material": "^5.0.0",
     "@node-on-fhir/fhircast": "^0.1.0",
-    "dcmjs": "*"
+    "@dcmjs-org/dcmjs": "*"
   },
   "keywords": [
     "fhir",

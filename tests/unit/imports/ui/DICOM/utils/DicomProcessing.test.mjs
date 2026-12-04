@@ -2,11 +2,10 @@
 // Run with: npm run test:dicom-processing
 //
 // Proves the DicomProcessing filter/anonymize/UID-remap pipeline (built on
-// dcmjs.eventStream: fromPart10 -> filters -> Part10Writer) produces valid,
-// correctly modified Part 10 output. Fixtures: the dcmjs submodule's own
-// committed samples (sample-dicom.dcm MR study; sample-sr.dcm for
-// sequence-drop coverage) — present wherever the submodule is checked out
-// and built, which this suite requires anyway (it imports the built bundle).
+// the dcmjs event stream: fromPart10 -> filters -> Part10Writer) produces
+// valid, correctly modified Part 10 output. Fixtures: tests/fixtures/dicom
+// (sample-dicom.dcm MR study; sample-sr.dcm for sequence-drop coverage), both
+// from dcmjs's own test suite.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import dcmjs from 'dcmjs';
+import dcmjs from '@dcmjs-org/dcmjs';
 
 import {
   normalizeTag,
@@ -30,7 +29,7 @@ import {
 } from '../../../../../../imports/ui/DICOM/utils/DcmjsMetadata.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const fixtureDir = path.resolve(here, '../../../../../../libraries/dcmjs/test');
+const fixtureDir = path.resolve(here, '../../../../../fixtures/dicom');
 
 function loadArrayBuffer(name) {
   const buf = fs.readFileSync(path.join(fixtureDir, name));
