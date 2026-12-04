@@ -156,3 +156,16 @@ test('search query and instance predicate agree on the same records (coherence)'
       'query and predicate disagree on ' + JSON.stringify(r));
   }
 });
+
+// --- Medication: not a patient-compartment resource ---------------------------
+
+test('Medication is outside the patient compartment: readable by scope, as US Core must-support references need', () => {
+  // FHIR R4's Patient CompartmentDefinition does not list Medication, and the
+  // resource has no patient reference to match on. A patient-scoped app follows
+  // MedicationRequest.medicationReference to it (Inferno (g)(10) 12.17.08).
+  assert.equal(isCompartmentExempt({ role: 'patient', resourceType: 'Medication' }), true);
+  // The resources that DO name a patient stay inside the compartment.
+  for (const rt of ['MedicationRequest', 'MedicationDispense', 'MedicationAdministration', 'MedicationStatement']) {
+    assert.equal(isCompartmentExempt({ role: 'patient', resourceType: rt }), false, rt);
+  }
+});
