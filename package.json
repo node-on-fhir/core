@@ -277,7 +277,7 @@
     "bson": "^6.8.0",
     "mongodb": "^6.8.0",
     "color-convert": "^3.1.2",
-    "glob": "^11.0.0",
+    "glob": "^13.0.7",
     "sha.js": "^2.4.12",
     "shell-quote": "^1.11.0",
     "protobufjs": "^8.0.1",
@@ -324,6 +324,9 @@
     "xmlbuilder2": {
       "js-yaml": "^3.15.2"
     },
-    "websocket-driver": "^0.8.0"
+    "websocket-driver": "^0.8.0",
+    "@kitware/vtk.js": {
+      "fflate": "^0.7.5"
+    }
   }
 }
