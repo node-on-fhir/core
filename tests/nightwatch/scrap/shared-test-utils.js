@@ -79,7 +79,7 @@ module.exports = {
   // Generate unique test credentials
   generateTestCredentials: function(prefix = 'testuser') {
     const timestamp = Date.now();
-    const random = Math.floor(Math.random() * 1000);
+    const random = require('crypto').randomInt(1000);
     return {
       username: `${prefix}_${timestamp}_${random}`,
       email: `${prefix}_${timestamp}_${random}@test.com`,
