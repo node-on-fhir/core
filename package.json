@@ -194,7 +194,6 @@
     "limiter": "2.1.0",
     "lodash": "4.18.1",
     "material-ui-rc-color-picker": "1.0.4",
-    "meteor": "^3.3.2",
     "meteor-node-stubs": "1.2.30",
     "moment": "^2.31.0",
     "mongo-query": "^0.5.7",
