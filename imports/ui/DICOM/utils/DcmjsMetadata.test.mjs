@@ -1,12 +1,10 @@
 // imports/ui/DICOM/utils/DcmjsMetadata.test.mjs
 // Run with: npm run test:dicom
 //
-// Proves the dcmjs-based metadata extraction (libraries/dcmjs submodule,
-// consumed as the "dcmjs" file: dependency) produces the same
-// { patient, study, series, instance } shape as the legacy dicom-parser
-// pipeline. Fixture: the submodule's own committed sample-dicom.dcm (an MR
-// study), which is guaranteed present wherever this suite can run — the
-// suite already requires the submodule to be checked out and built.
+// Proves the dcmjs-based metadata extraction (@dcmjs-org/dcmjs) produces the
+// same { patient, study, series, instance } shape as the legacy dicom-parser
+// pipeline. Fixture: tests/fixtures/dicom/sample-dicom.dcm, the MR study from
+// dcmjs's own test suite.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import dicomParser from 'dicom-parser';
-import dcmjs from 'dcmjs';
+import dcmjs from '@dcmjs-org/dcmjs';
 
 import {
   parseDicomWithDcmjs,
@@ -35,7 +33,7 @@ import { extractAllDicomMetadata } from './DicomFhirMapping.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturePath = path.resolve(
   here,
-  '../../../../libraries/dcmjs/test/sample-dicom.dcm'
+  '../../../../tests/fixtures/dicom/sample-dicom.dcm'
 );
 
 function loadFixtureArrayBuffer() {

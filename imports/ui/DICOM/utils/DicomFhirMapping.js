@@ -415,8 +415,8 @@ export function extractAllDicomMetadata(dataSet) {
 // =============================================================================
 // The DICOM -> FHIR resource builders (ImagingStudy/Patient construction,
 // multi-file aggregation, GridFS metadata) moved into the dcmjs library as
-// the FHIR sink: dcmjs.fhir (@dcmjs/fhir in libraries/dcmjs). Consume
-// dcmjs.fhir.toFhir / toBundle / imagingStudyFromDatasets /
+// the FHIR sink: the @dcmjs-org/fhir package. Consume its
+// toFhir / toBundle / imagingStudyFromDatasets /
 // patientFromDataset instead. The extractors above remain as the
 // dicom-parser fallback pipeline (DcmjsMetadata.js) and for the tables
 // that still parse with dicom-parser directly.

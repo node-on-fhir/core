@@ -200,23 +200,15 @@ npm run build:mac
 
 ## DICOM Parsing (dcmjs)
 
-DICOM metadata extraction runs on the **dcmjs rewrite** — our fork at
-`libraries/dcmjs` (git submodule, github.com/awatson1978/dcmjs, branch
-`development`), consumed as the root `"dcmjs": "file:libraries/dcmjs"`
-dependency. `workzone/dcmjs` is gitignored scratch; the submodule is canonical.
+DICOM metadata extraction runs on **dcmjs 1.x** from npm: `@dcmjs-org/dcmjs`
+(parser, anonymizer, and the event-stream API at
+`@dcmjs-org/dcmjs/eventStream`) and `@dcmjs-org/fhir` (the DICOM → FHIR
+mappers). They are ordinary dependencies; a plain `npm install` is all a fresh
+clone needs. The CircleCI `onboarding` job gates that clean-clone path.
 
 ```bash
-# After fresh clone: init the submodule, then plain npm install builds the
-# bundle automatically (scripts/postinstall-dcmjs.js — pnpm-free, uses the
-# rollup reified from the root lockfile, and FAILS the install loudly if the
-# bundle can't be produced). pnpm is only needed for parser development.
-# The CircleCI `onboarding` job gates exactly this clean-clone path.
-git submodule update --init libraries/dcmjs
-npm install                # postinstall builds libraries/dcmjs/build/ (gitignored)
-npm run dcmjs:setup        # same guard, runnable standalone for recovery
-npm run dcmjs:build        # force rebuild via pnpm (parser development)
-npm run dcmjs:watch        # rollup watch mode while developing the parser
-npm run test:dicom         # node --test parity suite (dcmjs vs dicom-parser)
+npm run test:dicom              # node --test parity suite (dcmjs vs dicom-parser)
+npm run test:dicom-processing   # filter / de-identify / UID-remap pipeline
 ```
 
 - **Adapter**: `imports/ui/DICOM/utils/DcmjsMetadata.js` — parses via dcmjs and
@@ -224,13 +216,13 @@ npm run test:dicom         # node --test parity suite (dcmjs vs dicom-parser)
   dicom-parser-compatible dataSet adapter; falls back to dicom-parser on parse
   failure. Use `extractAllDicomMetadataFromArrayBuffer()` +
   `flattenDicomMetadataForGridFS()` in new code.
+- **Local helpers**: `imports/ui/DICOM/utils/dicomValueHelpers.js` holds the
+  value coercions, the US Core sex extensions and the timezone-less date-time
+  form that `@dcmjs-org/fhir` does not provide.
 - **Consumers**: `/dicom/upload` (UploadPage), radiology-workflow TechDashboard,
   data-importer binary import (`/import-data`). Cornerstone rendering keeps its
   own internal parser.
-- **Meteor restart required** after rebuilding the bundle (node_modules changes
-  aren't watched).
-- Developing the parser: commit/push inside `libraries/dcmjs` (it's a full
-  clone of the fork), then bump the submodule pointer here.
+- **Fixtures**: `tests/fixtures/dicom/` (samples from dcmjs's own test suite).
 
 ## Critical Anti-Pattern: ID Lookup with OR Logic
 

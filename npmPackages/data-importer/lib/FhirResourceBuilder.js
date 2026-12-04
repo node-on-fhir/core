@@ -10,12 +10,12 @@
 
 import { Random } from 'meteor/random';
 import { get } from 'lodash';
-import dcmjs from 'dcmjs';
+import * as dcmjsFhir from '@dcmjs-org/fhir';
+import { birthSexExtension, sexExtension } from '/imports/ui/DICOM/utils/dicomValueHelpers.js';
 
-// The DICOM→FHIR value mapping lives in the library (@dcmjs/fhir — the
+// The DICOM→FHIR value mapping lives in the library (@dcmjs-org/fhir — the
 // FHIR sink); this module decorates its standard-FHIR output with
 // honeycomb concerns: Random ids, meta.tags, GridFS references.
-const dcmjsFhir = dcmjs.fhir;
 
 /**
  * Content-type mapping by classified file type.
@@ -505,7 +505,7 @@ function buildAggregatedImagingStudy(dicomFiles, options) {
     display: get(options, 'patientDisplay', '')
   } : undefined;
 
-  // The FHIR sink (@dcmjs/fhir) builds the standard-FHIR study from the
+  // The FHIR sink (@dcmjs-org/fhir) builds the standard-FHIR study from the
   // naturalized datasets (attached by BinaryImportPreview); files that
   // could not be parsed are appended below with generated identity.
   var parsedFiles = dicomFiles.filter(function(fileInfo) { return fileInfo.dataset; });
@@ -597,9 +597,9 @@ function buildAggregatedImagingStudy(dicomFiles, options) {
  * Build a FHIR Patient stub from a naturalized DICOM dataset, used when
  * no patient context is selected at import time so the ImagingStudy still
  * gets a subject and the dedup / patient-matching panel has a record to
- * reconcile. Thin consumer of the FHIR sink: @dcmjs/fhir builds the
- * standard Patient (MR identifier, HumanName, birthDate, gender, US Core
- * extensions); honeycomb adds ids and meta.tags.
+ * reconcile. Thin consumer of the FHIR sink: @dcmjs-org/fhir builds the
+ * standard Patient (MR identifier, HumanName, birthDate, gender);
+ * honeycomb adds the US Core sex extensions, ids and meta.tags.
  * @param {Object} dataset - Naturalized dcmjs dataset
  *   (extractAllDicomMetadataFromArrayBuffer attaches it as metadata.dataset)
  * @returns {Object|null} FHIR Patient resource, or null when the dataset
@@ -608,6 +608,16 @@ function buildAggregatedImagingStudy(dicomFiles, options) {
 function buildPatientFromDicom(dataset) {
   var patient = dataset ? dcmjsFhir.patientFromDataset(dataset) : null;
   if (!patient) { return null; }
+
+  // @dcmjs-org/fhir builds the Patient without sex extensions; add the two US
+  // Core ones from DICOM PatientSex here, as this importer always has.
+  var sexExtensions = [
+    birthSexExtension(dataset.PatientSex),
+    sexExtension(dataset.PatientSex)
+  ].filter(Boolean);
+  if (sexExtensions.length > 0) {
+    patient.extension = (patient.extension || []).concat(sexExtensions);
+  }
 
   var patientId = Random.id();
   patient.id = patientId;

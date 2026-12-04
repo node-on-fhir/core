@@ -17,7 +17,7 @@
     "xlsx": "*",
     "papaparse": "*",
     "xml2js": "*",
-    "dcmjs": "*",
+    "@dcmjs-org/dcmjs": "*",
     "sax": "*",
     "jszip": "*",
     "fflate": "*",

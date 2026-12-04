@@ -191,12 +191,6 @@ jobs:
     steps:
       - checkout
 
-      - run:
-          name: Init dcmjs submodule
-          # The root "dcmjs": "file:libraries/dcmjs" dependency needs the
-          # submodule present or npm install fails at the missing package.json
-          command: git submodule update --init libraries/dcmjs
-
       - restore_cache:
           keys:
             - meteor-install-v3.6.2-{{ arch }}
@@ -392,16 +386,7 @@ jobs:
             meteor npm install --verbose
             echo "npm install completed successfully"
 
-            # Build the dcmjs bundle (build/ is gitignored in the submodule).
-            # npm install reified the submodule's devDeps from the lockfile
-            # (libraries/dcmjs/node_modules/* entries), so rollup is available
-            # without pnpm.
-            echo "Building dcmjs bundle..."
-            (cd libraries/dcmjs && npx rollup -c)
-            echo "dcmjs bundle built successfully"
-
-            # meteor node (>=22.13) rather than the image's node 20 — the
-            # suite imports the ESM bundle via module-syntax detection
+            # Run with meteor node so the suite uses the app's Node version.
             echo "Running dcmjs metadata extraction tests..."
             meteor node --test imports/ui/DICOM/utils/DcmjsMetadata.test.mjs
 
@@ -750,9 +735,6 @@ jobs:
     resource_class: large
     steps:
       - checkout
-      - run:
-          name: Init dcmjs submodule
-          command: git submodule update --init libraries/dcmjs
       - restore_cache:
           keys:
             - meteor-install-v3.6.2-{{ arch }}
@@ -780,7 +762,6 @@ jobs:
           no_output_timeout: 20m
           command: |
             meteor npm install
-            (cd libraries/dcmjs && npx rollup -c)
       - run:
           name: Clear stale Meteor resolver cache
           command: rm -f .meteor/local/resolver-result-cache.json
@@ -869,10 +850,6 @@ jobs:
     resource_class: medium
     steps:
       - checkout
-      - run:
-          name: Init dcmjs submodule
-          # npm install needs the file:libraries/dcmjs target present
-          command: git submodule update --init libraries/dcmjs
       - restore_cache:
           keys:
             - npm-deps-v5-{{ checksum "package-lock.json" }}
@@ -884,11 +861,9 @@ jobs:
           name: accessibility gate (jest-axe)
           command: npm run a11y:ci
 
-  # onboarding: simulates a brand-new developer machine. Fresh checkout, the one
-  # documented pre-step (submodule init), then a plain UNCACHED `npm install`
-  # with no pnpm — the postinstall guard (scripts/postinstall-dcmjs.js) must
-  # produce the dcmjs bundle on its own. The other jobs restore caches and
-  # hand-build the bundle, so they never exercise the path a real
+  # onboarding: simulates a brand-new developer machine. Fresh checkout, then
+  # a plain UNCACHED `npm install` with no pnpm and no extra steps. The other
+  # jobs restore caches, so they never exercise the path a real
   # `git clone && npm install && meteor run` takes; this one does.
   onboarding:
     docker:
@@ -905,20 +880,14 @@ jobs:
             fi
             ! command -v pnpm
       - run:
-          name: Init dcmjs submodule (the one documented onboarding step)
-          # npm install needs the file:libraries/dcmjs target present before it
-          # can even read the dependency tree — postinstall can't save this.
-          command: git submodule update --init libraries/dcmjs
-      - run:
-          name: Plain npm install (uncached; postinstall must build dcmjs)
+          name: Plain npm install (uncached)
           no_output_timeout: 20m
           command: npm install
       - run:
-          name: Assert dcmjs bundle exists and loads
+          name: Assert dcmjs and its FHIR mappers load
           command: |
-            test -s libraries/dcmjs/build/dcmjs.js
-            test -s libraries/dcmjs/build/dcmjs.es.js
-            node -e "const d = require('dcmjs'); if (!d || !d.data || !d.data.DicomMessage) throw new Error('dcmjs loaded but data.DicomMessage missing'); console.log('dcmjs OK:', Object.keys(d).join(', '));"
+            node -e "const d = require('@dcmjs-org/dcmjs'); if (!d || !d.data || !d.data.DicomMessage) throw new Error('dcmjs loaded but data.DicomMessage missing'); console.log('dcmjs OK:', Object.keys(d).join(', '));"
+            node -e "const e = require('@dcmjs-org/dcmjs/eventStream'); if (typeof e.fromPart10 !== 'function') throw new Error('eventStream.fromPart10 missing'); const f = require('@dcmjs-org/fhir'); if (typeof f.patientFromDataset !== 'function') throw new Error('fhir.patientFromDataset missing'); console.log('eventStream and fhir OK');"
 
 workflows:
   version: 2
@@ -937,7 +906,7 @@ workflows:
       # jest-axe accessibility gate over shared primitives (jsdom, no Meteor bundle)
       - accessibility-gate
 
-      # clean-clone onboarding gate: uncached npm install must build dcmjs
+      # clean-clone onboarding gate: an uncached npm install must be enough
       - onboarding
 
       # Run each test group in parallel

@@ -1,9 +1,9 @@
 // imports/ui/DICOM/utils/DcmjsMetadata.js
-// DICOM metadata extraction backed by the dcmjs rewrite (libraries/dcmjs
-// submodule, consumed via the "dcmjs" file: dependency).
+// DICOM metadata extraction backed by dcmjs (the @dcmjs-org/dcmjs npm
+// package and its event-stream entry point).
 //
-// The DICOM→FHIR value mapping lives in the library (dcmjs.fhir — the
-// @dcmjs/fhir sink); this module is a thin consumer that reshapes the
+// The DICOM→FHIR value mapping lives in the library (@dcmjs-org/fhir, the
+// FHIR sink); this module is a thin consumer that reshapes the
 // naturalized dataset into honeycomb's legacy nested
 // { patient, study, series, instance } contract and the flat GridFS
 // metadata POST /api/dicom/upload expects. dicom-parser remains the
@@ -12,19 +12,36 @@
 // Isomorphic: works on client, server, and under node --test (no Meteor
 // imports; Meteor.Logger is feature-detected).
 
-import dcmjs from 'dcmjs';
+import dcmjs from '@dcmjs-org/dcmjs';
+import * as eventStream from '@dcmjs-org/dcmjs/eventStream';
+import * as dcmjsFhir from '@dcmjs-org/fhir';
 import dicomParser from 'dicom-parser';
 import get from 'lodash/get.js';
 
 import { extractAllDicomMetadata } from './DicomFhirMapping.js';
+import {
+  asString,
+  asNumber,
+  birthSexExtension,
+  sexExtension,
+  dicomDateTimeToIso
+} from './dicomValueHelpers.js';
 
 const log = (typeof Meteor !== 'undefined' && Meteor.Logger)
   ? Meteor.Logger.for('DcmjsMetadata')
   : console;
 
 const { DicomMessage, DicomMetaDictionary } = dcmjs.data;
-const fhir = dcmjs.fhir;
-const eventStream = dcmjs.eventStream;
+// The DICOM->FHIR mappers come from @dcmjs-org/fhir. Local helpers supply the
+// value coercions and US Core sex extensions it does not export, and the
+// date-time form this adapter has always stored.
+const fhir = Object.assign({}, dcmjsFhir, {
+  asString: asString,
+  asNumber: asNumber,
+  birthSexExtension: birthSexExtension,
+  sexExtension: sexExtension,
+  dicomDateTimeToIso: dicomDateTimeToIso
+});
 
 /**
  * Check for the DICOM Part 10 magic bytes ('DICM' at offset 128).
@@ -360,7 +377,7 @@ export function extractAllDicomMetadataFromArrayBuffer(arrayBuffer, options = {}
 export async function extractAllDicomMetadataFromArrayBufferStream(arrayBuffer, options = {}) {
   try {
     if (!eventStream || !eventStream.DicomEventStream) {
-      throw new Error('dcmjs.eventStream unavailable in this bundle');
+      throw new Error('the dcmjs event-stream API is unavailable');
     }
     const dataset = await eventStream.DicomEventStream
       .fromPart10(arrayBuffer, options)
