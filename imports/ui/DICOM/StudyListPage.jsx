@@ -13,6 +13,7 @@ import {
   Tabs,
   Tab
 } from '@mui/material';
+import { useTheme as useMuiTheme } from '@mui/material/styles';
 import {
   CloudUpload as UploadIcon,
   Storage as FilesIcon,
@@ -60,6 +61,9 @@ const TAB_INDICES = {
 export default function StudyListPage() {
   const appTheme = useAppTheme ? useAppTheme() : { theme: 'light' };
   const isDark = appTheme.theme === 'dark';
+  // Resolved palette of the active theme. CustomThemeProvider is the single
+  // palette authority; settings colors are not read here.
+  const muiTheme = useMuiTheme();
   const navigate = useNavigate ? useNavigate() : null;
   const location = useLocation ? useLocation() : {};
   const aggregationResult = get(location, 'state.aggregationResult', null);
@@ -115,17 +119,11 @@ export default function StudyListPage() {
     setActiveTab(newValue);
   }
 
-  // Get theme colors from settings
-  const cardBgColor = isDark
-    ? get(Meteor, 'settings.public.theme.palette.cardColor', '#1e1e1e')
-    : '#ffffff';
-  const cardTextColor = isDark
-    ? get(Meteor, 'settings.public.theme.palette.cardTextColor', 'rgba(255, 255, 255, 0.87)')
-    : 'rgba(0, 0, 0, 0.87)';
-  const paperBgColor = isDark
-    ? get(Meteor, 'settings.public.theme.palette.paperColor', '#1e1e1e')
-    : '#ffffff';
-  const subheaderColor = isDark ? 'rgba(255, 255, 255, 0.6)' : 'rgba(0, 0, 0, 0.6)';
+  // Card colors from the active theme
+  const cardBgColor = muiTheme.palette.background.paper;
+  const cardTextColor = muiTheme.palette.text.primary;
+  const paperBgColor = muiTheme.palette.background.paper;
+  const subheaderColor = muiTheme.palette.text.secondary;
 
   // Theme props to pass to table components
   const themeProps = {
@@ -194,11 +192,11 @@ export default function StudyListPage() {
               '& .MuiTab-root': {
                 color: subheaderColor,
                 '&.Mui-selected': {
-                  color: isDark ? '#90caf9' : '#1976d2'
+                  color: muiTheme.palette.primary.main
                 }
               },
               '& .MuiTabs-indicator': {
-                backgroundColor: isDark ? '#90caf9' : '#1976d2'
+                backgroundColor: muiTheme.palette.primary.main
               }
             }}
           >

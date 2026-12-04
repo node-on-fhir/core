@@ -41,6 +41,7 @@ import {
   Tooltip,
   IconButton
 } from '@mui/material';
+import { useTheme as useMuiTheme } from '@mui/material/styles';
 import {
   ArrowBack as BackIcon,
   Add as AddIcon,
@@ -412,6 +413,9 @@ function DicomViewerPage() {
   const { studyId } = useParams();
   const appTheme = useAppTheme ? useAppTheme() : { theme: 'light' };
   const isDark = appTheme.theme === 'dark';
+  // Resolved palette of the active theme. CustomThemeProvider is the single
+  // palette authority; settings colors are not read here.
+  const muiTheme = useMuiTheme();
 
   // Get query parameters for single-file viewing mode and reading panel state
   let fileIdFromQuery = null;
@@ -440,13 +444,9 @@ function DicomViewerPage() {
   const [showMatchStudyDialog, setShowMatchStudyDialog] = useState(false);
   const [matchStudySearch, setMatchStudySearch] = useState('');
 
-  // Get theme colors from settings
-  const cardBgColor = isDark
-    ? get(Meteor, 'settings.public.theme.palette.cardColor', '#1e1e1e')
-    : '#ffffff';
-  const cardTextColor = isDark
-    ? get(Meteor, 'settings.public.theme.palette.cardTextColor', 'rgba(255, 255, 255, 0.87)')
-    : 'rgba(0, 0, 0, 0.87)';
+  // Card colors from the active theme
+  const cardBgColor = muiTheme.palette.background.paper;
+  const cardTextColor = muiTheme.palette.text.primary;
 
   // Layout state (1 = single pane, 2 = split pane with reading panel)
   const readingPanelParam = searchParamsRef ? searchParamsRef.get('reading-panel') : null;
