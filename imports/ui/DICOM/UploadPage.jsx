@@ -42,6 +42,7 @@ import {
   Chip,
   Tooltip
 } from '@mui/material';
+import { useTheme as useMuiTheme } from '@mui/material/styles';
 import {
   CloudUpload as UploadIcon,
   InsertDriveFile as FileIcon,
@@ -250,6 +251,9 @@ function UploadPage() {
   const navigate = useNavigate ? useNavigate() : null;
   const appTheme = useAppTheme ? useAppTheme() : { theme: 'light' };
   const isDark = appTheme.theme === 'dark';
+  // Resolved palette of the active theme. CustomThemeProvider is the single
+  // palette authority; settings colors are not read here.
+  const muiTheme = useMuiTheme();
 
   // Parse URL parameters for navigation
   let backUrl = null;
@@ -274,15 +278,11 @@ function UploadPage() {
     forwardParams += (forwardParams ? '&' : '?') + 'servicerequest=' + encodeURIComponent(serviceRequestParam);
   }
 
-  // Get theme colors from settings
-  const cardBgColor = isDark
-    ? get(Meteor, 'settings.public.theme.palette.cardColor', '#1e1e1e')
-    : '#ffffff';
-  const cardTextColor = isDark
-    ? get(Meteor, 'settings.public.theme.palette.cardTextColor', 'rgba(255, 255, 255, 0.87)')
-    : 'rgba(0, 0, 0, 0.87)';
-  const subheaderColor = isDark ? 'rgba(255, 255, 255, 0.6)' : 'rgba(0, 0, 0, 0.6)';
-  const hairline = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)';
+  // Card colors from the active theme
+  const cardBgColor = muiTheme.palette.background.paper;
+  const cardTextColor = muiTheme.palette.text.primary;
+  const subheaderColor = muiTheme.palette.text.secondary;
+  const hairline = muiTheme.palette.divider;
 
   // Upload state
   const [files, setFiles] = useState([]);
