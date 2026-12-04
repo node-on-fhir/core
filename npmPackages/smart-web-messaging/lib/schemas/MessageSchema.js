@@ -3,8 +3,9 @@
 import SimpleSchema from 'simpl-schema';
 
 // simpl-schema v3 removed the `SimpleSchema.RegEx` static this package was written
-// against (v2). URL_REGEX is the canonical URL pattern RegEx.Url provided.
-const URL_REGEX = /^(?:(?:https?|ftp):\/\/)(?:\S+(?::\S*)?@)?(?:(?:[a-z¡-￿0-9]-*)*[a-z¡-￿0-9]+)(?:\.(?:[a-z¡-￿0-9]-*)*[a-z¡-￿0-9]+)*(?:\.(?:[a-z¡-￿]{2,}))\.?(?::\d{2,5})?(?:[/?#]\S*)?$/i;
+// against (v2). URL_REGEX is the URL pattern RegEx.Url provided, with each host
+// label written as alphanumeric runs joined by hyphens so matching stays linear.
+const URL_REGEX = /^(?:(?:https?|ftp):\/\/)(?:\S+(?::\S*)?@)?(?:[a-z¡-￿0-9]+(?:-+[a-z¡-￿0-9]+)*)(?:\.[a-z¡-￿0-9]+(?:-+[a-z¡-￿0-9]+)*)*(?:\.(?:[a-z¡-￿]{2,}))\.?(?::\d{2,5})?(?:[/?#]\S*)?$/i;
 
 /**
  * Schema for SMART Web Messaging message structure

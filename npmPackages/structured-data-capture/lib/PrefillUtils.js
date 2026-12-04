@@ -12,14 +12,25 @@ const { get, isArray } = require('lodash');
 
 const PREFILL_SYSTEM_PROMPT = 'You extract structured intake-form answers from a patient summary narrative. You respond with strict JSON only — no prose, no markdown code fences.';
 
+const NARRATIVE_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' };
+
 function stripNarrativeHtml(div) {
   if (!div || typeof div !== 'string') { return ''; }
-  return div
+  let text = div
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ')
+    .replace(/<\/(p|div|li|h[1-6])>/gi, '\n');
+  // Remove tags until none are left, then any angle bracket that was not
+  // part of a complete tag ("<script" with no closing bracket). Literal
+  // angle brackets in valid XHTML are entities and are decoded below.
+  let previous;
+  do {
+    previous = text;
+    text = text.replace(/<[^>]+>/g, '');
+  } while (text !== previous);
+  return text
+    .replace(/[<>]/g, '')
+    // One pass over all entities, so "&amp;lt;" becomes "&lt;" and not "<".
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, function(match, name) { return NARRATIVE_ENTITIES[name]; })
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

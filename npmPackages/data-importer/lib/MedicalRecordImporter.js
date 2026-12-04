@@ -16,6 +16,12 @@ import moment from 'moment';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('MedicalRecordImporter') : console);
 
+// Record and workout type names come from the imported file and are used as
+// object keys; these three names must never be used that way.
+function isReservedKey(key) {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype';
+}
+
 
 
 
@@ -507,7 +513,7 @@ const MedicalRecordImporter = globalThis.MedicalRecordImporter = {
         const typeMatch = /type="([^"]+)"/.exec(attributes);
         const startDateMatch = /startDate="([^"]+)"/.exec(attributes);
 
-        if (typeMatch) {
+        if (typeMatch && !isReservedKey(typeMatch[1])) {
           const type = typeMatch[1];
           const startDate = startDateMatch ? startDateMatch[1] : null;
 
@@ -556,7 +562,7 @@ const MedicalRecordImporter = globalThis.MedicalRecordImporter = {
         const typeMatch = /workoutActivityType="([^"]+)"/.exec(attributes);
         const wStartDateMatch = /startDate="([^"]+)"/.exec(attributes);
 
-        if (typeMatch) {
+        if (typeMatch && !isReservedKey(typeMatch[1])) {
           const type = typeMatch[1];
           const wStartDate = wStartDateMatch ? wStartDateMatch[1] : null;
           if (!workouts[type]) {
@@ -665,7 +671,7 @@ const MedicalRecordImporter = globalThis.MedicalRecordImporter = {
         var metadataKeys = new Set();
 
         function trackTypeInAnalysis(type, dateStr) {
-          if (!type) return;
+          if (!type || isReservedKey(type)) return;
           if (!analysis.healthRecords[type]) {
             analysis.healthRecords[type] = {
               count: 0,

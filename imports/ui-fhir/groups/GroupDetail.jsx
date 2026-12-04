@@ -110,10 +110,14 @@ function GroupDetail(props) {
     if (parts.length > 1) {
       let current = updated;
       for (let i = 0; i < parts.length - 1; i++) {
-        if (!current[parts[i]]) {
-          current[parts[i]] = {};
+        const key = parts[i];
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+          return;
         }
-        current = current[parts[i]];
+        if (!Object.prototype.hasOwnProperty.call(current, key) || !current[key]) {
+          current[key] = {};
+        }
+        current = current[key];
       }
       current[parts[parts.length - 1]] = value;
     } else {

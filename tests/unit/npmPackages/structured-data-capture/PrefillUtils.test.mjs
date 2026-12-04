@@ -43,6 +43,16 @@ test('stripNarrativeHtml converts br/tags to newlines and decodes entities', fun
   assert.equal(out, 'Line one\nTom & Jerry');
 });
 
+test('stripNarrativeHtml leaves no markup behind, even from an unclosed tag', function() {
+  const out = PrefillUtils.stripNarrativeHtml('<b>before</b> <script');
+  assert.equal(out, 'before script');
+});
+
+test('stripNarrativeHtml decodes each entity once', function() {
+  assert.equal(PrefillUtils.stripNarrativeHtml('&amp;lt;b&amp;gt;'), '&lt;b&gt;');
+  assert.equal(PrefillUtils.stripNarrativeHtml('a &lt; b &quot;c&quot; &#39;d&#39;&nbsp;e'), 'a < b "c" \'d\' e');
+});
+
 test('extractNarrativeFromComposition prefers the Narrative Summary section', function() {
   const composition = {
     resourceType: 'Composition',
