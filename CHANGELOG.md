@@ -12,13 +12,18 @@ Nothing switches to ML-DSA by itself. See `docs/SIGNING-CONFIGURATION.md`.
 ### Added
 
 - **ML-DSA signing keys** — one key per purpose (`oauth`, `auditEvent`,
-  `provenance`) loaded from `settings.private.mlDsa.keys`; new keys default to
+  `provenance`, `clientAssertion`) loaded from `settings.private.mlDsa.keys`; new keys default to
   ML-DSA-87 and can be generated from the server-configuration page. Their
   public keys are published in the JWK Set as `AKP` keys.
 - **Per-flow signing algorithm** — AuditEvent and Provenance signatures stay on
   RS256 until an admin or sysadmin switches the flow
   (`serverConfiguration.setSigningAlgorithm`), and can be switched back, at run
   time with no deploy. Records signed either way keep verifying.
+- **ML-DSA client assertions** — a `settings.public.smartOnFhir` entry that
+  sets `client_assertion_signing_alg` to an ML-DSA parameter set has its
+  outbound client assertion signed with the new `clientAssertion` ML-DSA key.
+  There is no fallback to RSA. `docs/SIGNING-CONFIGURATION.md` has the
+  procedure for two nodes exchanging with ML-DSA-87.
 - **ML-DSA verification** — client assertions and inbound Provenance signatures
   made with ML-DSA-44/65/87 are accepted; a key answers to exactly one
   algorithm.

@@ -4,6 +4,8 @@ import { Meteor } from 'meteor/meteor';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import signingRole from '/server/lib/signingRole.js';
 import clientAssertionTargets from '/server/lib/clientAssertionTargets.js';
+import clientAssertionSigning from '/server/lib/clientAssertionSigning.js';
+import { getMlDsaSigningKey } from '/server/lib/mlDsaKeyStore.js';
 import certificateSigning from '/server/lib/certificateSigning.js';
 import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
@@ -366,46 +368,32 @@ if(Meteor.isServer){
             let decoded = jwt.decode(encodedJwt, {complete: true});
             return decoded;
         },
-        generateClientAssertionJwt: function(clientId, audience, privateKeyPem, expiresIn = 300){
+        generateClientAssertionJwt: function(clientId, audience, privateKeyPem, expiresIn = 300, signing){
             // Generates a JWT assertion for OAuth2 client_credentials flow
             // Used when Node On FHIR acts as a client connecting to external FHIR servers (Epic, Cerner, etc.)
             // This is for backend service-to-service authentication without user interaction
-            
-            log.info('generating client assertion', { clientId: clientId, audience: audience, expiresIn: expiresIn });
-            
-            const jwtPayload = {
-                iss: clientId,        // Issuer is our client ID
-                sub: clientId,        // Subject must equal issuer for client_credentials
-                aud: audience,        // The token endpoint URL we're authenticating to
-                exp: Math.floor(Date.now() / 1000) + expiresIn,  // Expiration (default 5 minutes)
-                iat: Math.floor(Date.now() / 1000),              // Issued at
-                jti: Random.id()      // JWT ID - unique identifier for this JWT
-            };
-            
-            const jwtOptions = {
-                algorithm: 'RS256',
-                header: {
-                    typ: 'JWT',
-                    alg: 'RS256',
-                    kid: get(Meteor, 'settings.private.jwk.keyId', Random.id())  // Key ID from our JWK
-                }
-            };
-            
-            try {
-                // Use the provided private key or fallback to settings
-                let privateKey = privateKeyPem || get(Meteor, 'settings.private.x509.privateKey');
-                
-                if (!privateKey) {
-                    throw new Meteor.Error('no-private-key', 'No private key available for JWT signing');
-                }
-                
-                const signedJwt = tokenSigner.signJwt(jwtPayload, privateKey.trim(), jwtOptions);
+            //
+            // `signing` is { algorithm, mlDsaKey } as resolved from the configured
+            // target (server/lib/clientAssertionSigning.js). RS256 when absent.
+            const algorithm = get(signing, 'algorithm', clientAssertionSigning.DEFAULT_CLIENT_ASSERTION_ALGORITHM);
 
-                return {
-                    jwt: signedJwt,
-                    payload: jwtPayload,
-                    header: jwtOptions.header
-                };
+            log.info('generating client assertion', { clientId: clientId, audience: audience, expiresIn: expiresIn, algorithm: algorithm });
+
+            try {
+                const signed = clientAssertionSigning.buildClientAssertion({
+                    clientId: clientId,       // Issuer and subject are our client ID
+                    audience: audience,       // The token endpoint URL we're authenticating to
+                    expiresIn: expiresIn,     // Seconds (default 5 minutes)
+                    jti: Random.id(),         // Unique identifier for this JWT
+                    algorithm: algorithm,
+                    // RS256: the provided private key, or the server's own
+                    rsaPrivateKeyPem: privateKeyPem || get(Meteor, 'settings.private.x509.privateKey'),
+                    rsaKeyId: get(Meteor, 'settings.private.jwk.keyId', Random.id()),
+                    // ML-DSA: the server's clientAssertion key only
+                    mlDsaKey: get(signing, 'mlDsaKey', null),
+                    callerSuppliedKey: Boolean(privateKeyPem)
+                });
+                return signed;
             } catch (error) {
                 log.error('client assertion generation failed', { message: error.message });
                 throw new Meteor.Error('jwt-generation-failed', 'Failed to generate client assertion JWT: ' + error.message);
@@ -684,11 +672,19 @@ if(Meteor.isServer){
             context.log.warn('client assertion refused: not a configured target', { reason: target.reason });
             throw new Meteor.Error('not-authorized', 'Client assertion refused: ' + target.reason + '.');
         }
+        // The target's settings entry chooses the algorithm; the caller does not.
+        const requested = clientAssertionSigning.assertionAlgorithmFor(target.entry);
+        if (requested.problem) {
+            context.log.warn('client assertion refused: target is misconfigured', { reason: requested.problem });
+            throw new Meteor.Error('not-authorized', 'Client assertion refused: ' + requested.problem + '.');
+        }
+        const usesMlDsa = requested.algorithm !== clientAssertionSigning.DEFAULT_CLIENT_ASSERTION_ALGORITHM;
         return __udapMethods.generateClientAssertionJwt(
             get(params, 'clientId'),
             get(params, 'audience'),
             get(params, 'privateKeyPem', null),
-            clientAssertionTargets.clampAssertionLifetime(get(params, 'expiresIn', 300))
+            clientAssertionTargets.clampAssertionLifetime(get(params, 'expiresIn', 300)),
+            { algorithm: requested.algorithm, mlDsaKey: usesMlDsa ? getMlDsaSigningKey('clientAssertion') : null }
         );
     });
 

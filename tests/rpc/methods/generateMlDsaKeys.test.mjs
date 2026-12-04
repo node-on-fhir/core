@@ -38,11 +38,11 @@ test('ML-DSA key generation', async function(t) {
     const result = await rpcCall(METHOD, {}, { token: admin.token });
     const snippet = JSON.parse(result.settingsSnippet);
     assert.deepEqual(Object.keys(snippet), ['mlDsa']);
-    assert.deepEqual(Object.keys(snippet.mlDsa.keys), ['oauth', 'auditEvent', 'provenance']);
+    assert.deepEqual(Object.keys(snippet.mlDsa.keys), ['oauth', 'auditEvent', 'provenance', 'clientAssertion']);
 
     const loaded = loadMlDsaKeys({ x509: {}, mlDsa: snippet.mlDsa });
     assert.deepEqual(loaded.problems, []);
-    assert.deepEqual(result.keys.map(function(key) { return key.purpose; }), ['oauth', 'auditEvent', 'provenance']);
+    assert.deepEqual(result.keys.map(function(key) { return key.purpose; }), ['oauth', 'auditEvent', 'provenance', 'clientAssertion']);
     for (const key of result.keys) {
       assert.equal(key.algorithm, 'ML-DSA-87');
       assert.equal(loaded.keys[key.purpose].kid, key.kid);

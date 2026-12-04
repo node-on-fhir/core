@@ -66,7 +66,7 @@ Meteor.ServerMethods.define('serverConfiguration.generateMlDsaKeys', {
     type: 'object',
     properties: {
       algorithm: { type: 'string', enum: ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'] },
-      purposes: { type: 'array', items: { type: 'string', enum: ['oauth', 'auditEvent', 'provenance'] }, minItems: 1, uniqueItems: true }
+      purposes: { type: 'array', items: { type: 'string', enum: ['oauth', 'auditEvent', 'provenance', 'clientAssertion'] }, minItems: 1, uniqueItems: true }
     },
     additionalProperties: false
   }

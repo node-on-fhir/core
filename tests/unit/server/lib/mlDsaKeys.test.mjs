@@ -20,7 +20,7 @@ function jwk(name) {
 }
 
 test('the purposes are fixed', function() {
-  assert.deepEqual(ML_DSA_KEY_PURPOSES, ['oauth', 'auditEvent', 'provenance']);
+  assert.deepEqual(ML_DSA_KEY_PURPOSES, ['oauth', 'auditEvent', 'provenance', 'clientAssertion']);
 });
 
 test('one key per purpose, from PEM or JWK', function() {
@@ -32,15 +32,17 @@ test('one key per purpose, from PEM or JWK', function() {
     mlDsa: { keys: {
       oauth: { algorithm: 'ML-DSA-87', privateKey: oauthPem },
       auditEvent: { privateJwk: auditJwk },
-      provenance: { privateKey: provenancePem }
+      provenance: { privateKey: provenancePem },
+      clientAssertion: { algorithm: 'ML-DSA-87', privateKey: pem('ml-dsa-87') }
     } }
   });
   assert.deepEqual(loaded.problems, []);
-  assert.deepEqual(Object.keys(loaded.keys).sort(), ['auditEvent', 'oauth', 'provenance']);
+  assert.deepEqual(Object.keys(loaded.keys).sort(), ['auditEvent', 'clientAssertion', 'oauth', 'provenance']);
 
   assert.equal(loaded.keys.oauth.algorithm, 'ML-DSA-87');
   assert.equal(loaded.keys.auditEvent.algorithm, 'ML-DSA-65');
   assert.equal(loaded.keys.provenance.algorithm, 'ML-DSA-44');
+  assert.equal(loaded.keys.clientAssertion.algorithm, 'ML-DSA-87');
   for (const purpose of ML_DSA_KEY_PURPOSES) {
     const entry = loaded.keys[purpose];
     assert.equal(entry.purpose, purpose);
@@ -143,8 +145,8 @@ test('generated snippet: one fresh ML-DSA-87 key per purpose by default, and it 
   assert.equal(DEFAULT_NEW_KEY_ALGORITHM, 'ML-DSA-87');
   const generated = generateMlDsaSettingsSnippet();
   assert.deepEqual(Object.keys(generated.snippet), ['mlDsa']);
-  assert.deepEqual(Object.keys(generated.snippet.mlDsa.keys), ['oauth', 'auditEvent', 'provenance']);
-  assert.deepEqual(generated.keys.map(function(key) { return key.purpose + ' ' + key.algorithm; }), ['oauth ML-DSA-87', 'auditEvent ML-DSA-87', 'provenance ML-DSA-87']);
+  assert.deepEqual(Object.keys(generated.snippet.mlDsa.keys), ['oauth', 'auditEvent', 'provenance', 'clientAssertion']);
+  assert.deepEqual(generated.keys.map(function(key) { return key.purpose + ' ' + key.algorithm; }), ['oauth ML-DSA-87', 'auditEvent ML-DSA-87', 'provenance ML-DSA-87', 'clientAssertion ML-DSA-87']);
 
   // round trip: what an operator pastes under "private" loads with no problems
   const pasted = JSON.parse(JSON.stringify({ x509: { publicKey: 'existing' }, mlDsa: generated.snippet.mlDsa }));
@@ -154,8 +156,8 @@ test('generated snippet: one fresh ML-DSA-87 key per purpose by default, and it 
     assert.equal(loaded.keys[key.purpose].kid, key.kid);
     assert.equal(loaded.keys[key.purpose].algorithm, 'ML-DSA-87');
   }
-  // three different keys
-  assert.equal(new Set(generated.keys.map(function(key) { return key.kid; })).size, 3);
+  // a different key for every purpose
+  assert.equal(new Set(generated.keys.map(function(key) { return key.kid; })).size, ML_DSA_KEY_PURPOSES.length);
 });
 
 test('generated snippet: the public summary carries no key material', function() {
