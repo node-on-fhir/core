@@ -6,7 +6,7 @@ import PatientDemographics from "./PatientDemographics";
 import { CardHeader, CardContent, Container } from '@mui/material';
 import { useLocation, useParams, useHistory, useNavigate } from "react-router-dom";
 
-import { oauth2 as SMART } from "fhirclient";
+import * as SMART from "fhirclient/browser";
 import { get } from 'lodash';
 
 import { Session } from 'meteor/session';

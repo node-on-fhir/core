@@ -9,7 +9,7 @@ import { Meteor } from 'meteor/meteor';
 import { CardHeader, CardContent } from '@mui/material';
 import { useLocation, useParams, useHistory, useNavigate } from "react-router-dom";
 
-import { oauth2 as SMART } from "fhirclient";
+import * as SMART from "fhirclient/browser";
 import { get } from 'lodash';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('PatientQuickChart') : console);

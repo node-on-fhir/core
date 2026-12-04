@@ -12,7 +12,7 @@ import { fetch, Headers } from 'meteor/fetch';
 
 import { get, has } from 'lodash';
 
-import { oauth2 as SMART } from "fhirclient";
+import * as SMART from "fhirclient/browser";
 // import config from "../config"
 import { FhirClientContext } from "../FhirClientContext";
 import {
