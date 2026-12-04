@@ -846,6 +846,8 @@ async function handleAuthorize(req, res, method) {
     responseType: responseType,
     aud: aud,
     expectedAud: Meteor.absoluteUrl() + get(Meteor, 'settings.private.fhir.fhirPath', 'baseR4'),
+    // Other base URLs this deployment answers on (a hosting alias, for example).
+    additionalAudiences: get(Meteor, 'settings.private.fhir.security.additionalAudiences', []),
     launch: launchContext,
     now: new Date()
   });

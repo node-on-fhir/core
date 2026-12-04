@@ -37,6 +37,10 @@ test-only package that has no fixed version.
   test:pqc-smoke`).
 - **UDAP trust anchors** from `settings.private.x509.trustAnchors`; outbound
   fetch allowlist and development opt-in settings.
+- **`settings.private.fhir.security.additionalAudiences`**: a list of other FHIR
+  base URLs the deployment answers on (a hosting alias, for example). The
+  `/oauth/authorize` `aud` check accepts the server's own base URL or an exact
+  match with one of these. Empty by default, so nothing changes unless it is set.
 
 ### Changed
 
