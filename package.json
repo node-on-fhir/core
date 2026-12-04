@@ -164,7 +164,6 @@
     "asn1js": "^3.0.5",
     "atob": "^2.1.2",
     "axios": "^1.20.0",
-    "babelfhir-ts": "1.6.12",
     "base-64": "^1.0.0",
     "base64-url": "^2.3.3",
     "base64url": "^3.0.1",
@@ -251,7 +250,6 @@
     "@babel/preset-env": "^7.29.7",
     "@babel/preset-react": "^7.29.7",
     "@meteorjs/rspack": "^2.2.0",
-    "@nightwatch/react": "^3.1.2",
     "@rsdoctor/rspack-plugin": "^1.5.16",
     "@rspack/cli": "^1.7.1",
     "@rspack/core": "^1.7.1",
@@ -289,9 +287,6 @@
     "follow-redirects": "^1.16.2",
     "ip-address": "^10.1.1",
     "tmp": "^0.2.6",
-    "babelfhir-ts": {
-      "tar": "^7.5.24"
-    },
     "micromatch": {
       "picomatch": "^2.3.2"
     },
