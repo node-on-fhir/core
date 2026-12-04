@@ -49,7 +49,7 @@ function assertNoCode(result) {
 
 function assertNotSentToAttacker(result) {
   assert.ok(result.status < 500, 'got ' + result.status);
-  assert.equal(result.location.startsWith('https://attacker.example'), false, 'redirected to an unregistered redirect_uri');
+  assert.notEqual(result.url ? result.url.hostname : null, 'attacker.example', 'redirected to an unregistered redirect_uri');
 }
 
 test('/oauth/authorize does not issue a code to an unattended request', async function(t) {

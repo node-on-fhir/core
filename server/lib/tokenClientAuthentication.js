@@ -18,15 +18,22 @@
 
 const crypto = require('crypto');
 
-// Constant-time string comparison. Both sides are hashed first so the
-// comparison length never depends on the inputs.
+// Constant-time string comparison. Both sides are copied into zero-padded
+// buffers of one length, so the byte comparison always runs over the same
+// number of bytes; values of different lengths are unequal.
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') {
     return false;
   }
-  const left = crypto.createHash('sha256').update(a).digest();
-  const right = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(left, right);
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  const length = Math.max(left.length, right.length, 1);
+  const paddedLeft = Buffer.alloc(length);
+  const paddedRight = Buffer.alloc(length);
+  left.copy(paddedLeft);
+  right.copy(paddedRight);
+  const sameBytes = crypto.timingSafeEqual(paddedLeft, paddedRight);
+  return sameBytes && left.length === right.length;
 }
 
 // "Basic base64(id:secret)" -> { clientId, clientSecret }, or null.
