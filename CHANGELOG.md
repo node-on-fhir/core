@@ -88,6 +88,11 @@ test-only package that has no fixed version.
 
 ### Fixed
 
+- The (g)(10) certification page registers three Inferno clients (confidential
+  symmetric, public, confidential asymmetric) and exports a preset that uses
+  each where Inferno expects it, with the introspection `Authorization` header
+  filled in. One client registered as `client_secret_basic` can no longer
+  stand in for a public or `private_key_jwt` client at the token endpoint.
 - A patient-scoped app can read a `Medication` that a `MedicationRequest`
   points to. Medication is outside the FHIR patient compartment and is now
   authorized by scope alone, like Location and Organization.
