@@ -39,7 +39,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import VpnKeyIcon from '@mui/icons-material/VpnKey';
 import SettingsIcon from '@mui/icons-material/Settings';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 // =============================================================================
 // CONSTANTS
@@ -247,6 +247,60 @@ const FHIR_SERVER_CONFIG = {
 const FHIR_SERVER_CONFIG_TEXT = JSON.stringify(FHIR_SERVER_CONFIG, null, 2)
   .replace(/^\{\n/, '').replace(/\n\}$/, '').replace(/^ {2}/gm, '');
 
+// The ?tab= value for each tab, in tab order. /g10-certification?tab=visual-inspection
+// opens the last one; an unknown or missing value opens the first.
+const TAB_SLUGS = [
+  'configure',
+  'phr-full-access',
+  'phr-limited-access',
+  'ehr-practitioner',
+  'patient-chart',
+  'bulk-data',
+  'additional-authorization',
+  'visual-inspection'
+];
+
+// Visual Inspection answers start at Yes. Each one is still the tester's
+// statement that the capability was demonstrated, so review them before
+// exporting and set any that does not hold to No.
+const DEFAULT_ATTESTATIONS = {
+  token_revocation_attestation: 'true',
+  token_revocation_notes: '',
+  single_patient_registration_supported: 'true',
+  single_patient_registration_notes: '',
+  multiple_patient_registration_supported: 'true',
+  multiple_patient_registration_notes: '',
+  resource_authorization_gui_supported: 'true',
+  resource_authorization_gui_notes: '',
+  offline_access_notification_supported: 'true',
+  offline_access_notification_notes: '',
+  refresh_token_period_attestation: 'true',
+  refresh_token_period_notes: '',
+  information_accuracy_attestation: 'true',
+  information_accuracy_notes: '',
+  multi_patient_scopes_attestation: 'true',
+  multi_patient_scopes_notes: '',
+  developer_documentation_attestation: 'true',
+  developer_documentation_notes: '',
+  jwks_cache_attestation: 'true',
+  jwks_cache_notes: '',
+  native_refresh_attestation: 'true',
+  native_refresh_notes: '',
+  public_url_attestation: 'true',
+  public_url_attestation_notes: '',
+  tls_version_attestation_notes: '',
+  refresh_token_refresh_attestation: 'true',
+  refresh_token_refresh_notes: '',
+  bulk_v2_since_attestation: 'true',
+  bulk_v2_since_attestation_notes: '',
+  clinical_test_scope_attestation: 'true',
+  clinical_test_scope_attestation_notes: ''
+};
+
+// Saved configurations carry this number. One saved before the answers started
+// at Yes has none, and its No answers were the old starting value, not a choice.
+const ATTESTATION_DEFAULTS_VERSION = 2;
+
 // =============================================================================
 // MAIN COMPONENT
 // =============================================================================
@@ -258,7 +312,10 @@ function G10CertificationPage(props) {
 
   // State management
   const [loading, setLoading] = useState(false);
-  const [currentTab, setCurrentTab] = useState(0);
+  // The open tab lives in the URL (?tab=<slug>) so a tab can be linked to and
+  // survives a reload.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const currentTab = Math.max(0, TAB_SLUGS.indexOf(searchParams.get('tab')));
   const [showFhirConfig, setShowFhirConfig] = useState(false);
 
   // Missing references seeding state
@@ -352,39 +409,7 @@ function G10CertificationPage(props) {
   const [snackbarSeverity, setSnackbarSeverity] = useState('success');
 
   // Attestation state for Visual Inspection tab (exported to Inferno)
-  const [attestations, setAttestations] = useState({
-    token_revocation_attestation: 'false',
-    token_revocation_notes: '',
-    single_patient_registration_supported: 'false',
-    single_patient_registration_notes: '',
-    multiple_patient_registration_supported: 'false',
-    multiple_patient_registration_notes: '',
-    resource_authorization_gui_supported: 'false',
-    resource_authorization_gui_notes: '',
-    offline_access_notification_supported: 'false',
-    offline_access_notification_notes: '',
-    refresh_token_period_attestation: 'false',
-    refresh_token_period_notes: '',
-    information_accuracy_attestation: 'false',
-    information_accuracy_notes: '',
-    multi_patient_scopes_attestation: 'false',
-    multi_patient_scopes_notes: '',
-    developer_documentation_attestation: 'false',
-    developer_documentation_notes: '',
-    jwks_cache_attestation: 'false',
-    jwks_cache_notes: '',
-    native_refresh_attestation: 'false',
-    native_refresh_notes: '',
-    public_url_attestation: 'false',
-    public_url_attestation_notes: '',
-    tls_version_attestation_notes: '',
-    refresh_token_refresh_attestation: 'false',
-    refresh_token_refresh_notes: '',
-    bulk_v2_since_attestation: 'false',
-    bulk_v2_since_attestation_notes: '',
-    clinical_test_scope_attestation: 'false',
-    clinical_test_scope_attestation_notes: ''
-  });
+  const [attestations, setAttestations] = useState(DEFAULT_ATTESTATIONS);
 
   // Track reactive data from collections
   const {
@@ -458,7 +483,15 @@ function G10CertificationPage(props) {
 
         // Restore attestations if available
         if (parsed.attestations) {
-          setAttestations(prev => ({ ...prev, ...parsed.attestations }));
+          const saved = { ...parsed.attestations };
+          if (parsed.attestationDefaultsVersion !== ATTESTATION_DEFAULTS_VERSION) {
+            Object.keys(saved).forEach(function(key) {
+              if (saved[key] === 'false') {
+                delete saved[key];
+              }
+            });
+          }
+          setAttestations(prev => ({ ...prev, ...saved }));
         }
 
         console.log('Loaded saved configuration from localStorage');
@@ -532,6 +565,7 @@ function G10CertificationPage(props) {
         infernoClient,
         serverConfig,
         attestations,
+        attestationDefaultsVersion: ATTESTATION_DEFAULTS_VERSION,
         savedAt: new Date().toISOString()
       };
       localStorage.setItem('infernoG10Config', JSON.stringify(toSave));
@@ -546,7 +580,9 @@ function G10CertificationPage(props) {
   // =============================================================================
 
   const handleTabChange = (event, newValue) => {
-    setCurrentTab(newValue);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', TAB_SLUGS[newValue]);
+    setSearchParams(next);
   };
 
   const handleRegistrationFormChange = (field, value) => {
@@ -1034,6 +1070,7 @@ function G10CertificationPage(props) {
         }
       });
       setConfigJson({});
+      setAttestations(DEFAULT_ATTESTATIONS);
       setShowRegistration(false);
 
       // Clear Session storage

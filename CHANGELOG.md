@@ -44,6 +44,12 @@ test-only package that has no fixed version.
 
 ### Changed
 
+- The (g)(10) certification page keeps its open tab in the URL
+  (`/g10-certification?tab=visual-inspection`), so a tab can be linked to and
+  survives a reload. The Visual Inspection answers now start at Yes; review
+  them before exporting the Inferno configuration and set any that does not
+  hold to No. A configuration saved in the browser before this change has its
+  untouched No answers moved to Yes once.
 - **Meteor 3.6.2 / Node 26.13.1** (from Meteor 3.4 / Node 22, by way of
   3.5.5 / Node 24); CI images and `.nvmrc` on the same Node line;
   `engines.node >= 26.13.0`. Local development uses MongoDB 8.
