@@ -45,6 +45,15 @@ test('the code and its PKCE binding are cleared on redemption', function() {
   }
 });
 
+test('redeeming a code from a new authorization clears an earlier revocation', function() {
+  // Tokens live on the client record. Revoking removes them and marks the
+  // record; when the user later authorizes the same client again, the tokens
+  // from that new grant must work, so the mark is cleared with the code.
+  for (const field of ['revoked_at', 'revoked_by']) {
+    assert.ok(FIELDS_CLEARED_ON_REDEMPTION.includes(field), field);
+  }
+});
+
 test('checkCodeRedemption: lifetime', async function(t) {
   await t.test('a fresh code is accepted', function() {
     assert.deepEqual(checkCodeRedemption({ client: clientIssued(5), now: NOW, redirectUri: REDIRECT }), { ok: true });

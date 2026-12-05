@@ -9,6 +9,8 @@
 //     redirect URIs);
 //   - a code is redeemed once (the endpoint clears it in the same write that
 //     stores the tokens; FIELDS_CLEARED_ON_REDEMPTION lists what is cleared);
+//   - that same write clears the mark of an earlier revocation: the code comes
+//     from a new authorization by the user;
 //   - a refresh token is refused once the authorization has been revoked or
 //     has passed its expiry.
 //
@@ -21,7 +23,12 @@ const FIELDS_CLEARED_ON_REDEMPTION = [
   'authorization_code_issued_at',
   'authorization_code_redirect_uri',
   'code_challenge',
-  'code_challenge_method'
+  'code_challenge_method',
+  // A code only exists because a user has just authorized this client again,
+  // so an earlier revocation no longer applies to the tokens it yields.
+  // Revoking removed the old tokens; they do not come back.
+  'revoked_at',
+  'revoked_by'
 ];
 
 function toTime(value) {

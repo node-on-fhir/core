@@ -88,6 +88,9 @@ test-only package that has no fixed version.
 
 ### Fixed
 
+- An app the user authorizes again after revoking it gets working tokens.
+  The revocation mark stayed on the client record, so every later token for
+  that client was refused.
 - The (g)(10) certification page registers three Inferno clients (confidential
   symmetric, public, confidential asymmetric) and exports a preset that uses
   each where Inferno expects it, with the introspection `Authorization` header
