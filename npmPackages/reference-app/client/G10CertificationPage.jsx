@@ -1052,31 +1052,69 @@ function G10CertificationPage(props) {
     try {
       setLoading(true);
 
-      // Call server method to register client
-      const payload = {
-        client_name: registrationForm.client_name,
+      // Inferno exercises three kinds of client, and the token endpoint holds
+      // each client to the authentication method it registered with. So one
+      // client is registered per kind:
+      //   - confidential symmetric (client_secret_basic): standalone, EHR and
+      //     v1 launches, and token introspection;
+      //   - public (none): the public-client and granular-scope launches;
+      //   - confidential asymmetric (private_key_jwt): the asymmetric launch
+      //     and Bulk Data backend services, both signed with Inferno's keys.
+      const sharedMetadata = {
         redirect_uris: registrationForm.redirect_uris.split('\n').filter(uri => uri.trim() !== ''),
         launch_uri: registrationForm.launch_uri,
-        jwks_uri: registrationForm.jwks_uri,
         scope: registrationForm.scope,
+        response_types: ['code']
+      };
+      const payload = {
+        ...sharedMetadata,
+        client_name: registrationForm.client_name,
+        grant_types: ['authorization_code', 'refresh_token'],
+        token_endpoint_auth_method: 'client_secret_basic'
+      };
+      const publicPayload = {
+        ...sharedMetadata,
+        client_name: registrationForm.client_name + ' (public)',
+        grant_types: ['authorization_code', 'refresh_token'],
+        token_endpoint_auth_method: 'none'
+      };
+      const asymmetricPayload = {
+        ...sharedMetadata,
+        client_name: registrationForm.client_name + ' (asymmetric)',
+        jwks_uri: registrationForm.jwks_uri,
         grant_types: ['authorization_code', 'refresh_token', 'client_credentials'],
-        response_types: ['code'],
-        token_endpoint_auth_method: 'client_secret_basic',
-        infernoClient: true // Flag this as an Inferno client
+        token_endpoint_auth_method: 'private_key_jwt'
       };
 
-      const response = await fetch('/oauth/registration', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
+      async function registerClient(body) {
+        const registrationResponse = await fetch('/oauth/registration', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(body)
+        });
+        return { ok: registrationResponse.ok, body: await registrationResponse.json() };
+      }
 
-      const result = await response.json();
+      const response = await registerClient(payload);
+      const result = response.body;
 
       if (response.ok) {
-        console.log('Inferno client registered successfully:', result);
+        const publicRegistration = await registerClient(publicPayload);
+        const asymmetricRegistration = await registerClient(asymmetricPayload);
+        if (!publicRegistration.ok || !asymmetricRegistration.ok) {
+          const failed = !publicRegistration.ok ? publicRegistration.body : asymmetricRegistration.body;
+          console.error('Registration of the public or asymmetric client failed');
+          setSnackbarMessage('Registration failed: ' + (failed.error || failed.description || 'Unknown error'));
+          setSnackbarSeverity('error');
+          setSnackbarOpen(true);
+          return;
+        }
+        result.public_client_id = publicRegistration.body.client_id;
+        result.asymmetric_client_id = asymmetricRegistration.body.client_id;
+
+        console.log('Inferno clients registered', { confidential: result.client_id, publicClient: result.public_client_id, asymmetric: result.asymmetric_client_id });
 
         // Store the full registration response (includes client_secret)
         setInfernoClient(result);
@@ -1088,7 +1126,7 @@ function G10CertificationPage(props) {
         }
 
         setShowRegistration(false);
-        setSnackbarMessage('Inferno OAuth client registered successfully! IMPORTANT: Copy the client secret now - it will not be shown again.');
+        setSnackbarMessage('Inferno OAuth clients registered (confidential, public and asymmetric). IMPORTANT: Copy the client secret now - it will not be shown again.');
         setSnackbarSeverity('warning');
         setSnackbarOpen(true);
       } else {
@@ -1116,6 +1154,14 @@ function G10CertificationPage(props) {
 
     const clientId = get(infernoClient, 'client_id', '');
     const clientSecret = Session.get('infernoClientSecret') || '';
+    // Registrations made before there was one client per authentication type
+    // have only the confidential client; fall back to it so the export still
+    // fills in, though the public and asymmetric tests will then be refused.
+    const publicClientId = get(infernoClient, 'public_client_id', clientId);
+    const asymmetricClientId = get(infernoClient, 'asymmetric_client_id', clientId);
+    // The introspection endpoint requires the caller to authenticate
+    // (RFC 7662); Inferno sends whatever header is given here.
+    const introspectionHeader = (clientId && clientSecret) ? 'Authorization: Basic ' + window.btoa(clientId + ':' + clientSecret) : '';
     const authUrl = serverConfig.authorization_endpoint || baseUrl.replace('/baseR4', '/oauth/authorize');
     const tokenUrl = serverConfig.token_endpoint || baseUrl.replace('/baseR4', '/oauth/token');
 
@@ -1340,7 +1386,7 @@ function G10CertificationPage(props) {
           auth_type: "backend_services",
           token_url: tokenUrl,
           requested_scopes: bulkScopes,
-          client_id: clientId
+          client_id: asymmetricClientId
         }),
         default: {}
       },
@@ -1378,7 +1424,7 @@ function G10CertificationPage(props) {
           auth_type: "public",
           use_discovery: "true",
           requested_scopes: standaloneScopes,
-          client_id: clientId
+          client_id: publicClientId
         }),
         default: {}
       },
@@ -1441,7 +1487,7 @@ function G10CertificationPage(props) {
         optional: true,
         title: "Custom HTTP Headers for Introspection Request",
         type: "textarea",
-        value: ""
+        value: introspectionHeader
       },
 
       // Optional Introspection Request Params
@@ -1479,7 +1525,7 @@ function G10CertificationPage(props) {
           auth_type: "asymmetric",
           use_discovery: "true",
           requested_scopes: standaloneScopes,
-          client_id: clientId
+          client_id: asymmetricClientId
         }),
         default: {}
       },
@@ -1537,7 +1583,7 @@ function G10CertificationPage(props) {
           auth_type: "public",
           use_discovery: "true",
           requested_scopes: granularScopes1,
-          client_id: clientId
+          client_id: publicClientId
         }),
         default: {}
       },
@@ -1566,7 +1612,7 @@ function G10CertificationPage(props) {
           auth_type: "public",
           use_discovery: "true",
           requested_scopes: granularScopes2,
-          client_id: clientId
+          client_id: publicClientId
         }),
         default: {}
       },
@@ -1595,7 +1641,7 @@ function G10CertificationPage(props) {
           auth_type: "public",
           use_discovery: "true",
           requested_scopes: granularScopesSelection,
-          client_id: clientId
+          client_id: publicClientId
         }),
         default: {}
       },
@@ -1821,6 +1867,8 @@ function G10CertificationPage(props) {
         if (imported.client_id) {
           setInfernoClient({
             client_id: imported.client_id,
+            public_client_id: get(imported, 'public_client_id', imported.client_id),
+            asymmetric_client_id: get(imported, 'asymmetric_client_id', imported.client_id),
             client_name: get(imported, 'client_name', 'Inferno G10 Certification Suite')
           });
         }
@@ -2074,8 +2122,25 @@ function G10CertificationPage(props) {
 
                   <TextField
                     fullWidth
-                    label="Client ID"
+                    label="Client ID (confidential symmetric)"
                     value={get(infernoClient, 'client_id', '')}
+                    InputProps={{ readOnly: true }}
+                    sx={{ mb: 2 }}
+                  />
+
+                  <TextField
+                    fullWidth
+                    label="Client ID (public)"
+                    value={get(infernoClient, 'public_client_id', '')}
+                    helperText={get(infernoClient, 'public_client_id') ? '' : 'Not registered. Clear and register again to create the public and asymmetric clients.'}
+                    InputProps={{ readOnly: true }}
+                    sx={{ mb: 2 }}
+                  />
+
+                  <TextField
+                    fullWidth
+                    label="Client ID (confidential asymmetric, also Bulk Data)"
+                    value={get(infernoClient, 'asymmetric_client_id', '')}
                     InputProps={{ readOnly: true }}
                     sx={{ mb: 2 }}
                   />
