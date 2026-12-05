@@ -1,4 +1,4 @@
-// npmPackages/reference-app/tests/nightwatch/170.315.g.10.test.js
+// npmPackages/g10-certification/tests/nightwatch/170.315.g.10.test.js
 
 const testUtils = require('../../../../tests/nightwatch/honeycomb/enable_autopublish/shared-test-utils');
 

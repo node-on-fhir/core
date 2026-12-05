@@ -28,7 +28,7 @@ artifact — a fabricated number is worse than a missing one.
 | # | Artifact | What it asserts |
 |---|----------|-----------------|
 | 1 | `certification/tdd/base_ehr/170.315.<x>.<y>.test.js` | The behavioral truth (green / `GAP(...)`) |
-| 2 | `npmPackages/reference-app/client/ReferenceAppPage.jsx` (`BASE_EHR_TEST_STATUS`) | The in-app dashboard |
+| 2 | `npmPackages/g10-certification/client/ReferenceAppPage.jsx` (`BASE_EHR_TEST_STATUS`) | The in-app dashboard |
 | 3 | `certification/care-commons-ehr-software-manual.tex` (`\maturitylabel` + Overview table) | The manual's per-criterion status |
 | 4 | `certification/screenshots/*.png` → `\includegraphics` | Visual evidence |
 | 5 | Manual Appendices D/E + `LICENSE_AUDIT.md` | SBOM + license compliance |
@@ -129,7 +129,7 @@ git add certification/care-commons-ehr-software-manual.{tex,pdf,aux,log,out,toc}
         certification/care-commons-ehr-software-manual-scroll.pdf \
         certification/inferno-reports/ \
         certification/screenshots/ certification/tdd/ \
-        npmPackages/reference-app/client/ReferenceAppPage.jsx LICENSE_AUDIT.md
+        npmPackages/g10-certification/client/ReferenceAppPage.jsx LICENSE_AUDIT.md
 ```
 Write a commit message that states what changed factually (which criteria,
 which counts). Commit/push only when the user has asked; branch first if on

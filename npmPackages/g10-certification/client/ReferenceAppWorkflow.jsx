@@ -1,4 +1,4 @@
-// packages/reference-app/client/ReferenceAppWorkflow.jsx
+// npmPackages/g10-certification/client/ReferenceAppWorkflow.jsx
 
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';

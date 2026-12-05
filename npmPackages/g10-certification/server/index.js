@@ -1,4 +1,4 @@
-// packages/reference-app/server/index.js
+// npmPackages/g10-certification/server/index.js
 
 import { Meteor } from 'meteor/meteor';
 import { get, set } from 'lodash';

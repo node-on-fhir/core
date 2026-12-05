@@ -1,4 +1,4 @@
-// packages/reference-app/client/ReferenceAppPage.jsx
+// npmPackages/g10-certification/client/ReferenceAppPage.jsx
 
 // React and UI components imports
 import React, { useState, useEffect, useCallback } from 'react';

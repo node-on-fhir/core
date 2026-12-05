@@ -1,4 +1,4 @@
-// npmPackages/reference-app/client.js
+// npmPackages/g10-certification/client.js
 //
 // Client entry — ONC (g)(10) reference application + certification tracking.
 // Migrated from packages/reference-app (Atmosphere) 2026-06-13. The Atmosphere
@@ -24,7 +24,7 @@ const COMPONENTS = { ReferenceAppPage, G10CertificationPage };
 let DynamicRoutes = workflowConfig.routes.map(function(route) {
   const Comp = COMPONENTS[route.component];
   if (!Comp) {
-    console.warn('[reference-app] Unknown component in workflow.json: ' + route.component);
+    console.warn('[g10-certification] Unknown component in workflow.json: ' + route.component);
   }
   return { name: route.name, path: route.path, element: Comp ? <Comp /> : null, requireAuth: route.requireAuth || false, description: route.description };
 });

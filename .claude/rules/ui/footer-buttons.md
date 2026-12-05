@@ -102,7 +102,7 @@ In browser DevTools:
 
 | Component | Package | className | Example Button IDs |
 |-----------|---------|-----------|-------------------|
-| `FooterButtons.jsx` | reference-app | `footer-buttons-reference-app` | `reference-app-cancel-footer-btn`, `reference-app-save-footer-btn` |
+| `FooterButtons.jsx` | g10-certification | `footer-buttons-reference-app` | `reference-app-cancel-footer-btn`, `reference-app-save-footer-btn` |
 | `FooterButtons.jsx` | provider-directory | `footer-buttons-provider-directory` | `provider-directory-new-organization-footer-btn`, etc. (25+ button groups) |
 | `FooterButtons.jsx` | timelines | `footer-buttons-timelines` | `timelines-index-footer-btn`, `timelines-questionnaires-footer-btn` |
 | `FooterButtons.jsx` | leaderboard-starter | `footer-buttons-leaderboard-starter` | `leaderboard-starter-click-footer-btn` |

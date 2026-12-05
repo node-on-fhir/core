@@ -3,7 +3,7 @@
 Nightwatch behavioral tests for the § 170.315 criteria touched by the ONC
 regulatory-update cycle (HTI-4 and the 2025/2027 developer-action deadlines)
 that had **no test under `certification/tdd/`**. Derived from the gap analysis
-in `npmPackages/reference-app/HEALTHIT-REGULATORY-UPDATE-ANALYSIS.md`; BDD
+in `npmPackages/g10-certification/HEALTHIT-REGULATORY-UPDATE-ANALYSIS.md`; BDD
 sources live in `certification/bdd/`.
 
 Base EHR criteria remain in `../base_ehr/` — nothing here duplicates that
@@ -42,7 +42,7 @@ tests are the canonical ONC evidence path.
 Group B failures use `browser.verify.fail('GAP(170.315.x.y): ...')` — they are
 the certification punch-list. The ONLY legitimate way to make one green is to
 implement the capability named in the message (see `RALPH-LOOP-OPUS.md` in
-`npmPackages/reference-app/`). Do not soften assertions.
+`npmPackages/g10-certification/`). Do not soften assertions.
 
 ## Running
 

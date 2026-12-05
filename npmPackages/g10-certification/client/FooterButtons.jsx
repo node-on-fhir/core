@@ -1,4 +1,4 @@
-// npmPackages/reference-app/client/FooterButtons.jsx
+// npmPackages/g10-certification/client/FooterButtons.jsx
 
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';

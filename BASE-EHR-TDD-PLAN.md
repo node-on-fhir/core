@@ -1,6 +1,6 @@
 # Base EHR Certification — Nightwatch + CircleCI TDD Implementation Plan
 
-> Status: criteria data corrected in `npmPackages/reference-app/client/ReferenceAppPage.jsx`.
+> Status: criteria data corrected in `npmPackages/g10-certification/client/ReferenceAppPage.jsx`.
 > This document is the build-out plan for the route-accessibility E2E coverage that ties
 > the Base EHR criterion set to CI.
 
@@ -54,21 +54,21 @@ source of truth).
 | (a)(1) CPOE Meds | `/cpoe/medications` | `npmPackages/order-catalog/tests/nightwatch/170.315.a.1.test.js` | `@node-on-fhir/order-catalog` | reuse |
 | (a)(2) CPOE Labs | `/cpoe/laboratory` | `npmPackages/order-catalog/tests/nightwatch/170.315.a.2.test.js` | `@node-on-fhir/order-catalog` | reuse |
 | (a)(3) CPOE Imaging | `/cpoe/diagnostic-imaging` | `npmPackages/order-catalog/tests/nightwatch/170.315.a.3.test.js` | `@node-on-fhir/order-catalog` | **create** |
-| (a)(5) Demographics | `/patients/new` | `npmPackages/reference-app/tests/nightwatch/170.315.a.5.test.js` | `@node-on-fhir/reference-app` (core route) | **create** |
+| (a)(5) Demographics | `/patients/new` | `npmPackages/g10-certification/tests/nightwatch/170.315.a.5.test.js` | `@node-on-fhir/g10-certification` (core route) | **create** |
 | (a)(14) Implantable devices | `/implantable-devices` | `npmPackages/implantable-devices/tests/nightwatch/170.315.a.14.test.js` | `@node-on-fhir/implantable-devices` | reuse |
 | (b)(1) Transitions of care | `/transitions-of-care` | `npmPackages/pacio-core/tests/nightwatch/170.315.b.1.test.js` | `@node-on-fhir/pacio-core` | reuse |
 | (b)(4) RTPB | `/prescription-benefit` | `npmPackages/prescription-benefit/tests/nightwatch/170.315.b.4.test.js` | `@node-on-fhir/prescription-benefit` | **create** |
 | (b)(11) DSI | `/decision-support` | `npmPackages/decision-support/tests/nightwatch/170.315.b.11.test.js` | `@node-on-fhir/decision-support` | **create** |
 | (c)(1) CQMs | `/quality-measures` | `npmPackages/quality-measures/tests/nightwatch/170.315.c.1.test.js` | `@node-on-fhir/quality-measures` | **create** |
-| (g)(7) App access — patient sel. | `/smart-app-debugger` | `npmPackages/reference-app/tests/nightwatch/170.315.g.7.test.js` | `@node-on-fhir/reference-app` (core route) | **create** |
-| (g)(9) App access — all data | `/smart-app-debugger` | `npmPackages/reference-app/tests/nightwatch/170.315.g.9.test.js` | `@node-on-fhir/reference-app` (core route) | **create** |
-| (g)(10) Standardized API | `/api-docs/` | `npmPackages/reference-app/tests/nightwatch/170.315.g.10.test.js` | `@node-on-fhir/reference-app` (core route) | **create** |
+| (g)(7) App access — patient sel. | `/smart-app-debugger` | `npmPackages/g10-certification/tests/nightwatch/170.315.g.7.test.js` | `@node-on-fhir/g10-certification` (core route) | **create** |
+| (g)(9) App access — all data | `/smart-app-debugger` | `npmPackages/g10-certification/tests/nightwatch/170.315.g.9.test.js` | `@node-on-fhir/g10-certification` (core route) | **create** |
+| (g)(10) Standardized API | `/api-docs/` | `npmPackages/g10-certification/tests/nightwatch/170.315.g.10.test.js` | `@node-on-fhir/g10-certification` (core route) | **create** |
 | (h)(1) Direct Project | `/secure-messaging` | `npmPackages/secure-messaging/tests/nightwatch/170.315.h.1.test.js` | `@node-on-fhir/secure-messaging` | **create** |
 
 **Reuse 4** (a.1, a.2, a.14, b.1) · **Create 9**.
 
 - Core-route criteria (a.5, g.7, g.9, g.10) target app routes that no single workflow
-  package owns, so their test files live under `npmPackages/reference-app/tests/nightwatch/`
+  package owns, so their test files live under `npmPackages/g10-certification/tests/nightwatch/`
   — the reference-app is always loaded in the `base-ehr` CI group.
 - **Do not reuse** the similarly-numbered files for unrelated criteria:
   `clinical-lists/170.315.a.3.test.js`, `drug-formulary/170.315.a.5.test.js`,
@@ -156,7 +156,7 @@ File: `.circleci/config.yml`, the `base-ehr` test-group (currently ~lines 697–
 **`extra-workflows`** — keep the existing core entries and add the packages that own the
 new routes:
 ```
-@node-on-fhir/reference-app,@node-on-fhir/us-core,@node-on-fhir/pacio-core,@node-on-fhir/order-catalog,@node-on-fhir/implantable-devices,@node-on-fhir/secure-messaging,@node-on-fhir/quality-measures,@node-on-fhir/decision-support,@node-on-fhir/prescription-benefit
+@node-on-fhir/g10-certification,@node-on-fhir/us-core,@node-on-fhir/pacio-core,@node-on-fhir/order-catalog,@node-on-fhir/implantable-devices,@node-on-fhir/secure-messaging,@node-on-fhir/quality-measures,@node-on-fhir/decision-support,@node-on-fhir/prescription-benefit
 ```
 (`hipaa-compliance` and `family-health-history` can be dropped from this group — neither is
 a Base EHR criterion — or left in harmlessly. The (a)(12) test belongs in a future
@@ -164,7 +164,7 @@ a Base EHR criterion — or left in harmlessly. The (a)(12) test belongs in a fu
 
 **`test-files`** — replace with the 13 Base EHR files:
 ```
-npmPackages/order-catalog/tests/nightwatch/170.315.a.1.test.js npmPackages/order-catalog/tests/nightwatch/170.315.a.2.test.js npmPackages/order-catalog/tests/nightwatch/170.315.a.3.test.js npmPackages/reference-app/tests/nightwatch/170.315.a.5.test.js npmPackages/implantable-devices/tests/nightwatch/170.315.a.14.test.js npmPackages/pacio-core/tests/nightwatch/170.315.b.1.test.js npmPackages/prescription-benefit/tests/nightwatch/170.315.b.4.test.js npmPackages/decision-support/tests/nightwatch/170.315.b.11.test.js npmPackages/quality-measures/tests/nightwatch/170.315.c.1.test.js npmPackages/reference-app/tests/nightwatch/170.315.g.7.test.js npmPackages/reference-app/tests/nightwatch/170.315.g.9.test.js npmPackages/reference-app/tests/nightwatch/170.315.g.10.test.js npmPackages/secure-messaging/tests/nightwatch/170.315.h.1.test.js
+npmPackages/order-catalog/tests/nightwatch/170.315.a.1.test.js npmPackages/order-catalog/tests/nightwatch/170.315.a.2.test.js npmPackages/order-catalog/tests/nightwatch/170.315.a.3.test.js npmPackages/g10-certification/tests/nightwatch/170.315.a.5.test.js npmPackages/implantable-devices/tests/nightwatch/170.315.a.14.test.js npmPackages/pacio-core/tests/nightwatch/170.315.b.1.test.js npmPackages/prescription-benefit/tests/nightwatch/170.315.b.4.test.js npmPackages/decision-support/tests/nightwatch/170.315.b.11.test.js npmPackages/quality-measures/tests/nightwatch/170.315.c.1.test.js npmPackages/g10-certification/tests/nightwatch/170.315.g.7.test.js npmPackages/g10-certification/tests/nightwatch/170.315.g.9.test.js npmPackages/g10-certification/tests/nightwatch/170.315.g.10.test.js npmPackages/secure-messaging/tests/nightwatch/170.315.h.1.test.js
 ```
 
 The `base-ehr` group already starts `meteor run --settings settings/settings.honeycomb.tdd.json`
@@ -180,7 +180,7 @@ with external ChromeDriver, so no harness/job-template changes are needed.
 
 ## 7. Verification
 
-1. **Criteria UI** — `EXTRA_WORKFLOWS=@node-on-fhir/reference-app meteor run --settings settings/settings.honeycomb.localhost.json`,
+1. **Criteria UI** — `EXTRA_WORKFLOWS=@node-on-fhir/g10-certification meteor run --settings settings/settings.honeycomb.localhost.json`,
    open `/reference-app`. The "core criteria" card shows the 11 Base EHR items (incl. DSI +
    RTPB; no family-health-history); "additional criteria" now lists (a)(12); the
    "X of N core criteria" count reflects 13 rows (a1/a2/a3 listed individually).
