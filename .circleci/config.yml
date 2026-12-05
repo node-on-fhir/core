@@ -812,6 +812,9 @@ jobs:
           name: OAuth client_assertion signature verification (CR-1)
           command: npm run test:oauth-assertion
       - run:
+          name: Certificate to JWK conversion
+          command: npm run test:certificate-jwk
+      - run:
           name: Patient-compartment authorization (CR-3)
           command: npm run test:patient-compartment
       - run:

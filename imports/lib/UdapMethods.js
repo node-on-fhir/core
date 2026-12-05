@@ -7,6 +7,7 @@ import clientAssertionTargets from '/server/lib/clientAssertionTargets.js';
 import clientAssertionSigning from '/server/lib/clientAssertionSigning.js';
 import { getMlDsaSigningKey } from '/server/lib/mlDsaKeyStore.js';
 import certificateSigning from '/server/lib/certificateSigning.js';
+import certificateJwk from '/server/lib/certificateJwk.js';
 import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
 import { Random } from 'meteor/random';
@@ -155,29 +156,12 @@ if(Meteor.isServer){
             }
             
             try {
-                // Parse the certificate
-                let certDer = forge.util.decode64(
-                    x509publicCert
-                        .replace(/-----BEGIN CERTIFICATE-----/, '')
-                        .replace(/-----END CERTIFICATE-----/, '')
-                        .replace(/\s/g, '')
+                return certificateJwk.rsaJwkFromCertificatePem(
+                    x509publicCert,
+                    get(Meteor, 'settings.private.jwk.keyId', 'honeycomb-signing-key-001')
                 );
-                let cert = pki.certificateFromAsn1(forge.asn1.fromDer(certDer));
-                let publicKey = cert.publicKey;
-                
-                // Convert to JWK format
-                let jwk = {
-                    kty: "RSA",
-                    use: "sig",
-                    kid: get(Meteor, 'settings.private.jwk.keyId', Random.id()),
-                    alg: "RS256",
-                    n: forge.util.encode64(publicKey.n.toByteArray(), true),
-                    e: forge.util.encode64(publicKey.e.toByteArray(), true)
-                };
-                
-                return jwk;
             } catch (error) {
-                console.error('Error converting certificate to JWK:', error);
+                console.error('Error converting certificate to JWK:', error.message);
                 return null;
             }
         },
