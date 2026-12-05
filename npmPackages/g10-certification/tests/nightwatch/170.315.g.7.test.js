@@ -1,11 +1,11 @@
-// npmPackages/reference-app/tests/nightwatch/170.315.g.9.test.js
+// npmPackages/g10-certification/tests/nightwatch/170.315.g.7.test.js
 
 const testUtils = require('../../../../tests/nightwatch/honeycomb/enable_autopublish/shared-test-utils');
 
 module.exports = {
-  tags: ['base-ehr', 'onc-certification', '170.315.g.9'],
+  tags: ['base-ehr', 'onc-certification', '170.315.g.7'],
 
-  'Base EHR - 170.315(g)(9) - Application Access - All Data Request': function (browser) {
+  'Base EHR - 170.315(g)(7) - Application Access - Patient Selection': function (browser) {
     browser
       .url('http://localhost:3000')
       .waitForElementVisible('body', 5000);
@@ -26,7 +26,7 @@ module.exports = {
             } else { done({ loginSuccess: false, error: err }); }
           });
         }, [], function() {
-          console.log('✅ Test user logged in for ONC 170.315(g)(9)');
+          console.log('✅ Test user logged in for ONC 170.315(g)(7)');
         });
       }
     });
@@ -52,18 +52,18 @@ module.exports = {
 
       browser.elements('css selector', 'h1, h2, main, .page-content', function(result) {
         browser.assert.ok(result.value && result.value.length > 0,
-          'ONC 170.315(g)(9) - Page loaded with content elements');
+          'ONC 170.315(g)(7) - Page loaded with content elements');
       });
 
       browser.assert.not.textContains('body', '404');
       browser.assert.not.textContains('body', 'Page not found');
       browser.assert.not.textContains('body', 'Cannot GET');
 
-      console.log('✅ Base EHR 170.315(g)(9) (Application Access - All Data Request) route accessibility test passed');
+      console.log('✅ Base EHR 170.315(g)(7) (Application Access - Patient Selection) route accessibility test passed');
     });
 
     browser
-      .saveScreenshot('tests/screenshots/base-ehr_170.315.g.9.png')
+      .saveScreenshot('tests/screenshots/base-ehr_170.315.g.7.png')
       .end();
   }
 };

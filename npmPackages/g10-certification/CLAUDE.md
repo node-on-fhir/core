@@ -1,4 +1,6 @@
-# CLAUDE.md — @node-on-fhir/reference-app
+# CLAUDE.md — @node-on-fhir/g10-certification
+
+Renamed from `@node-on-fhir/reference-app` (`npmPackages/reference-app`) on 2026-12-05. The routes (`/reference-app`, `/g10-certification`), component names and element ids are unchanged.
 
 Migrated from Atmosphere `clinical:reference-app` (2026-06-13, MIT). ONC (g)(10) reference application + certification tracking. 2 routes (`/reference-app`, `/g10-certification`, requireAuth) via workflow.json + COMPONENTS map. Self-contained client.js preserves the full export surface: `AdminDynamicRoutes`, `AdminSidebarElements`, `FooterButtons` (→ ReferenceAppFooterButtons, also wired via the default-export `footerButtons`), `FooterElements`, `MainPage` (`/` override — **named export only, not in routes**, like patient-chart-starter), `ModuleConfig`, `PatientsDirectoryButtons` (Certify → Session + Meteor.navigate to /g10-certification), `WorkflowTabs`, plus components + `ReferenceAppCollections`/`ReferenceAppUtilities`. Two settings gates preserved (`referenceApp.enabled`, `referenceApp.showInSidebar`). **Strict-mode fixes:** added the `Meteor` import (index.jsx used it as an Atmosphere global) and declared `SidebarElements` (a gate assigns to it). Kept server/index.js mainModule (imports methods.js + publications.js + startup).
 

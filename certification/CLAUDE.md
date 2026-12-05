@@ -40,7 +40,7 @@ three, or the manual lies:
 
 1. **The test** — `tdd/base_ehr/170.315.<x>.<y>.test.js` (green vs.
    `GAP(170.315.x.y)` deliberate-fail).
-2. **The dashboard** — `npmPackages/reference-app/client/ReferenceAppPage.jsx`,
+2. **The dashboard** — `npmPackages/g10-certification/client/ReferenceAppPage.jsx`,
    `BASE_EHR_TEST_STATUS` map (`green` / `gap`).
 3. **The manual** — the criterion's `\maturitylabel{...}` chapter + the
    Overview summary table Status column, rebuilt into the PDF.
@@ -190,6 +190,6 @@ bump it when the lockfile changes.
 
 - Skill: `.claude/skills/maintain-certification/SKILL.md` — the ordered refresh runbook
 - Manual: `care-commons-ehr-software-manual.tex` — Chapter 0 (config/repro), Appendices D/E (SBOM/license)
-- Dashboard: `npmPackages/reference-app/client/ReferenceAppPage.jsx`
+- Dashboard: `npmPackages/g10-certification/client/ReferenceAppPage.jsx`
 - Settings/CI: `settings/settings.honeycomb.tdd.json`, `.circleci/config.yml`
 - Inferno (external): https://inferno.healthit.gov — authoritative (g)(10) + API validation

@@ -1,4 +1,4 @@
-// packages/reference-app/client/G10CertificationPage.jsx
+// npmPackages/g10-certification/client/G10CertificationPage.jsx
 
 // React and UI components imports
 import React, { useState, useEffect } from 'react';

@@ -1,11 +1,11 @@
-// npmPackages/reference-app/tests/nightwatch/170.315.g.7.test.js
+// npmPackages/g10-certification/tests/nightwatch/170.315.a.5.test.js
 
 const testUtils = require('../../../../tests/nightwatch/honeycomb/enable_autopublish/shared-test-utils');
 
 module.exports = {
-  tags: ['base-ehr', 'onc-certification', '170.315.g.7'],
+  tags: ['base-ehr', 'onc-certification', '170.315.a.5'],
 
-  'Base EHR - 170.315(g)(7) - Application Access - Patient Selection': function (browser) {
+  'Base EHR - 170.315(a)(5) - Demographics': function (browser) {
     browser
       .url('http://localhost:3000')
       .waitForElementVisible('body', 5000);
@@ -26,17 +26,17 @@ module.exports = {
             } else { done({ loginSuccess: false, error: err }); }
           });
         }, [], function() {
-          console.log('✅ Test user logged in for ONC 170.315(g)(7)');
+          console.log('✅ Test user logged in for ONC 170.315(a)(5)');
         });
       }
     });
 
-    testUtils.navigateUrl(browser, '/smart-app-debugger');
+    testUtils.navigateUrl(browser, '/patients/new');
     browser
       .waitForElementVisible('body', 3000)
       .pause(1000);
 
-    // Skip gracefully if the route is not loaded in this build
+    // Skip gracefully if the route/package is not loaded in this build
     let routeAvailable = true;
     browser.execute(function() {
       return !!document.querySelector('#notFoundPage');
@@ -46,24 +46,24 @@ module.exports = {
 
     browser.perform(function() {
       if (!routeAvailable) {
-        console.log('⏭️  /smart-app-debugger route not available in this build. Skipping.');
+        console.log('⏭️  /patients/new route not available in this build. Skipping.');
         return;
       }
 
       browser.elements('css selector', 'h1, h2, main, .page-content', function(result) {
         browser.assert.ok(result.value && result.value.length > 0,
-          'ONC 170.315(g)(7) - Page loaded with content elements');
+          'ONC 170.315(a)(5) - Page loaded with content elements');
       });
 
       browser.assert.not.textContains('body', '404');
       browser.assert.not.textContains('body', 'Page not found');
       browser.assert.not.textContains('body', 'Cannot GET');
 
-      console.log('✅ Base EHR 170.315(g)(7) (Application Access - Patient Selection) route accessibility test passed');
+      console.log('✅ Base EHR 170.315(a)(5) (Demographics) route accessibility test passed');
     });
 
     browser
-      .saveScreenshot('tests/screenshots/base-ehr_170.315.g.7.png')
+      .saveScreenshot('tests/screenshots/base-ehr_170.315.a.5.png')
       .end();
   }
 };

@@ -15,6 +15,8 @@ test-only package that has no fixed version.
 
 ### Added
 
+- Inferno (g)(10) session report of 2026-12-05 (suite 8.1.0, PASS) in
+  `certification/inferno-reports/`, run against this release.
 - **ML-DSA signing keys** — one key per purpose (`oauth`, `auditEvent`,
   `provenance`, `clientAssertion`) loaded from `settings.private.mlDsa.keys`; new keys default to
   ML-DSA-87 and can be generated from the server-configuration page. Their
@@ -44,6 +46,10 @@ test-only package that has no fixed version.
 
 ### Changed
 
+- **`@node-on-fhir/reference-app` is now `@node-on-fhir/g10-certification`**,
+  in `npmPackages/g10-certification`. Routes, component names and element ids
+  are unchanged. Replace the old name in `EXTRA_WORKFLOWS` and run
+  `npm install` once so the new `node_modules` link is created.
 - The (g)(10) certification page keeps its open tab in the URL
   (`/g10-certification?tab=visual-inspection`), so a tab can be linked to and
   survives a reload. The Visual Inspection answers now start at Yes; review

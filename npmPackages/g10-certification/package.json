@@ -1,7 +1,7 @@
 {
-  "name": "@node-on-fhir/reference-app",
+  "name": "@node-on-fhir/g10-certification",
   "version": "0.1.0",
-  "description": "ONC (g)(10) reference application + certification tracking - migrated from packages/reference-app",
+  "description": "ONC (g)(10) reference application + certification tracking (formerly @node-on-fhir/reference-app)",
   "main": "client.js",
   "exports": {
     ".": "./client.js",
@@ -15,7 +15,7 @@
     "@mui/material": "^5.0.0",
     "@mui/icons-material": "^5.0.0"
   },
-  "keywords": ["fhir", "healthcare", "honeycomb", "reference-app", "onc", "g10", "certification"],
+  "keywords": ["fhir", "healthcare", "honeycomb", "g10-certification", "reference-app", "onc", "g10", "certification"],
   "author": "Clinical Meteor",
   "license": "MIT"
 }

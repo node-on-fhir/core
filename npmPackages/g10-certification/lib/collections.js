@@ -1,4 +1,4 @@
-// packages/reference-app/lib/collections.js
+// npmPackages/g10-certification/lib/collections.js
 
 import { Mongo } from 'meteor/mongo';
 import { Meteor } from 'meteor/meteor';

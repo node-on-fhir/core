@@ -1,4 +1,4 @@
-// packages/reference-app/lib/utilities.js
+// npmPackages/g10-certification/lib/utilities.js
 
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';

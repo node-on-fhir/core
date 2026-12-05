@@ -1,4 +1,4 @@
-// packages/reference-app/server/methods.js
+// npmPackages/g10-certification/server/methods.js
 
 import { Meteor } from 'meteor/meteor';
 import { check, Match } from 'meteor/check';
