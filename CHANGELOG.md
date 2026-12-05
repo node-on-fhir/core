@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- The server-configuration and UDAP registration pages can show the server
+  certificate's JWK again. `udapCore.getJwkFromCertificate` threw on every call
+  and returned nothing; it now reads the key with `node:crypto`, returns `n`
+  and `e` in base64url, and uses the same default `kid` as the published JWK
+  Set. The published JWK Set itself was not affected.
+
 ## [post-quantum] — 2026-12-04
 
 Meteor 3.6.2 on Node 26, a tightened signing and OAuth surface, and ML-DSA
