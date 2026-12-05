@@ -31,6 +31,11 @@ const FIELDS_CLEARED_ON_REDEMPTION = [
   'revoked_by'
 ];
 
+// The mark of a revocation, cleared whenever a new grant issues tokens: a
+// redeemed authorization code (above), or a client_credentials request the
+// client has just authenticated with its key.
+const REVOCATION_FIELDS = ['revoked_at', 'revoked_by'];
+
 function toTime(value) {
   if (value instanceof Date) {
     return value.getTime();
@@ -113,6 +118,7 @@ function checkRefresh(input) {
 module.exports = {
   CODE_LIFETIME_SECONDS,
   FIELDS_CLEARED_ON_REDEMPTION,
+  REVOCATION_FIELDS,
   codeIssueFields,
   checkCodeRedemption,
   checkRefresh
