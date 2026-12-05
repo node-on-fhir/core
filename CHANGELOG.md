@@ -3,17 +3,7 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
-
-### Fixed
-
-- The server-configuration and UDAP registration pages can show the server
-  certificate's JWK again. `udapCore.getJwkFromCertificate` threw on every call
-  and returned nothing; it now reads the key with `node:crypto`, returns `n`
-  and `e` in base64url, and uses the same default `kid` as the published JWK
-  Set. The published JWK Set itself was not affected.
-
-## [post-quantum] — 2026-12-04
+## [post-quantum] — 2026-12-05
 
 Meteor 3.6.2 on Node 26, a tightened signing and OAuth surface, and ML-DSA
 (FIPS 204, RFC 9964) signatures as an option beside the existing algorithms.
@@ -110,6 +100,11 @@ test-only package that has no fixed version.
 
 ### Fixed
 
+- The server-configuration and UDAP registration pages can show the server
+  certificate's JWK again. `udapCore.getJwkFromCertificate` threw on every call
+  and returned nothing; it now reads the key with `node:crypto`, returns `n`
+  and `e` in base64url, and uses the same default `kid` as the published JWK
+  Set. The published JWK Set itself was not affected.
 - An app the user authorizes again after revoking it gets working tokens.
   The revocation mark stayed on the client record, so every later token for
   that client was refused.
