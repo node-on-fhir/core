@@ -1135,7 +1135,11 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
               access_token: access_token,
               access_token_created_at: new Date(),
               requested_scope: scopes  // read by the resource servers (FhirAuth, BulkData)
-            }
+            },
+            // A token from this new grant must not inherit an earlier
+            // revocation left on the record (the same record holds a user's
+            // authorization of this client, which My Profile can revoke).
+            $unset: Object.fromEntries(authorizationCodeRules.REVOCATION_FIELDS.map(function(field) { return [field, '']; }))
           }
         );
         

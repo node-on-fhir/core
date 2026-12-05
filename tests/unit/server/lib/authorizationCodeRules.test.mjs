@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const {
   CODE_LIFETIME_SECONDS,
   FIELDS_CLEARED_ON_REDEMPTION,
+  REVOCATION_FIELDS,
   codeIssueFields,
   checkCodeRedemption,
   checkRefresh
@@ -52,6 +53,8 @@ test('redeeming a code from a new authorization clears an earlier revocation', f
   for (const field of ['revoked_at', 'revoked_by']) {
     assert.ok(FIELDS_CLEARED_ON_REDEMPTION.includes(field), field);
   }
+  // The client_credentials grant clears the same mark, and nothing else.
+  assert.deepEqual(REVOCATION_FIELDS, ['revoked_at', 'revoked_by']);
 });
 
 test('checkCodeRedemption: lifetime', async function(t) {
