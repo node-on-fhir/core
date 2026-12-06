@@ -603,9 +603,12 @@ class WorkflowParserPlugin {
     // correct contents regardless of which process wins. Re-throw anything else.
     if (fs.existsSync(publicWorkflowsDir)) {
       try {
-        fs.rmSync(publicWorkflowsDir, { recursive: true, force: true });
+        // maxRetries/retryDelay ride out transient Windows file locks (the same
+        // race surfaces there as EPERM/EBUSY rather than ENOTEMPTY).
+        fs.rmSync(publicWorkflowsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       } catch (err) {
-        if (err.code !== 'ENOTEMPTY' && err.code !== 'ENOENT') {
+        const raceCodes = ['ENOTEMPTY', 'ENOENT', 'EPERM', 'EBUSY'];
+        if (raceCodes.indexOf(err.code) === -1) {
           throw err;
         }
         console.warn('[WorkflowParser] public/workflows clean skipped (concurrent build race):', err.code);
