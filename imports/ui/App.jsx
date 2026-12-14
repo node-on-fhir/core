@@ -1846,7 +1846,10 @@ export function App(props){
   const HeaderComponent = useOverridableComponent('Header', Header);
   const FooterComponent = useOverridableComponent('Footer', Footer);
 
-  let renderContents = <div { ...otherProps } style={{height: '100vh', display: 'flex', flexDirection: 'column'}}>
+  // --app-height is 100dvh where the browser supports it (client/main.css), so
+  // the shell fits the VISIBLE viewport on phones and tablets, whose 100vh is
+  // taller than the screen while the browser toolbars are showing.
+  let renderContents = <div { ...otherProps } style={{height: 'var(--app-height, 100vh)', display: 'flex', flexDirection: 'column'}}>
     { helmet }
     <div id='primaryFlexPanel' style={{height: '100%', display: 'flex', flexDirection: 'column'}}>
       <SkipLink />

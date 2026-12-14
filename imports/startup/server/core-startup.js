@@ -321,9 +321,12 @@ function setupSecurityHeaders() {
     }
     
     // Permissions Policy — camera=(self): the add-a-device UDI barcode scanner
-    // (implantable-devices package) needs same-origin camera access;
-    // geolocation/microphone stay disabled.
-    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=(self)');
+    // (implantable-devices package) needs same-origin camera access.
+    // Geolocation stays disabled. The microphone stays disabled unless a
+    // deployment opts in with settings.private.permissionsPolicy.microphone =
+    // "self" (needed for video visits); any other value keeps it blocked.
+    const microphonePolicy = get(Meteor, 'settings.private.permissionsPolicy.microphone') === 'self' ? '(self)' : '()';
+    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=' + microphonePolicy + ', camera=(self)');
     
     next();
   });

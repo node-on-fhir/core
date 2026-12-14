@@ -37,6 +37,7 @@ import { PractitionerRoles } from '../../lib/schemas/SimpleSchemas/PractitionerR
 import { OAuthClients } from '../../collections/OAuthClients';
 
 import { notify } from '/imports/lib/notify.js';
+import WorkflowRegistry from '/imports/lib/WorkflowRegistry.js';
 
 import { buildProfileVars, PROFILE_STATIC_CSS } from '../profile/profileVars.js';
 import { computeProfileCompletion } from '../profile/completionModel.js';
@@ -601,9 +602,14 @@ function MyProfilePage(props) {
     { id: 'section-documents', label: 'Scanned documents', count: scannedDocumentsList.length, hasData: scannedDocumentsList.length > 0 },
     { id: 'section-genomics', label: 'Genomics', count: molecularSequencesList.length, hasData: molecularSequencesList.length > 0 },
     { id: 'section-apps', label: 'Authorized apps', count: patientAuthorizations.length, hasData: patientAuthorizations.length > 0 },
-    { id: 'section-terminology', label: 'Terminology', count: terminologyCount, hasData: terminologyCount > 0 },
-    { id: 'section-danger', label: 'Danger area', danger: true }
-  ].filter(Boolean);
+    { id: 'section-terminology', label: 'Terminology', count: terminologyCount, hasData: terminologyCount > 0 }
+  ].filter(Boolean).concat(
+    // Cards contributed by workflow packages (default-export `profileCards`)
+    WorkflowRegistry.getProfileCards().map(function(card) {
+      return { id: 'section-' + card.id, label: card.label, hasData: true };
+    }),
+    [{ id: 'section-danger', label: 'Danger area', danger: true }]
+  );
 
   // ── Card blocks (shared between scroll & grid modes) ───────────────────
 
@@ -881,6 +887,17 @@ function MyProfilePage(props) {
         <TerminologyCard user={currentUser} patientId={userPatientId} />
       </Box>
     );
+
+    // Cards contributed by workflow packages. Each package owns its card's
+    // content and data; the page only places it and hands over who is signed in.
+    WorkflowRegistry.getProfileCards().forEach(function(card) {
+      const ContributedCard = card.component;
+      cards.push(
+        <Box key={'contributed-' + card.id} id={'section-' + card.id} data-profile-card-source={card.workflowName}>
+          <ContributedCard user={currentUser} patientId={userPatientId} practitionerId={userPractitionerId} />
+        </Box>
+      );
+    });
 
     if (isAdmin) {
       cards.push(<AdministrationCard key="admin" />);
