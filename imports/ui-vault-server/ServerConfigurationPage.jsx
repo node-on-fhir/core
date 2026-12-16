@@ -927,6 +927,43 @@ function ServerConfigurationPage(props){
     return Session.get('currentUser');
   }, []);
 
+  // "Signed in as" banner: shown when the app chrome (and with it the usual
+  // sign-out control) is hidden, as on full-screen landing deployments.
+  const navbarsHidden = useTracker(function(){
+    return Session.get('displayNavbars') === false;
+  }, []);
+  const signedInUserId = useTracker(function(){
+    return Meteor.userId();
+  }, []);
+  const [operatorIdentity, setOperatorIdentity] = useState(null);
+  useEffect(function(){
+    let cancelled = false;
+    if(!signedInUserId){
+      setOperatorIdentity(null);
+      return undefined;
+    }
+    Meteor.rpc('serverConfiguration.checkAccess', {}).then(function(result){
+      if(!cancelled){
+        setOperatorIdentity(result);
+      }
+    }).catch(function(error){
+      console.warn('[ServerConfigurationPage] Could not read the signed-in identity:', get(error, 'message'));
+      if(!cancelled){
+        setOperatorIdentity(null);
+      }
+    });
+    return function(){ cancelled = true; };
+  }, [signedInUserId]);
+
+  function handleSignOut(){
+    Meteor.logout(function(error){
+      if(error){
+        console.warn('[ServerConfigurationPage] Sign out failed:', get(error, 'message'));
+      }
+      navigate('/');
+    });
+  }
+
   let subscriptionChannelResourceType = useTracker(function(){
     return Session.get('SubscriptionChannelResourceType');
   }, []);
@@ -1894,6 +1931,22 @@ function ServerConfigurationPage(props){
     <div id='ServerConfigurationPage' style={{height: window.innerHeight, overflow: "auto", paddingBottom: '128px', paddingTop: '20px'}} >
 
       <Container maxWidth="lg" style={{paddingBottom: '80px'}}>
+        {navbarsHidden && signedInUserId && (
+          <Alert
+            id="serverConfigurationSignedInBanner"
+            severity="info"
+            sx={{ mb: 3 }}
+            action={
+              <Button id="serverConfigurationSignOutButton" color="inherit" size="small" onClick={handleSignOut}>
+                Sign out
+              </Button>
+            }
+          >
+            Signed in as <strong>{get(operatorIdentity, 'username') || 'administrator'}</strong>
+            {get(operatorIdentity, 'roles', []).length > 0 ? ' (' + get(operatorIdentity, 'roles', []).join(', ') + ')' : ''}.
+            Sign out when you have finished configuring this server.
+          </Alert>
+        )}
         <Grid container spacing={3}>
           <Grid item xs={2}>
             <Tabs

@@ -46,6 +46,7 @@ import CdsHooksDebugger from './CdsHooksDebugger.jsx';
 
 import NoPatientSelectedCard from './components/NoPatientSelectedCard.jsx';
 import AuthGuard from './guards/AuthGuard.jsx';
+import AdminGuard from './guards/AdminGuard.jsx';
 import PatientGuard from './guards/PatientGuard.jsx';
 import DataGuard from './guards/DataGuard.jsx';
 import AmbianceZone from './guards/AmbianceZone.jsx';
@@ -719,32 +720,38 @@ let dynamicRoutes = [
     element: <SmartLauncher />
   }, {
     path: "/smart-launcher-debugger",
-    element: <SmartLaunchDebugger />
+    element: <SmartLaunchDebugger />,
+    requireAdmin: true
   }, {
     path: "/smart-sample-app",
     element: <SmartSampleApp />
   }, {
     path: "/smart-app-debugger",
-    element: <SmartAppDebugger />
+    element: <SmartAppDebugger />,
+    requireAdmin: true
   }, {
     path: "/backend-auth",
-    element: <BackendAuthPage />
+    element: <BackendAuthPage />,
+    requireAdmin: true
   }, {
     path: "/theming",
     element: <ThemingPage />
   }, {
     path: "/cds-hooks-debugger",
-    element: <CdsHooksDebugger />
+    element: <CdsHooksDebugger />,
+    requireAdmin: true
   }, {
     path: "/patient-quickchart",
     element: <PatientQuickChart />,
     requirePatient: true
   }, {
     path: "/server-configuration",
-    element: <ServerConfigurationPage />
+    element: <ServerConfigurationPage />,
+    requireAdmin: true
   }, {
     path: "/udap-registration",
-    element: <UdapRegistrationPage />
+    element: <UdapRegistrationPage />,
+    requireAdmin: true
   }, {
     path: "/oauth-clients",
     element: <OAuthClientsPage />,
@@ -1359,6 +1366,7 @@ if (defaultRoutePath && defaultRoutePath !== '/') {
         ...dynamicRoutes[rootIndex],
         element: matchingRoute.element,
         requireAuth: matchingRoute.requireAuth || dynamicRoutes[rootIndex].requireAuth || false,
+        requireAdmin: matchingRoute.requireAdmin || dynamicRoutes[rootIndex].requireAdmin || false,
         requirePatient: matchingRoute.requirePatient || dynamicRoutes[rootIndex].requirePatient || false
       };
     } else {
@@ -1366,6 +1374,7 @@ if (defaultRoutePath && defaultRoutePath !== '/') {
         path: '/',
         element: matchingRoute.element,
         requireAuth: matchingRoute.requireAuth || false,
+        requireAdmin: matchingRoute.requireAdmin || false,
         requirePatient: matchingRoute.requirePatient || false
       });
     }
@@ -2043,7 +2052,10 @@ function StyledMainRouter(props){
         if (route.requirePatient) {
           element = <PatientGuard>{element}</PatientGuard>;
         }
-        if (route.requireAuth) {
+        if (route.requireAdmin) {
+          // Admin or sysadmin only; covers the signed-out case itself.
+          element = <AdminGuard>{element}</AdminGuard>;
+        } else if (route.requireAuth) {
           element = <AuthGuard>{element}</AuthGuard>;
         }
         return <Route key={index} path={route.path} element={element} />;

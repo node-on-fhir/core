@@ -15,8 +15,32 @@ import { get, set } from 'lodash';
 import { ServerConfiguration } from '/imports/lib/schemas/SimpleSchemas/ServerConfiguration';
 import { DEMOGRAPHIC_POLICY_DEFAULTS } from '/imports/lib/MedicalPolicies';
 import mlDsaKeys from '/server/lib/mlDsaKeys.js';
-import { requireSigningRole } from '/server/lib/requireSigningRole.js';
+import { requireSigningRole, userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
 import { describeSigningAlgorithms, setSigningAlgorithm } from '/server/lib/signingAlgorithmStore.js';
+
+// Tells the client whether the caller may open the server configuration page
+// (admin or sysadmin). Answers for signed-out callers too, so the route guard
+// can show the right fallback; the methods below enforce the role themselves.
+Meteor.ServerMethods.define('serverConfiguration.checkAccess', {
+  description: 'Report whether the caller is signed in and holds the admin or sysadmin role, with their own username and roles',
+  phi: false,
+  requireAuth: false,
+  schemaObject: { type: 'object', additionalProperties: false }
+}, async function(params, context){
+  const userId = get(context, 'userId');
+  if(!userId){
+    return { signedIn: false, administrator: false };
+  }
+  const user = await Meteor.users.findOneAsync({ _id: userId }, { fields: { username: 1, emails: 1, roles: 1 } });
+  const roles = get(user, 'roles', []);
+  return {
+    signedIn: true,
+    administrator: await userIsAdminOrSysadmin(userId),
+    // For the page's "signed in as" banner; the caller's own account only.
+    username: get(user, 'username') || get(user, 'emails.0.address') || null,
+    roles: Array.isArray(roles) ? roles.filter(function(role){ return typeof role === 'string'; }) : []
+  };
+});
 
 // Which algorithm each signing flow uses now, and what it could be switched
 // to. Admin or sysadmin.
@@ -98,10 +122,11 @@ Meteor.ServerMethods.define('serverConfiguration.generateMlDsaKeys', {
 // (configType 'medicalPolicies') and published so the client resolves them over
 // the settings baseline via MedicalPolicies.getDemographicPolicy(override).
 Meteor.ServerMethods.define('serverConfiguration.saveMedicalPolicies', {
-  description: 'Save runtime demographic-display policy overrides',
+  description: 'Save runtime demographic-display policy overrides (admin or sysadmin)',
   phi: false,
   schemaObject: { type: 'object' }   // whitelisted field-by-field below
 }, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.saveMedicalPolicies');
   const policy = params;
 
   // Whitelist to the known demographic-display flags; coerce to booleans.
@@ -143,8 +168,9 @@ Meteor.ServerMethods.define('serverConfiguration.getMedicalPolicies', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.saveX509Keys', {
-  description: 'Persist the settings-provided x509 key material to the database'
+  description: 'Persist the settings-provided x509 key material to the database (admin or sysadmin)'
 }, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.saveX509Keys');
   let x509 = get(Meteor, 'settings.private.x509');
   if(!x509){
     throw new Meteor.Error('no-keys', 'No x509 keys found in Meteor.settings.private.x509');
@@ -192,10 +218,11 @@ Meteor.ServerMethods.define('serverConfiguration.saveX509Keys', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.loadX509Keys', {
-  description: 'Hydrate Meteor.settings x509 material from the stored database copy'
+  description: 'Hydrate Meteor.settings x509 material from the stored database copy (admin or sysadmin)'
   // Pre-migration this method had NO auth guard (latent bug — it mutates
   // in-memory settings). requireAuth now applies (default true).
 }, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.loadX509Keys');
   let storedConfig = await ServerConfiguration.findOneAsync({ configType: 'x509' });
   if(!storedConfig || !storedConfig.data){
     context.log.info('No stored x509 keys found');
@@ -278,7 +305,7 @@ Meteor.ServerMethods.define('serverConfiguration.hasServerKeys', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.saveGeneratedX509Keys', {
-  description: 'Validate and persist a generated x509 key pair (settings + database)',
+  description: 'Validate and persist a generated x509 key pair (settings + database; admin or sysadmin)',
   positionalParams: ['publicKeyText', 'privateKeyText'],
   schemaObject: {
     type: 'object',
@@ -286,6 +313,7 @@ Meteor.ServerMethods.define('serverConfiguration.saveGeneratedX509Keys', {
     required: ['publicKeyText', 'privateKeyText']
   }
 }, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.saveGeneratedX509Keys');
   // Parse JSON-stringified PEM if needed
   let publicPem = params.publicKeyText;
   let privatePem = params.privateKeyText;
@@ -355,7 +383,7 @@ Meteor.ServerMethods.define('serverConfiguration.saveGeneratedX509Keys', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.saveGeneratedCert', {
-  description: 'Validate and persist a generated x509 certificate (settings + database)',
+  description: 'Validate and persist a generated x509 certificate (settings + database; admin or sysadmin)',
   positionalParams: ['certPem'],
   schemaObject: {
     type: 'object',
@@ -363,6 +391,7 @@ Meteor.ServerMethods.define('serverConfiguration.saveGeneratedCert', {
     required: ['certPem']
   }
 }, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.saveGeneratedCert');
   // Parse JSON-stringified PEM if needed
   let cert = params.certPem;
   try {
@@ -410,7 +439,7 @@ Meteor.ServerMethods.define('serverConfiguration.saveGeneratedCert', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.fetchRemoteUdapMetadata', {
-  description: 'Fetch .well-known/udap metadata from a remote FHIR server',
+  description: 'Fetch .well-known/udap metadata from a remote FHIR server (admin or sysadmin)',
   positionalParams: ['fhirServerUrl'],
   schemaObject: {
     type: 'object',
@@ -418,6 +447,7 @@ Meteor.ServerMethods.define('serverConfiguration.fetchRemoteUdapMetadata', {
     required: ['fhirServerUrl']
   }
 }, async function(params, context){
+  await requireSigningRole(context, 'serverConfiguration.fetchRemoteUdapMetadata');
   // Normalize URL: strip trailing slash
   let baseUrl = params.fhirServerUrl.replace(/\/+$/, '');
   let udapUrl = baseUrl + '/.well-known/udap';
