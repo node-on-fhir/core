@@ -189,6 +189,13 @@ module.exports = defineConfig(Meteor => {
     config.resolve.alias['@workflows'] = path.resolve(__dirname, 'imports/workflows');
     config.resolve.alias['global'] = path.resolve(__dirname, 'workflows', 'rspack.globals.js');
 
+    // @stream-io/node-sdk (a dependency of the optional Stream video provider)
+    // has an import() of an optional add-on for OpenAI realtime calls, inside
+    // a try/catch. The add-on is not installed and not used, but rspack fails
+    // the server build on the unresolved import. `false` resolves it to an
+    // empty module; it has no effect when the SDK is not installed.
+    config.resolve.alias['@stream-io/openai-realtime-api'] = false;
+
     // Tell Rspack that the global scope object for the server bundle is Node's
     // `global`.  This is the server-side counterpart of the client's
     // `globalObject: 'self'` (line 66).  Without this, the CJS2 wrapper that
