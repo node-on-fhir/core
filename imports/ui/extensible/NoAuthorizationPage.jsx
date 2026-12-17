@@ -166,9 +166,10 @@ export default function NoAuthorizationPage(props) {
   }
 
   // Copyright line is settings-driven (deployments brand themselves);
-  // falls back to the current year + app title.
+  // falls back to the current year + app title. Strip any trailing period so
+  // templates appending "." don't render "Inc..".
   const copyrightString = get(Meteor, 'settings.public.copyright',
-    '© ' + new Date().getFullYear() + ' ' + appTitle);
+    '© ' + new Date().getFullYear() + ' ' + appTitle).replace(/\.+$/, '');
 
   const lockIconSize = !upMd ? 120 : 180;
   const lockIconInnerSize = !upMd ? 60 : 80;

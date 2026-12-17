@@ -32,21 +32,32 @@ function TilePaper({ filled, children }) {
     <Paper
       variant="outlined"
       sx={function(theme) {
+        const isDark = theme.palette.mode === 'dark';
         return {
           p: 3,
           height: '100%',
           width: '100%',
           textAlign: 'left',
+          transition: 'background-color 150ms ease, border-color 150ms ease',
           bgcolor: filled
-            // Dark mode: a muted bone — full #D9D2BF reads too hot against
-            // the dark page; buttons keep the bright bone, the tile doesn't.
-            ? (theme.palette.mode === 'dark' ? '#A8A18D' : 'primary.main')
+            // Dark mode: warm dark stone with a bone border + bone icon badge
+            // instead of a full light-filled card that glares on the dark canvas.
+            ? (isDark ? '#302E28' : 'primary.main')
             // Lifted a step above the card surface so the tile reads as a
             // tile in dark mode (paper-on-paper vanishes at #1E1E1E/#141414)
-            : (theme.palette.mode === 'dark' ? '#2A2A27' : '#FFFFFF'),
-          color: filled ? 'primary.contrastText' : 'text.primary',
-          borderColor: filled ? 'transparent' : undefined,
-          '&:hover': { borderColor: 'primary.main' }
+            : (isDark ? '#2A2A27' : '#FFFFFF'),
+          color: filled
+            ? (isDark ? 'text.primary' : 'primary.contrastText')
+            : 'text.primary',
+          borderColor: filled
+            ? (isDark ? 'rgba(217, 210, 191, 0.42)' : 'transparent')
+            : undefined,
+          '&:hover': {
+            borderColor: 'primary.main',
+            bgcolor: filled
+              ? (isDark ? '#38352E' : 'primary.main')
+              : (isDark ? '#30302C' : '#FFFFFF')
+          }
         };
       }}
     >
@@ -60,6 +71,7 @@ export function LandingDoors({ lastUser, forget, signInPath, signUpPath, appTitl
 
   const tagline = get(Meteor, 'settings.public.landing.tagline',
     'Early access · Clinical workstation on FHIR');
+  const passkeysEnabled = Boolean(get(Meteor, 'settings.public.features.passkeys', false));
 
   function continueAs() {
     // Passkeys are feature-flagged off → open the card in password with the
@@ -85,16 +97,27 @@ export function LandingDoors({ lastUser, forget, signInPath, signUpPath, appTitl
             >
               <TilePaper filled>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                  <Box sx={{
-                    width: 44, height: 44, borderRadius: 1, flexShrink: 0,
-                    bgcolor: 'rgba(20,20,19,0.85)', color: '#D9D2BF',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center'
+                  <Box sx={function(theme) {
+                    const isDark = theme.palette.mode === 'dark';
+                    return {
+                      width: 44, height: 44, borderRadius: 1, flexShrink: 0,
+                      bgcolor: isDark ? 'primary.main' : 'rgba(20,20,19,0.85)',
+                      color: isDark ? 'primary.contrastText' : '#D9D2BF',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center'
+                    };
                   }}>
                     <AddIcon />
                   </Box>
                   <Box sx={{ minWidth: 0 }}>
                     <Typography sx={{ fontWeight: 600, fontSize: 14 }}>I'm new here</Typography>
-                    <Typography sx={{ opacity: 0.8, fontSize: 12 }} noWrap>
+                    <Typography
+                      sx={function(theme) {
+                        return theme.palette.mode === 'dark'
+                          ? { color: 'text.secondary', fontSize: 12 }
+                          : { opacity: 0.8, fontSize: 12 };
+                      }}
+                      noWrap
+                    >
                       Create an account in under a minute
                     </Typography>
                   </Box>
@@ -118,7 +141,7 @@ export function LandingDoors({ lastUser, forget, signInPath, signUpPath, appTitl
                   <Box sx={{ minWidth: 0 }}>
                     <Typography sx={{ fontWeight: 600, fontSize: 14 }}>I have an account</Typography>
                     <Typography color="text.secondary" sx={{ fontSize: 12 }} noWrap>
-                      Sign in with email or passkey
+                      {passkeysEnabled ? 'Sign in with email or passkey' : 'Sign in with email and password'}
                     </Typography>
                   </Box>
                 </Box>
@@ -150,11 +173,15 @@ export function LandingDoors({ lastUser, forget, signInPath, signUpPath, appTitl
         >
           <TilePaper filled>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Box sx={{
-                width: 48, height: 48, borderRadius: 1,
-                bgcolor: 'rgba(20,20,19,0.85)', color: '#D9D2BF',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontWeight: 600
+              <Box sx={function(theme) {
+                const isDark = theme.palette.mode === 'dark';
+                return {
+                  width: 48, height: 48, borderRadius: 1, flexShrink: 0,
+                  bgcolor: isDark ? 'primary.main' : 'rgba(20,20,19,0.85)',
+                  color: isDark ? 'primary.contrastText' : '#D9D2BF',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontWeight: 600
+                };
               }}>
                 {lastUser.initials}
               </Box>
@@ -162,11 +189,19 @@ export function LandingDoors({ lastUser, forget, signInPath, signUpPath, appTitl
                 <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
                   Continue as {lastUser.displayName}
                 </Typography>
-                <Typography sx={{ opacity: 0.8, fontSize: 12 }}>
+                <Typography sx={function(theme) {
+                  return theme.palette.mode === 'dark'
+                    ? { color: 'text.secondary', fontSize: 12 }
+                    : { opacity: 0.8, fontSize: 12 };
+                }}>
                   {lastUser.email} · passphrase
                 </Typography>
               </Box>
-              <LockOutlinedIcon sx={{ opacity: 0.7 }} />
+              <LockOutlinedIcon sx={function(theme) {
+                return theme.palette.mode === 'dark'
+                  ? { color: 'text.secondary' }
+                  : { opacity: 0.7 };
+              }} />
             </Box>
           </TilePaper>
         </ButtonBase>
