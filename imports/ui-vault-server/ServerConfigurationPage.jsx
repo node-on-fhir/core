@@ -759,6 +759,32 @@ function ServerConfigurationPage(props){
   let [ keysGeneratedNotSaved, setKeysGeneratedNotSaved ] = useState(false);
   let [ savingGeneratedKeys, setSavingGeneratedKeys ] = useState(false);
   let [ certGeneratedNotSaved, setCertGeneratedNotSaved ] = useState(false);
+
+  // Subject name for the generated certificate. Common Name starts as this
+  // server's host name; the rest are for the operator to fill in.
+  let [ certSubject, setCertSubject ] = useState(function(){
+    let hostname = '';
+    try {
+      hostname = new URL(Meteor.absoluteUrl()).hostname;
+    } catch(urlError){
+      console.warn('[ServerConfigurationPage] Could not read the host name from the root URL');
+    }
+    return {
+      commonName: hostname,
+      organization: '',
+      organizationalUnit: '',
+      locality: '',
+      state: '',
+      country: 'US'
+    };
+  });
+  let [ generatingCert, setGeneratingCert ] = useState(false);
+
+  function handleCertSubjectChange(field, value){
+    setCertSubject(function(current){
+      return Object.assign({}, current, { [field]: value });
+    });
+  }
   let [ savingCert, setSavingCert ] = useState(false);
 
   // Medical Policies (demographic-display overrides) — seeded from the settings
@@ -1161,23 +1187,29 @@ function ServerConfigurationPage(props){
     }
   }
 
-  function handleGenerateCert(){
-    console.log("Generating certificate...");
-
-    // rpc-migration: ddp-straggler
-    Meteor.call('generateCertificate', function(error, certificatePem){
-      if(error){
-        console.error('error', error);
-        setCopyMessage("Error generating certificate: " + error.reason);
+  async function handleGenerateCert(){
+    setGeneratingCert(true);
+    try {
+      const certificatePem = await Meteor.rpc('udapCore.generateCertificate', certSubject);
+      if(certificatePem){
+        setPublicCertPem(certificatePem);
+        setCertGeneratedNotSaved(true);
+        setCopyMessage("Certificate generated. Review it, then save it to the server.");
+        setSnackbarSeverity('success');
+        setCopySuccess(true);
+      } else {
+        setCopyMessage("No certificate was generated: the server has no key pair yet.");
         setSnackbarSeverity('error');
         setCopySuccess(true);
       }
-      if(certificatePem){
-        console.log('certificatePem', certificatePem)
-        setPublicCertPem(certificatePem);
-        setCertGeneratedNotSaved(true);
-      }
-    })
+    } catch(error){
+      console.error('[ServerConfigurationPage] Error generating cert:', get(error, 'message'));
+      setCopyMessage("Error generating certificate: " + (error.reason || error.message));
+      setSnackbarSeverity('error');
+      setCopySuccess(true);
+    } finally {
+      setGeneratingCert(false);
+    }
   }
   async function handleSaveGeneratedCert(){
     setSavingCert(true);
@@ -1590,15 +1622,16 @@ function ServerConfigurationPage(props){
   let isDisabled = true;
 
 
-  if(!serverHasPublicCert){
+  {
     generateCertButton = <Box>
       <Button
+        id="generateCertButton"
         variant="contained"
         color="primary"
-        onClick={handleGenerateCert.bind(this)}
-        disabled={keysGeneratedNotSaved || (!serverHasPublicKey && !serverHasPrivateKey)}
+        onClick={handleGenerateCert}
+        disabled={generatingCert || keysGeneratedNotSaved || (!serverHasPublicKey && !serverHasPrivateKey)}
         style={{marginRight: '10px'}}
-      >Generate Cert</Button>
+      >{generatingCert ? 'Generating...' : (serverHasPublicCert ? 'Regenerate Cert' : 'Generate Cert')}</Button>
       {certGeneratedNotSaved && (
         <Button
           variant="contained"
@@ -1623,9 +1656,53 @@ function ServerConfigurationPage(props){
     </Box>
   }
 
-  generateCertElems.push(<Card key={Random.id()} margin={20} style={{width: '100%', fontSize: '80%'}}  >
+  // What the certificate will carry as Subject Alternative Names: derived from
+  // this server's ROOT_URL on the server, shown here so the operator can check it.
+  const certRootUrl = Meteor.absoluteUrl().replace(/\/+$/, '');
+  const certSubjectFields = [
+    { key: 'commonName', label: 'Common Name (CN)', placeholder: 'fhir.example.org', maxLength: 64, xs: 12, sm: 6,
+      helperText: "The server's fully qualified domain name, without https://. Defaults to this server's host name." },
+    { key: 'organization', label: 'Organization (O)', placeholder: 'Example Health, Inc.', maxLength: 64, xs: 12, sm: 6,
+      helperText: 'Legal name of the organization that operates this server, as registered.' },
+    { key: 'organizationalUnit', label: 'Organizational Unit (OU)', placeholder: 'Interoperability', maxLength: 64, xs: 12, sm: 6,
+      helperText: 'Department or team responsible for the server. Optional.' },
+    { key: 'locality', label: 'Locality (L)', placeholder: 'Chicago', maxLength: 128, xs: 12, sm: 6,
+      helperText: 'City or town where the organization is located.' },
+    { key: 'state', label: 'State or Province (ST)', placeholder: 'Illinois', maxLength: 128, xs: 12, sm: 6,
+      helperText: 'Full name of the state or province, not the abbreviation.' },
+    { key: 'country', label: 'Country (C)', placeholder: 'US', maxLength: 2, xs: 12, sm: 6,
+      helperText: 'Two-letter ISO 3166 country code, for example US, CA or GB.' }
+  ];
+
+  // Stable key: this card holds text inputs, and a changing key would remount
+  // it (and drop focus) on every keystroke.
+  generateCertElems.push(<Card key="generateCertCard" margin={20} style={{width: '100%', fontSize: '80%'}}  >
     <CardHeader title="Generate Cert" subheader="Generate an X.509 self-signed certificate from the server keys." />
     <CardContent >
+      <Alert severity="info" sx={{ mb: 2 }}>
+        The certificate's Subject Alternative Names come from this server's ROOT_URL:{' '}
+        <code>{certRootUrl}/baseR4</code> (the FHIR base URL that UDAP clients match), <code>{certRootUrl}</code> and the host name.
+        The fields below set the certificate's subject, which is also its issuer because it is self-signed.
+        Blank fields are left out.
+      </Alert>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
+        {certSubjectFields.map(function(field){
+          return <Grid item xs={field.xs} sm={field.sm} key={field.key}>
+            <TextField
+              id={'certSubject-' + field.key}
+              label={field.label}
+              placeholder={field.placeholder}
+              helperText={field.helperText}
+              value={certSubject[field.key]}
+              onChange={function(event){ handleCertSubjectChange(field.key, event.target.value); }}
+              inputProps={{ maxLength: field.maxLength }}
+              InputLabelProps={{ shrink: true }}
+              size="small"
+              fullWidth
+            />
+          </Grid>;
+        })}
+      </Grid>
       <TextField
         label="Public Cert"
         fullWidth={true}

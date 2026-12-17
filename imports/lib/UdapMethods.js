@@ -6,7 +6,7 @@ import signingRole from '/server/lib/signingRole.js';
 import clientAssertionTargets from '/server/lib/clientAssertionTargets.js';
 import clientAssertionSigning from '/server/lib/clientAssertionSigning.js';
 import { getMlDsaSigningKey } from '/server/lib/mlDsaKeyStore.js';
-import certificateSigning from '/server/lib/certificateSigning.js';
+import selfSignedCertificate from '/server/lib/selfSignedCertificate.js';
 import certificateJwk from '/server/lib/certificateJwk.js';
 import { assertSafeOutboundUrl, safeOutboundFetch } from '/imports/lib/outboundUrlPolicy.js';
 import { requireSigningRole } from '/server/lib/requireSigningRole.js';
@@ -457,57 +457,42 @@ if(Meteor.isServer){
             console.log("--------------------------------------------------------------")
             return get(decodedCertificate, 'issuer', null);
         },
-        generateCertificate: function(){
-            console.log("Generate certificate...")
-
+        // Self-signed certificate for the server's own key pair. Subject
+        // Alternative Names come from the server's ROOT_URL (the FHIR base
+        // URL first: UDAP matches it against the metadata `iss`); the subject
+        // name fields come from the operator. See server/lib/selfSignedCertificate.js.
+        generateCertificate: function(subject){
             let privateKeyPem = get(Meteor, 'settings.private.x509.privateKey');
             let publicKeyPem = get(Meteor, 'settings.private.x509.publicKey');
 
-            if(privateKeyPem){
-
-                let privateKey = pki.privateKeyFromPem(privateKeyPem)
-                let publicKey = pki.publicKeyFromPem(publicKeyPem)
-
-                var certificatePem = "";
-
-                let cert = pki.createCertificate();
-
-                cert.publicKey = publicKey;
-                cert.serialNumber = '01';
-                cert.validity.notBefore = new Date();
-                cert.validity.notAfter.setFullYear(cert.validity.notBefore.getFullYear() + 1);
-
-                var attrs = [{
-                    name: 'commonName',
-                    value: 'example.org' // QWERTY - removed domain
-                    }, {
-                    name: 'countryName',
-                    value: 'US'
-                    }, {
-                    shortName: 'ST',
-                    value: 'Illinois'
-                    }, {
-                    name: 'localityName',
-                    value: 'Chicago'
-                    }, {
-                    name: 'organizationName',
-                    value: 'Example Organization' // QWERTY - removed organizationName
-                    }, {
-                    shortName: 'OU',
-                    value: 'EXAMPLE' // QWERTY - removed OU
-                }];
-                // cert.setSubject(attrs);
-                cert.setIssuer(attrs);
-                // SHA-256, not forge's SHA-1 default.
-                certificateSigning.signCertificateSha256(cert, privateKey);
-
-                certificatePem = pki.certificateToPem(cert);
-                log.info('certificate generated from the server key pair');
-            } else {
-                log.error('certificate not generated: no key configured', { setting: 'settings.private.x509' });
+            if(!privateKeyPem || !publicKeyPem){
+                log.error('certificate not generated: no key pair configured', { setting: 'settings.private.x509' });
+                return "";
             }
 
-            return certificatePem;
+            let built;
+            try {
+                built = selfSignedCertificate.buildSelfSignedCertificate({
+                    privateKeyPem: privateKeyPem,
+                    publicKeyPem: publicKeyPem,
+                    rootUrl: Meteor.absoluteUrl(),
+                    fhirPath: get(Meteor, 'settings.private.fhir.fhirPath', 'baseR4'),
+                    subject: subject
+                });
+            } catch (buildError) {
+                if (buildError.code === 'invalid-certificate-request') {
+                    log.warn('certificate not generated: request refused', { reason: buildError.message });
+                    throw new Meteor.Error('invalid-certificate-request', buildError.message);
+                }
+                throw buildError;
+            }
+
+            log.info('certificate generated from the server key pair', {
+                subject: built.subject,
+                subjectAltNames: built.subjectAltNames,
+                notAfter: built.notAfter
+            });
+            return built.certificatePem;
         },
     };
 
@@ -698,12 +683,25 @@ if(Meteor.isServer){
     });
 
     ServerMethods.define('udapCore.generateCertificate', {
-        description: 'Generate a self-signed x509 certificate from the configured server key pair',
+        description: 'Generate a self-signed x509 certificate from the configured server key pair; SAN from the server root URL, subject from the supplied name fields (admin or sysadmin)',
         aliases: aliasIfFree('generateCertificate'),
         // Mints a certificate from the server key: signed-in admin or sysadmin only.
-        requireAuth: true
+        requireAuth: true,
+        phi: false,
+        schemaObject: {
+            type: 'object',
+            properties: {
+                commonName: { type: 'string', maxLength: 64 },
+                organization: { type: 'string', maxLength: 64 },
+                organizationalUnit: { type: 'string', maxLength: 64 },
+                locality: { type: 'string', maxLength: 128 },
+                state: { type: 'string', maxLength: 128 },
+                country: { type: 'string', maxLength: 2 }
+            },
+            additionalProperties: false
+        }
     }, async function(params, context){
         await requireSigningRole(context, 'udapCore.generateCertificate');
-        return __udapMethods.generateCertificate();
+        return __udapMethods.generateCertificate(params || {});
     });
 }

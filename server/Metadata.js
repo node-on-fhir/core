@@ -621,8 +621,11 @@ const MetadataServerMethods = {
       "resourceType": "UdapMetadata",
       "x5c": [],
       "udap_versions_supported": ["1"],
-      "udap_certifications_supported": [Meteor.absoluteUrl() + "udap/profiles/example-certification"],
-      "udap_certifications_required": [Meteor.absoluteUrl() + "udap/profiles/example-certification"],
+      // No client certifications are understood or required by this server.
+      // (These used to advertise a placeholder URL as REQUIRED, which told
+      // conforming clients to present a certification that does not exist.)
+      "udap_certifications_supported": [],
+      "udap_certifications_required": [],
       "grant_types_supported": ["authorization_code", "refresh_token",  "client_credentials"],
       "scopes_supported": ["openid", "launch/patient"],
       "authz_endpoint": Meteor.absoluteUrl() + get(Meteor, 'settings.private.fhir.security.authorization_endpoint', "oauth/authorize"),
