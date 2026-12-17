@@ -15,7 +15,7 @@ import { getDemographicPolicy } from '/imports/lib/MedicalPolicies';
 import { ServerConfiguration } from '/imports/lib/schemas/SimpleSchemas/ServerConfiguration';
 import patientHeaderProfileCore from '/imports/lib/patientHeaderProfileCore.js';
 
-const { PREFERENCE_PATH, listProfiles, normalizePreference, resolveHeaderFields } = patientHeaderProfileCore;
+const { PREFERENCE_PATH, listProfiles, listRaceProfiles, normalizePreference, resolveHeaderFields } = patientHeaderProfileCore;
 
 export function usePatientHeaderDisplay(){
   // Runtime demographic-display overrides (Medical Policies), published from
@@ -34,18 +34,24 @@ export function usePatientHeaderDisplay(){
 
   const policy = getDemographicPolicy(policyOverride);
   const profiles = listProfiles(get(Meteor, 'settings.public.patientHeader.profiles'), policy);
+  const raceProfiles = listRaceProfiles(get(Meteor, 'settings.public.patientHeader.raceProfiles'));
   const preference = normalizePreference(JSON.parse(preferenceJson));
   const defaultProfileId = get(Meteor, 'settings.public.patientHeader.defaultProfile');
+  const defaultRaceProfileId = get(Meteor, 'settings.public.patientHeader.defaultRaceProfile');
 
   return {
     policy: policy,
     profiles: profiles,
+    raceProfiles: raceProfiles,
     preference: preference,
     defaultProfileId: defaultProfileId,
+    defaultRaceProfileId: defaultRaceProfileId,
     resolved: resolveHeaderFields({
       profiles: profiles,
+      raceProfiles: raceProfiles,
       preference: preference,
       defaultProfileId: defaultProfileId,
+      defaultRaceProfileId: defaultRaceProfileId,
       policy: policy
     })
   };

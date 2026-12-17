@@ -42,10 +42,11 @@ import { get } from 'lodash';
 
 import { FhirUtilities } from '../FhirUtilities';
 import { PatientHeaderFields } from './components/PatientHeaderFields.jsx';
+import { DemographicProfilePicker } from './components/DemographicProfilePicker.jsx';
 import { usePatientHeaderDisplay } from './hooks/usePatientHeaderDisplay.js';
 import patientHeaderProfileCore from '/imports/lib/patientHeaderProfileCore.js';
 
-const { FIELD_CATALOG, normalizeFields } = patientHeaderProfileCore;
+const { DEFAULT_PROFILE_ID, FIELD_CATALOG, normalizeFields } = patientHeaderProfileCore;
 
 // Shown in the preview when no patient is selected. Fictional, and
 // deliberately sparse: it has a name, a birth date and an administrative
@@ -72,6 +73,9 @@ export function PatientHeaderDisplayDialog(props) {
 
   // The draft being edited. It becomes the saved preference only on Save.
   const [profileId, setProfileId] = useState(headerDisplay.resolved.profileId);
+  const [raceProfileId, setRaceProfileId] = useState(
+    headerDisplay.preference.raceProfileId || headerDisplay.defaultRaceProfileId || ''
+  );
   const [customized, setCustomized] = useState(headerDisplay.resolved.customized);
   // The customized list as [{ key, label }], so a profile's own labels are
   // kept when customizing starts from it.
@@ -85,6 +89,7 @@ export function PatientHeaderDisplayDialog(props) {
   useEffect(function(){
     if(open === true){
       setProfileId(headerDisplay.resolved.profileId);
+      setRaceProfileId(headerDisplay.preference.raceProfileId || headerDisplay.defaultRaceProfileId || '');
       setCustomized(headerDisplay.resolved.customized);
       setCustomFields(headerDisplay.resolved.fields);
       setTouched(false);
@@ -92,9 +97,19 @@ export function PatientHeaderDisplayDialog(props) {
     }
   }, [open]);
 
-  const profiles = headerDisplay.profiles;
-  const draftProfile = profiles.find(function(profile){ return profile.id === profileId; }) || profiles[0];
-  const draftFields = customized ? normalizeFields(customFields) : draftProfile.fields;
+  // Hide the built-in "Installation" fallback when deployment profiles are configured.
+  const allProfiles = headerDisplay.profiles;
+  const visibleProfiles = allProfiles.length > 1
+    ? allProfiles.filter(function(p){ return p.id !== DEFAULT_PROFILE_ID; })
+    : allProfiles;
+  const raceProfiles = headerDisplay.raceProfiles || [];
+  const draftProfile = visibleProfiles.find(function(profile){ return profile.id === profileId; })
+    || allProfiles.find(function(profile){ return profile.id === profileId; })
+    || visibleProfiles[0];
+  const draftRaceProfile = raceProfiles.find(function(profile){ return profile.id === raceProfileId; }) || null;
+  const draftFields = customized
+    ? normalizeFields(customFields)
+    : normalizeFields(draftProfile.fields.concat(draftRaceProfile ? draftRaceProfile.fields : []));
   const customKeys = customFields.map(function(field){ return field.key; });
 
   const previewPatient = selectedPatient || SAMPLE_PATIENT;
@@ -105,6 +120,11 @@ export function PatientHeaderDisplayDialog(props) {
     // set aside (it is not saved unless Save is pressed while it is on).
     setProfileId(id);
     setCustomized(false);
+    setTouched(true);
+  }
+
+  function chooseRaceProfile(id){
+    setRaceProfileId(id);
     setTouched(true);
   }
 
@@ -156,7 +176,12 @@ export function PatientHeaderDisplayDialog(props) {
     setError(null);
     try {
       await Meteor.rpc('patientHeader.savePreference', {
-        preference: { profileId: draftProfile.id, customized: customized, customFields: customized ? draftFields : [] }
+        preference: {
+          profileId: draftProfile.id,
+          raceProfileId: raceProfileId || undefined,
+          customized: customized,
+          customFields: customized ? draftFields : []
+        }
       });
       onClose();
     } catch (saveError) {
@@ -211,60 +236,35 @@ export function PatientHeaderDisplayDialog(props) {
           "Not recorded" means this record holds no value for that field; the header itself leaves such a field out.
         </Typography>
 
-        {/* Profiles */}
-        <Typography variant="overline" sx={{ color: 'text.secondary' }}>Display profiles</Typography>
-        <Box id="patientHeaderDisplayProfiles" role="radiogroup" aria-label="Display profiles" sx={{ display: 'flex', flexDirection: 'column', mb: 2 }}>
-          {profiles.map(function(profile){
-            const selected = profile.id === draftProfile.id;
-            const source = profile.source || null;
-            return (
-              <Box
-                key={profile.id}
-                sx={{
-                  display: 'flex', alignItems: 'flex-start', gap: 1, py: 1, px: 1, borderRadius: 1, cursor: 'pointer',
-                  backgroundColor: selected ? 'action.selected' : 'transparent',
-                  '&:hover': { backgroundColor: selected ? 'action.selected' : 'action.hover' }
-                }}
-                onClick={function(){ chooseProfile(profile.id); }}
-              >
-                <Radio
-                  checked={selected}
-                  onChange={function(){ chooseProfile(profile.id); }}
-                  value={profile.id}
-                  inputProps={{ 'aria-label': profile.title }}
-                  size="small"
-                  sx={{ mt: -0.5 }}
-                />
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="body1">{profile.title}</Typography>
-                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>{fieldSummary(profile.fields)}</Typography>
-                  {profile.description ? (
-                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>{profile.description}</Typography>
-                  ) : null}
-                  {source ? (
-                    <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
-                      {source.reading}
-                      {source.url ? (
-                        <React.Fragment>
-                          {source.reading ? ' ' : ''}
-                          <Link
-                            href={source.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={function(event){ event.stopPropagation(); }}
-                          >
-                            Source
-                          </Link>
-                        </React.Fragment>
-                      ) : null}
-                      {source.readOn ? ' (read ' + source.readOn + ')' : ''}
-                    </Typography>
-                  ) : null}
-                </Box>
-              </Box>
-            );
-          })}
+        {/* Sex & Gender Profiles */}
+        <Typography variant="overline" sx={{ color: 'text.secondary' }}>Sex &amp; gender</Typography>
+        <Box sx={{ mb: 3 }}>
+          <DemographicProfilePicker
+            id="patientHeaderDisplayProfiles"
+            ariaLabel="Sex and gender display profiles"
+            profiles={visibleProfiles}
+            selectedId={draftProfile.id}
+            onSelect={chooseProfile}
+            showDisclaimer
+            showFhirExample
+          />
         </Box>
+
+        {/* Race & Ethnicity Profiles */}
+        {raceProfiles.length > 0 && (
+          <Box sx={{ mb: 3 }}>
+            <Typography variant="overline" sx={{ color: 'text.secondary' }}>Race &amp; ethnicity</Typography>
+            <DemographicProfilePicker
+              id="patientHeaderDisplayRaceProfiles"
+              ariaLabel="Race and ethnicity display profiles"
+              profiles={raceProfiles}
+              selectedId={raceProfileId}
+              onSelect={chooseRaceProfile}
+              showDisclaimer={false}
+              showFhirExample
+            />
+          </Box>
+        )}
 
         {/* Customize */}
         <FormControlLabel
