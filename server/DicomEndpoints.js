@@ -299,7 +299,7 @@ WebApp.connectHandlers.use('/api/dicom/files/', async function(req, res) {
     if (get(authorizationContext, 'role') === 'patient') {
       const filePatientId = get(fileMeta, 'metadata.patientId');
       const requestPatientId = get(authorizationContext, 'patientId');
-      if (filePatientId && requestPatientId && filePatientId !== requestPatientId) {
+      if (!filePatientId || !requestPatientId || filePatientId !== requestPatientId) {
         log.warn('Patient compartment violation', { requestPatientId, filePatientId });
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Access denied - patient compartment restriction' }));
