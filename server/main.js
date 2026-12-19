@@ -33,6 +33,7 @@ global.Collections = {};
 // import './ServerSideRendering.js';
 // import './AccountsServer.js';
 // import './SmartHealthCards.js';
+import './SmartHealthLinksEndpoints.js';
 // import './ProxyMethods.js';
 // import './ProxyHttpRelay.js';
 
