@@ -5,6 +5,7 @@ import { Random } from 'meteor/random';
 import { get } from 'lodash';
 
 import ImportRunTags from '/imports/lib/importRunTags.js';
+import './smartImagingMethods.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('DicomMethods') : console);
 

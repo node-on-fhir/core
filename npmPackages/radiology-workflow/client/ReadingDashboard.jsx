@@ -66,6 +66,7 @@ import StatCounters from './components/StatCounters.jsx';
 import TabTiles from './components/TabTiles.jsx';
 import WorkflowDrawer from './components/WorkflowDrawer.jsx';
 import { LaunchAppsModal } from '/imports/components/LaunchAppsModal.jsx';
+import { SmartImagingFetchDialog } from '/imports/ui/DICOM/SmartImagingFetchDialog.jsx';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('ReadingDashboard') : console);
 
@@ -217,6 +218,7 @@ function ReadingDashboard() {
     return vis;
   }, [searchParams]);
   const [launchModalOpen, setLaunchModalOpen] = useState(false);
+  const [smartImagingOpen, setSmartImagingOpen] = useState(false);
   const [launchPatient, setLaunchPatient] = useState(null);
   const [launchImagingStudyId, setLaunchImagingStudyId] = useState(null);
   const [launchGridfsFileId, setLaunchGridfsFileId] = useState(null);
@@ -912,7 +914,12 @@ function ReadingDashboard() {
             });
           }}
         />
-        <Box sx={{ display: 'flex', alignItems: 'center', ml: 'auto', py: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', ml: 'auto', py: 1, gap: 1 }}>
+          <ActionTile
+            icon={<LaunchIcon fontSize="small" />}
+            label="SMART Imaging"
+            onClick={function() { setSmartImagingOpen(true); }}
+          />
           <ActionTile
             icon={<PhotoLibraryIcon fontSize="small" />}
             label="DICOM Studies"
@@ -1223,6 +1230,15 @@ function ReadingDashboard() {
         patient={launchPatient}
         imagingStudyId={launchImagingStudyId}
         gridfsFileId={launchGridfsFileId}
+      />
+
+      {/* External SMART Imaging Access (WADO-RS) Fetch Dialog */}
+      <SmartImagingFetchDialog
+        open={smartImagingOpen}
+        onClose={function() { setSmartImagingOpen(false); }}
+        onImported={function() {
+          if (typeof handleRefresh === 'function') handleRefresh();
+        }}
       />
     </Box>
   );
