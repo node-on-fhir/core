@@ -17,7 +17,7 @@ import { Random } from 'meteor/random';
 import { get } from 'lodash';
 
 import TokenSigner from './lib/TokenSigner.js';
-import mlDsaKeyStore from './lib/mlDsaKeyStore.js';
+import { getMlDsaSigningKey } from './lib/mlDsaKeyStore.js';
 import SmartHealthLinks from '/imports/lib/SmartHealthLinks.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('SmartHealthLinks') : console);
@@ -83,8 +83,7 @@ async function buildPatientSummaryBundle(patientId) {
 
 function resolveShcSigningKey() {
   // Prefer configured ML-DSA key (Post-Quantum FIPS 204) when available
-  const loaded = mlDsaKeyStore.getLoaded ? mlDsaKeyStore.getLoaded() : null;
-  const mlKey = loaded && loaded.keys && (loaded.keys.provenance || loaded.keys.oauth);
+  const mlKey = getMlDsaSigningKey('provenance') || getMlDsaSigningKey('oauth');
   if (mlKey && mlKey.privateKey) {
     return {
       algorithm: mlKey.algorithm,

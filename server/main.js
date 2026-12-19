@@ -33,7 +33,6 @@ global.Collections = {};
 // import './ServerSideRendering.js';
 // import './AccountsServer.js';
 // import './SmartHealthCards.js';
-import './SmartHealthLinksEndpoints.js';
 // import './ProxyMethods.js';
 // import './ProxyHttpRelay.js';
 
@@ -100,6 +99,7 @@ import '../imports/api/share/methods.js';
 import '../imports/api/conditions/methods.js';
 import '../imports/api/consents/methods.js';
 import '../imports/api/dicom/server/methods.js';
+import './SmartHealthLinksEndpoints.js';
 import '../imports/api/documentReferences/methods.js';
 import '../imports/api/labPanels/methods.js';
 import '../imports/api/devices/methods.js'; // Import the methods
