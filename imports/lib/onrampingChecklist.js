@@ -18,16 +18,16 @@ function buildOnrampingChecklist(facts) {
   var input = facts || {};
   var items = [
     {
-      id: 'aiModelKey',
-      title: 'Add an AI model key',
-      detail: 'Your own key for Anthropic, OpenAI, Google or xAI. It is stored on your account and used for features such as document scanning and chart summaries.',
-      done: hasAiModelKey(input.apiKeys)
-    },
-    {
       id: 'demographics',
       title: 'Tell us about yourself',
       detail: 'Creates your own patient record and links it to this account.',
       done: Boolean(input.patientId)
+    },
+    {
+      id: 'aiModelKey',
+      title: 'Add support for language models',
+      detail: 'Your own key for Anthropic, OpenAI, Google or xAI. It is stored on your account and used for features such as document scanning and chart summaries.',
+      done: hasAiModelKey(input.apiKeys)
     }
   ];
   var remaining = items.filter(function(item) { return !item.done; }).length;

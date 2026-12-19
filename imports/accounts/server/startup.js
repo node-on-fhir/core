@@ -12,6 +12,7 @@ import { AccountsServer } from './accounts-server';
 import { OAuthIntegration } from './oauth-integration';
 import { AuthMiddleware } from './middleware';
 import './methods'; // Import account methods
+import { ensureOperatorAccount } from './operatorAccount.js';
 
 // Import test methods in non-production environments
 if (!Meteor.isProduction && get(Meteor, 'settings.public.environment') !== 'production') {
@@ -74,6 +75,14 @@ Meteor.startup(async () => {
 
     // Setup publications
     setupAccountsPublications();
+
+    // Settings-declared operator (admin/sysadmin) account, if any. Runs
+    // before the first-run check so a seeded server is never "first run".
+    try {
+      await ensureOperatorAccount();
+    } catch (operatorError) {
+      console.error('Failed to seed the operator account:', operatorError.message);
+    }
 
     // Check for first run
     await checkFirstRun();

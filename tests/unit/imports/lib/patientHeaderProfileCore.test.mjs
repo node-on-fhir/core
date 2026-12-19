@@ -18,6 +18,7 @@ const {
   normalizeProfile,
   buildDefaultProfile,
   listProfiles,
+  listRaceProfiles,
   normalizePreference,
   resolveHeaderFields,
   pluckPronouns,
@@ -221,4 +222,42 @@ test('karyotype assumption: nothing is assumed from an unknown or undisclosed bi
   assert.equal(karyotypeAssumptionBasis({ gender: 'unknown' }), null);
   assert.equal(karyotypeAssumptionBasis({}), null);
   assert.equal(karyotypeAssumptionBasis(null), null);
+});
+
+test('resolve: orthogonal raceProfileId merges its fields onto the sex/gender profile without duplicates', function() {
+  const profiles = listProfiles([
+    { id: 'biohacking', title: 'Biohacking', fields: ['birthDate', 'karyotype', 'sex', 'gender'] }
+  ], {});
+  const raceProfiles = listRaceProfiles();
+  const resolved = resolveHeaderFields({
+    profiles: profiles,
+    raceProfiles: raceProfiles,
+    preference: { profileId: 'biohacking', raceProfileId: 'fitzpatrick-scale' }
+  });
+  assert.equal(resolved.profileId, 'biohacking');
+  assert.equal(resolved.raceProfileId, 'fitzpatrick-scale');
+  assert.deepEqual(resolved.fields, [
+    { key: 'birthDate', label: 'Birth Date' },
+    { key: 'karyotype', label: 'Karyotype' },
+    { key: 'sex', label: 'Sex' },
+    { key: 'gender', label: 'Gender' },
+    { key: 'race', label: 'Fitzpatrick I–VI' }
+  ]);
+});
+
+test('pluckRace and pluckEthnicity fall back to Fitzpatrick skinPhototype and geneticAncestry extensions', function() {
+  const fitz = {
+    extension: [{
+      url: 'http://hl7.org/fhir/StructureDefinition/patient-skinPhototype',
+      valueCodeableConcept: { coding: [{ code: 'LA15255-5', display: 'Fitzpatrick Skin Type III' }] }
+    }]
+  };
+  const ancestry = {
+    extension: [{
+      url: 'http://hl7.org/fhir/StructureDefinition/patient-geneticAncestry',
+      valueCodeableConcept: { text: 'Northern & Western European (EUR-CEU)' }
+    }]
+  };
+  assert.deepEqual(pluckRace(fitz), { label: 'Fitzpatrick Skin Type III', confirmed: true });
+  assert.deepEqual(pluckEthnicity(ancestry), { label: 'Northern & Western European (EUR-CEU)', confirmed: true });
 });

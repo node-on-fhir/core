@@ -234,7 +234,7 @@
     },
     {
       "name": "synthea.clearResearchData",
-      "summary": "Remove all ResearchStudy and ResearchSubject records (settings-gated by enableSyntheaDbUtils)",
+      "summary": "Remove ResearchStudy and ResearchSubject records, optionally scoped to one meta.source (settings-gated by enableSyntheaDbUtils)",
       "params": [
         {
           "name": "params",
@@ -370,6 +370,87 @@
       },
       "x-streaming": false,
       "x-phi": true
+    },
+    {
+      "name": "assets.getText",
+      "summary": "Read a bundled private asset file and return its text content",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "certificates.fetch",
+      "summary": "Fetch and cache an X.509 certificate from a remote URL for OAuth validation",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "geocoding.geocodeAddress",
+      "summary": "Geocode a postal address to latitude/longitude via the Google Maps Geocoding API",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "address"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
     },
     {
       "name": "metadata.getJwkSet",
@@ -788,13 +869,40 @@
     },
     {
       "name": "udapCore.generateCertificate",
-      "summary": "Generate a self-signed x509 certificate from the configured server key pair",
+      "summary": "Generate a self-signed x509 certificate from the configured server key pair; SAN from the server root URL, subject from the supplied name fields (admin or sysadmin)",
       "params": [
         {
           "name": "params",
           "required": true,
           "schema": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "commonName": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "organization": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "organizationalUnit": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "locality": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "state": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "country": {
+                "type": "string",
+                "maxLength": 2
+              }
+            },
+            "additionalProperties": false
           }
         }
       ],
@@ -950,6 +1058,102 @@
         "schema": {}
       },
       "x-streaming": true,
+      "x-phi": false
+    },
+    {
+      "name": "rpcTest.mintLoginToken",
+      "summary": "Mint a resume login token for a smoke-test user (dev/test fixture). Optional username + roles PIN the user roles — settings.private.accounts.defaultRole varies per deployment profile, so role-gate tests must never rely on creation defaults.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "username": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "rpcTest.probeInvoke",
+      "summary": "Invoke a method in-process and return the raw error + stack (dev/test triage fixture)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "methodParams": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "rpcTest.imageGenerationFixture",
+      "summary": "Install/remove a fake image provider and seed/clean a test patient (dev/test fixture).",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "allowReferencePhoto": {
+                "type": "boolean"
+              },
+              "failWith": {
+                "type": "string"
+              },
+              "patientId": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
       "x-phi": false
     },
     {
@@ -1346,6 +1550,44 @@
       "x-phi": true
     },
     {
+      "name": "usCore.initialize",
+      "summary": "Seed the vendored US Core 7.0.0 ValueSets (idempotent; created resources are tagged to an import run)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "usCore.status",
+      "summary": "Census of the vendored US Core ValueSets (present vs expected) and the most recent init run",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
       "name": "pacio.syncPatientRecord",
       "summary": "Sync a patient record from the upstream FHIR server into local collections",
       "params": [
@@ -1684,7 +1926,7 @@
     },
     {
       "name": "pacio.fetchPatientEverything",
-      "summary": "Fetch and persist a Patient $everything Bundle from a remote FHIR server",
+      "summary": "Fetch and persist a patient record from a remote FHIR server ($everything, with USCDI-sweep fallback; optional SMART sessionToken for bearer auth)",
       "params": [
         {
           "name": "params",
@@ -1697,12 +1939,15 @@
               },
               "patientId": {
                 "type": "string"
+              },
+              "sessionToken": {
+                "type": "string"
+              },
+              "linkToPatientId": {
+                "type": "string"
               }
             },
-            "required": [
-              "url",
-              "patientId"
-            ]
+            "required": []
           }
         }
       ],
@@ -2464,795 +2709,6 @@
       "x-phi": true
     },
     {
-      "name": "orderCatalog.submitOrders",
-      "summary": "Submit CPOE orders (lab/medication/radiology) as FHIR ServiceRequest/MedicationRequest resources with audit events",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "orderData": {
-                "type": "object",
-                "properties": {
-                  "patientId": {
-                    "type": "string"
-                  },
-                  "orders": {
-                    "type": "array",
-                    "items": {
-                      "type": "object"
-                    }
-                  },
-                  "orderType": {
-                    "type": "string",
-                    "enum": [
-                      "laboratory",
-                      "medication",
-                      "radiology"
-                    ]
-                  },
-                  "authorId": {
-                    "type": "string"
-                  },
-                  "encounterId": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "patientId",
-                  "orders",
-                  "orderType",
-                  "authorId"
-                ]
-              }
-            },
-            "required": [
-              "orderData"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "orderCatalog.checkDrugInteractions",
-      "summary": "Check a set of medication codes for known drug-drug interactions",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "medicationCodes": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": [
-              "medicationCodes"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "orderCatalog.getCatalogItems",
-      "summary": "Return the orderable catalog (PlanDefinition order-sets) for a given catalog type",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "catalogType": {
-                "type": "string",
-                "enum": [
-                  "laboratory",
-                  "medication",
-                  "procedure",
-                  "imaging"
-                ]
-              }
-            },
-            "required": [
-              "catalogType"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "orderCatalog.checkUmlsSetting",
-      "summary": "Report whether a UMLS API key is configured (and its source/suffix) without leaking the key",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "orderCatalog.saveUmlsApiKey",
-      "summary": "Persist a user-supplied UMLS API key into ServerConfiguration",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "apiKey": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "apiKey"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "orderCatalog.clearUmlsApiKey",
-      "summary": "Remove the stored UMLS API key from ServerConfiguration and re-resolve remaining sources",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "orderCatalog.testUmlsConnection",
-      "summary": "Probe the UMLS REST API with the configured key to confirm connectivity",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "orderCatalog.searchRxNorm",
-      "summary": "Search RxNorm (public RxNav API) for orderable clinical/branded drug concepts",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "searchTerm": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "searchTerm"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "orderCatalog.searchCptCodes",
-      "summary": "Search CPT procedure codes via the UMLS REST API (requires a configured UMLS key)",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "searchTerm": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "searchTerm"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "orderCatalog.hydrateCatalogItems",
-      "summary": "Upsert selected medication/procedure concepts into the order catalog as PlanDefinitions",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                }
-              },
-              "catalogType": {
-                "type": "string",
-                "enum": [
-                  "medication",
-                  "procedure"
-                ]
-              }
-            },
-            "required": [
-              "items",
-              "catalogType"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "implantableDevices.parseUDI",
-      "summary": "Parse a GS1-format UDI string and resolve the device in GUDID",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "udiString": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "udiString"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "implantableDevices.register",
-      "summary": "Register a new implantable device for a patient (FHIR Device + DeviceUseStatement)",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "deviceData": {
-                "type": "object",
-                "properties": {
-                  "patientId": {
-                    "type": "string"
-                  },
-                  "udi": {
-                    "type": "string"
-                  },
-                  "deviceName": {
-                    "type": "string"
-                  },
-                  "manufacturer": {
-                    "type": "string"
-                  },
-                  "model": {
-                    "type": "string"
-                  },
-                  "type": {
-                    "type": "string"
-                  },
-                  "class": {
-                    "type": "string",
-                    "enum": [
-                      "I",
-                      "II",
-                      "III"
-                    ]
-                  },
-                  "implantDate": {},
-                  "implantSite": {
-                    "type": "string"
-                  },
-                  "surgeon": {
-                    "type": "string"
-                  },
-                  "facility": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "patientId",
-                  "udi",
-                  "deviceName",
-                  "manufacturer",
-                  "model",
-                  "type",
-                  "class",
-                  "implantDate"
-                ]
-              }
-            },
-            "required": [
-              "deviceData"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "implantableDevices.getPatientDevices",
-      "summary": "List a patient's implantable devices with their DeviceUseStatements",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "patientId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "patientId"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "implantableDevices.assignToPatient",
-      "summary": "Assign a catalog device to a patient by cloning the template Device and linking it",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "catalogDeviceId": {
-                "type": "string"
-              },
-              "patientId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "catalogDeviceId",
-              "patientId"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "implantableDevices.removeDevice",
-      "summary": "Remove a patient-assigned Device record and its linked DeviceUseStatements",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "deviceId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "deviceId"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "implantableDevices.checkRecalls",
-      "summary": "Check the FDA recall database for a given device id",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "deviceId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "deviceId"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "implantableDevices.updateStatus",
-      "summary": "Update a device status (active/inactive/entered-in-error) with an audit trail",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "deviceId": {
-                "type": "string"
-              },
-              "newStatus": {
-                "type": "string",
-                "enum": [
-                  "active",
-                  "inactive",
-                  "entered-in-error"
-                ]
-              }
-            },
-            "required": [
-              "deviceId",
-              "newStatus"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "implantableDevices.getPerformanceMetrics",
-      "summary": "Return performance/diagnostic metrics for a device",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "deviceId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "deviceId"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "secureMessaging.send",
-      "summary": "Send a secure Direct or patient-portal message as a FHIR Communication resource",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "messageData": {
-                "type": "object",
-                "properties": {
-                  "to": {
-                    "type": "string"
-                  },
-                  "subject": {
-                    "type": "string"
-                  },
-                  "body": {
-                    "type": "string"
-                  },
-                  "type": {
-                    "type": "string",
-                    "enum": [
-                      "direct",
-                      "patient"
-                    ]
-                  },
-                  "encrypted": {
-                    "type": "boolean"
-                  },
-                  "requestMDN": {
-                    "type": "boolean"
-                  },
-                  "attachments": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "threadId": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "to",
-                  "subject",
-                  "body",
-                  "type"
-                ]
-              }
-            },
-            "required": [
-              "messageData"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "secureMessaging.getInbox",
-      "summary": "Return the current user's secure-messaging inbox (FHIR Communications), filtered by type/status",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "options": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "enum": [
-                      "all",
-                      "direct",
-                      "patient"
-                    ]
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "all",
-                      "unread",
-                      "read",
-                      "delivered"
-                    ]
-                  },
-                  "limit": {
-                    "type": "number"
-                  },
-                  "offset": {
-                    "type": "number"
-                  }
-                }
-              }
-            }
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "secureMessaging.markAsRead",
-      "summary": "Mark a secure message as read and emit a Direct MDN when applicable",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "messageId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "messageId"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "secureMessaging.verifyDirectAddress",
-      "summary": "Validate a Direct address format and verify its X.509 certificate",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "directAddress": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "directAddress"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "secureMessaging.getThread",
-      "summary": "Return all messages (FHIR Communications) belonging to a thread",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "threadId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "threadId"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": true
-    },
-    {
-      "name": "secureMessaging.checkSmtpRelay",
-      "summary": "Report whether an SMTP relay is configured without leaking the relay settings",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
       "name": "qualityMeasures.importMeasureBundle",
       "summary": "Import a FHIR measure Bundle (Measure + Libraries + ValueSets) for calculation",
       "params": [
@@ -3443,6 +2899,33 @@
       },
       "x-streaming": false,
       "x-phi": false
+    },
+    {
+      "name": "qualityMeasures.findCareGaps",
+      "summary": "Evaluate preventive-screening guidelines (guideline-interval table, not CQL) for a patient and report gaps",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "patientId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "patientId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
     },
     {
       "name": "qualityMeasures.calculate",
@@ -3837,6 +3320,298 @@
       "x-phi": false
     },
     {
+      "name": "orderCatalog.submitOrders",
+      "summary": "Submit CPOE orders (lab/medication/radiology) as FHIR ServiceRequest/MedicationRequest resources with audit events",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "orderData": {
+                "type": "object",
+                "properties": {
+                  "patientId": {
+                    "type": "string"
+                  },
+                  "orders": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "orderType": {
+                    "type": "string"
+                  },
+                  "authorId": {
+                    "type": "string"
+                  },
+                  "encounterId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "patientId",
+                  "orders",
+                  "orderType",
+                  "authorId"
+                ]
+              }
+            },
+            "required": [
+              "orderData"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "orderCatalog.checkDrugInteractions",
+      "summary": "Check a set of medication codes for known drug-drug interactions",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "medicationCodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "medicationCodes"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "orderCatalog.getCatalogItems",
+      "summary": "Return the orderable catalog (PlanDefinition order-sets) for a given catalog type",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "catalogType": {
+                "type": "string",
+                "enum": [
+                  "laboratory",
+                  "medication",
+                  "procedure",
+                  "imaging"
+                ]
+              }
+            },
+            "required": [
+              "catalogType"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "orderCatalog.checkUmlsSetting",
+      "summary": "Report whether a UMLS API key is configured (and its source/suffix) without leaking the key",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "orderCatalog.saveUmlsApiKey",
+      "summary": "Persist a user-supplied UMLS API key into ServerConfiguration",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "apiKey": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "apiKey"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "orderCatalog.clearUmlsApiKey",
+      "summary": "Remove the stored UMLS API key from ServerConfiguration and re-resolve remaining sources",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "orderCatalog.testUmlsConnection",
+      "summary": "Probe the UMLS REST API with the configured key to confirm connectivity",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "orderCatalog.searchRxNorm",
+      "summary": "Search RxNorm (public RxNav API) for orderable clinical/branded drug concepts",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "searchTerm": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "searchTerm"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "orderCatalog.searchCptCodes",
+      "summary": "Search CPT procedure codes via the UMLS REST API (requires a configured UMLS key)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "searchTerm": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "searchTerm"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "orderCatalog.hydrateCatalogItems",
+      "summary": "Upsert selected medication/procedure concepts into the order catalog as PlanDefinitions",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "catalogType": {
+                "type": "string",
+                "enum": [
+                  "medication",
+                  "procedure"
+                ]
+              }
+            },
+            "required": [
+              "items",
+              "catalogType"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
       "name": "decisionSupport.getStatus",
       "summary": "Report decision-support module name, version, and status",
       "params": [
@@ -4077,6 +3852,616 @@
               "key",
               "allowed"
             ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "implantableDevices.parseUDI",
+      "summary": "Parse a GS1-format UDI string and resolve the device in GUDID",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "udiString": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "udiString"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "implantableDevices.searchCatalog",
+      "summary": "Search the device catalog by name/manufacturer/kind/sku",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "implantableDevices.register",
+      "summary": "Register a new implantable device for a patient (FHIR Device + DeviceUseStatement)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deviceData": {
+                "type": "object",
+                "properties": {
+                  "patientId": {
+                    "type": "string"
+                  },
+                  "udi": {
+                    "type": "string"
+                  },
+                  "deviceName": {
+                    "type": "string"
+                  },
+                  "manufacturer": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "I",
+                      "II",
+                      "III"
+                    ]
+                  },
+                  "implantDate": {},
+                  "implantSite": {
+                    "type": "string"
+                  },
+                  "surgeon": {
+                    "type": "string"
+                  },
+                  "facility": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "patientId",
+                  "udi",
+                  "deviceName",
+                  "manufacturer",
+                  "model",
+                  "type",
+                  "class",
+                  "implantDate"
+                ]
+              }
+            },
+            "required": [
+              "deviceData"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "implantableDevices.linkDevice",
+      "summary": "Link a device to a patient from the guided add-a-device flow (Device + DeviceUseStatement + optional Consent/Procedure)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "patientId": {
+                "type": "string"
+              },
+              "patientDisplay": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "udi",
+                  "app",
+                  "catalog",
+                  "manual"
+                ]
+              },
+              "udi": {
+                "type": "string"
+              },
+              "parsed": {
+                "type": "object"
+              },
+              "catalogDeviceId": {
+                "type": "string"
+              },
+              "service": {
+                "type": "string"
+              },
+              "deviceName": {
+                "type": "string"
+              },
+              "manufacturer": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "modelNumber": {
+                "type": "string"
+              },
+              "serial": {
+                "type": "string"
+              },
+              "implantDate": {
+                "type": "string"
+              },
+              "bodySite": {
+                "type": "string"
+              },
+              "managingClinic": {
+                "type": "string"
+              },
+              "streams": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "consent": {
+                "type": "boolean"
+              },
+              "incomplete": {
+                "type": "boolean"
+              },
+              "awaitingData": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "patientId",
+              "source"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "implantableDevices.getPatientDevices",
+      "summary": "List a patient's implantable devices with their DeviceUseStatements",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "patientId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "patientId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "implantableDevices.assignToPatient",
+      "summary": "Assign a catalog device to a patient by cloning the template Device and linking it",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "catalogDeviceId": {
+                "type": "string"
+              },
+              "patientId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "catalogDeviceId",
+              "patientId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "implantableDevices.removeDevice",
+      "summary": "Remove a patient-assigned Device record and its linked DeviceUseStatements",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deviceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "deviceId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "implantableDevices.checkRecalls",
+      "summary": "Check the FDA recall database for a given device id",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deviceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "deviceId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "implantableDevices.updateStatus",
+      "summary": "Update a device status (active/inactive/entered-in-error) with an audit trail",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deviceId": {
+                "type": "string"
+              },
+              "newStatus": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "inactive",
+                  "entered-in-error"
+                ]
+              }
+            },
+            "required": [
+              "deviceId",
+              "newStatus"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "implantableDevices.getPerformanceMetrics",
+      "summary": "Return performance/diagnostic metrics for a device",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "deviceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "deviceId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "secureMessaging.send",
+      "summary": "Send a secure Direct or patient-portal message as a FHIR Communication resource",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "messageData": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "direct",
+                      "patient"
+                    ]
+                  },
+                  "encrypted": {
+                    "type": "boolean"
+                  },
+                  "requestMDN": {
+                    "type": "boolean"
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "threadId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "to",
+                  "subject",
+                  "body",
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "messageData"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "secureMessaging.getInbox",
+      "summary": "Return the current user's secure-messaging inbox (FHIR Communications), filtered by type/status",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "options": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "direct",
+                      "patient"
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "unread",
+                      "read",
+                      "delivered"
+                    ]
+                  },
+                  "limit": {
+                    "type": "number"
+                  },
+                  "offset": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "secureMessaging.markAsRead",
+      "summary": "Mark a secure message as read and emit a Direct MDN when applicable",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "messageId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "messageId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "secureMessaging.verifyDirectAddress",
+      "summary": "Validate a Direct address format and verify its X.509 certificate",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "directAddress": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "directAddress"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "secureMessaging.getThread",
+      "summary": "Return all messages (FHIR Communications) belonging to a thread",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "threadId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "threadId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "secureMessaging.checkSmtpRelay",
+      "summary": "Report whether an SMTP relay is configured without leaking the relay settings",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
           }
         }
       ],
@@ -5651,6 +6036,9 @@
               },
               "size": {
                 "type": "number"
+              },
+              "importRunId": {
+                "type": "string"
               }
             },
             "required": [
@@ -5687,6 +6075,9 @@
               },
               "size": {
                 "type": "number"
+              },
+              "importRunId": {
+                "type": "string"
               }
             },
             "required": [
@@ -5725,6 +6116,9 @@
                 "type": "number"
               },
               "url": {
+                "type": "string"
+              },
+              "importRunId": {
                 "type": "string"
               }
             },
@@ -5821,6 +6215,9 @@
                     "type": "string"
                   },
                   "serviceRequestId": {
+                    "type": "string"
+                  },
+                  "importRunId": {
                     "type": "string"
                   }
                 },
@@ -6003,6 +6400,38 @@
       "x-phi": true
     },
     {
+      "name": "dicom.deleteGridFSFiles",
+      "summary": "Bulk delete GridFS DICOM files and their linked ImagingStudies",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "fileIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "fileIds"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
       "name": "documentReferences.insert",
       "summary": "Create a FHIR DocumentReference record for an uploaded document",
       "params": [
@@ -6111,6 +6540,30 @@
       "x-phi": true
     },
     {
+      "name": "labPanels.survey",
+      "summary": "Survey the DiagnosticReports on this server: which panels exist, what results they group, and which have no named panel definition yet. Codes, names and counts only.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "reportLimit": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
       "name": "devices.create",
       "summary": "Create a FHIR Device record",
       "params": [
@@ -6213,6 +6666,95 @@
       },
       "x-streaming": false,
       "x-phi": true
+    },
+    {
+      "name": "email.smtpStatus",
+      "summary": "Redacted SMTP configuration status (host/port/protocol only — never credentials).",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "email.saveSmtpConfig",
+      "summary": "Save outbound SMTP relay configuration to ServerConfiguration and apply MAIL_URL (admin or sysadmin).",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "port": {
+                "type": "number"
+              },
+              "secure": {
+                "type": "boolean"
+              },
+              "username": {
+                "type": "string"
+              },
+              "password": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "host"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "email.sendTestEmail",
+      "summary": "Send a test email to verify SMTP connectivity (admin or sysadmin). Returns { ok, error }.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
     },
     {
       "name": "encounters.create",
@@ -8623,6 +9165,45 @@
       "x-phi": true
     },
     {
+      "name": "patients.updatePhoto",
+      "summary": "Set or clear the photo on a Patient record; setting it also records a portrait history entry",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "patientId": {
+                "type": "string"
+              },
+              "photo": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "portrait": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "patientId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
       "name": "patients.remove",
       "summary": "Remove a Patient record by MongoDB _id (restricted outside test mode)",
       "params": [
@@ -8648,6 +9229,26 @@
       },
       "x-streaming": false,
       "x-phi": true
+    },
+    {
+      "name": "patients.findOrCreateAnonymous",
+      "summary": "Find or create the shared anonymous Patient used by de-identified imports",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
     },
     {
       "name": "patients.findOne",
@@ -10910,6 +11511,500 @@
       "x-phi": true
     },
     {
+      "name": "importRuns.start",
+      "summary": "Create an import-run registry record; returns the run id used for provenance stamping",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "runData": {
+                "type": "object",
+                "properties": {
+                  "importRunId": {
+                    "type": "string"
+                  },
+                  "importType": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "filenames": {
+                    "type": "array"
+                  },
+                  "patientId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "attachmentSource": {
+                    "type": "string"
+                  },
+                  "createdPatientIds": {
+                    "type": "array"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "importRuns.complete",
+      "summary": "Mark an import run completed (or failed)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "importRunId": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "importRunId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "importRuns.list",
+      "summary": "List recent import runs (newest first)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "options": {
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "importRuns.census",
+      "summary": "Count resources stamped with an import-run tag, per collection (read-only)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "importRunId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "importRunId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "importRuns.checkFlushSetting",
+      "summary": "Report whether import-run flushing is enabled on this server",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "importRuns.flush",
+      "summary": "Delete every resource and GridFS file created by an import run (settings-gated)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "importRunId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "importRunId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "dedup.analyze",
+      "summary": "Non-destructive duplicate analysis over a scope (patient, collection, or importRun)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "patient",
+                  "collection",
+                  "importRun"
+                ]
+              },
+              "patientId": {
+                "type": "string"
+              },
+              "resourceType": {
+                "type": "string"
+              },
+              "importRunId": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              },
+              "persistFindings": {
+                "type": "boolean"
+              },
+              "fuzzy": {
+                "type": "boolean"
+              },
+              "fuzzyThreshold": {
+                "type": "number"
+              },
+              "normalizeIdentifiers": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "dedup.reconcile",
+      "summary": "Apply dedup analysis to a scope: collapse duplicates, re-point references, emit Provenance (settings-gated)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "patient",
+                  "collection",
+                  "importRun"
+                ]
+              },
+              "patientId": {
+                "type": "string"
+              },
+              "resourceType": {
+                "type": "string"
+              },
+              "importRunId": {
+                "type": "string"
+              },
+              "findingId": {
+                "type": "string"
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "collapseExact": {
+                    "type": "boolean"
+                  },
+                  "dedupeChildrenByIdentifier": {
+                    "type": "boolean"
+                  },
+                  "clusterStrategies": {
+                    "type": "object"
+                  },
+                  "dryRun": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "required": [
+              "scope"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "dedup.checkSettings",
+      "summary": "Report dedup feature gates (for tri-state client rendering)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "dedup.getFindings",
+      "summary": "List persisted dedup findings, newest first",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "patients.link",
+      "summary": "Write reciprocal Patient.link entries between two Patient records (idempotent)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "patientIdA": {
+                "type": "string"
+              },
+              "patientIdB": {
+                "type": "string"
+              },
+              "linkType": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "patientIdA",
+              "patientIdB"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "patients.unlink",
+      "summary": "Remove Patient.link entries referencing each other, in both directions",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "patientIdA": {
+                "type": "string"
+              },
+              "patientIdB": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "patientIdA",
+              "patientIdB"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "patientLinks.getLinkedSet",
+      "summary": "Resolve the caller's (or a given patient's) linked Patient set with display names and link types",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "patientId": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "patientLinks.searchCandidates",
+      "summary": "Search local Patient records by name for the link picker (excludes the caller's existing set)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "searchText": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "searchText"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "importAttachment.preview",
+      "summary": "Preview which patient an import would attach to (selected → profile-linked → payload-created → unlinked); side-effect-free",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "clientPatientId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payloadPatients": {
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
       "name": "rxnorm.reconciliationAssist",
       "summary": "Resolve RxNorm concepts for a patient's medications and return match, duplicate-ingredient, and allergy-class findings for reconciliation",
       "params": [
@@ -11031,6 +12126,281 @@
       },
       "x-streaming": false,
       "x-phi": false
+    },
+    {
+      "name": "userApiKeys.list",
+      "summary": "List the current user's saved API keys with masked values.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "userApiKeys.save",
+      "summary": "Save (upsert) an API key on the current user's profile. Known providers keep one slot each; custom entries upsert by keyId.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "keyId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "provider",
+              "value"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "userApiKeys.remove",
+      "summary": "Remove a saved API key from the current user's profile.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "keyId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "userApiKeys.reveal",
+      "summary": "Return the full value of one of the current user's saved API keys.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "keyId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "userApiKeys.getForProvider",
+      "summary": "Return the current user's saved key for a known provider (e.g. anthropic, openai, xai), or null.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "provider"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "portraits.history",
+      "summary": "List a patient's past portraits, newest first, without image data.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "patientId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "patientId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "portraits.get",
+      "summary": "Return one past portrait including its image.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "documentReferenceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "documentReferenceId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "portraits.restore",
+      "summary": "Make a past portrait the current photo again and record that in the history.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "documentReferenceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "documentReferenceId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
+    },
+    {
+      "name": "imageGeneration.status",
+      "summary": "Whether portrait generation is available to the current user (feature flag, provider, saved key).",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "imageGeneration.generatePortrait",
+      "summary": "Generate one candidate portrait illustration for a patient using the caller's own API key. Saves nothing.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "patientId": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "referenceImage": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "patientId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": true
     },
     {
       "name": "tasks.create",
@@ -11170,8 +12540,138 @@
       "x-phi": true
     },
     {
+      "name": "serverConfiguration.checkAccess",
+      "summary": "Report whether the caller is signed in and holds the admin or sysadmin role, with their own username and roles",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "serverConfiguration.getSigningAlgorithms",
+      "summary": "List each signing flow with its current algorithm and the algorithms it can be switched to (admin or sysadmin)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "serverConfiguration.setSigningAlgorithm",
+      "summary": "Switch a signing flow (auditEvent, provenance) to an algorithm at run time, or clear the run-time choice (admin or sysadmin)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "flow": {
+                "type": "string",
+                "enum": [
+                  "auditEvent",
+                  "provenance"
+                ]
+              },
+              "algorithm": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "RS256",
+                  "ML-DSA-44",
+                  "ML-DSA-65",
+                  "ML-DSA-87",
+                  null
+                ]
+              }
+            },
+            "required": [
+              "flow",
+              "algorithm"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "serverConfiguration.generateMlDsaKeys",
+      "summary": "Generate ML-DSA signing keys and return them once as a settings snippet (admin or sysadmin)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "algorithm": {
+                "type": "string",
+                "enum": [
+                  "ML-DSA-44",
+                  "ML-DSA-65",
+                  "ML-DSA-87"
+                ]
+              },
+              "purposes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "oauth",
+                    "auditEvent",
+                    "provenance",
+                    "clientAssertion"
+                  ]
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
       "name": "serverConfiguration.saveMedicalPolicies",
-      "summary": "Save runtime demographic-display policy overrides",
+      "summary": "Save runtime demographic-display policy overrides (admin or sysadmin)",
       "params": [
         {
           "name": "params",
@@ -11209,7 +12709,7 @@
     },
     {
       "name": "serverConfiguration.saveX509Keys",
-      "summary": "Persist the settings-provided x509 key material to the database",
+      "summary": "Persist the settings-provided x509 key material to the database (admin or sysadmin)",
       "params": [
         {
           "name": "params",
@@ -11228,7 +12728,7 @@
     },
     {
       "name": "serverConfiguration.loadX509Keys",
-      "summary": "Hydrate Meteor.settings x509 material from the stored database copy",
+      "summary": "Hydrate Meteor.settings x509 material from the stored database copy (admin or sysadmin)",
       "params": [
         {
           "name": "params",
@@ -11285,7 +12785,7 @@
     },
     {
       "name": "serverConfiguration.saveGeneratedX509Keys",
-      "summary": "Validate and persist a generated x509 key pair (settings + database)",
+      "summary": "Validate and persist a generated x509 key pair (settings + database; admin or sysadmin)",
       "params": [
         {
           "name": "params",
@@ -11316,7 +12816,7 @@
     },
     {
       "name": "serverConfiguration.saveGeneratedCert",
-      "summary": "Validate and persist a generated x509 certificate (settings + database)",
+      "summary": "Validate and persist a generated x509 certificate (settings + database; admin or sysadmin)",
       "params": [
         {
           "name": "params",
@@ -11343,7 +12843,7 @@
     },
     {
       "name": "serverConfiguration.fetchRemoteUdapMetadata",
-      "summary": "Fetch .well-known/udap metadata from a remote FHIR server",
+      "summary": "Fetch .well-known/udap metadata from a remote FHIR server (admin or sysadmin)",
       "params": [
         {
           "name": "params",
@@ -11357,6 +12857,258 @@
             },
             "required": [
               "fhirServerUrl"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "contextStash.add",
+      "summary": "Add one item to the caller's ContextSidebar stash",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "contextStash.addMany",
+      "summary": "Add several items to the caller's stash (client pre-wraps asBundle)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "contextStash.remove",
+      "summary": "Remove one of the caller's stash items",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "contextStash.pin",
+      "summary": "Pin or unpin one of the caller's stash items",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "contextStash.rename",
+      "summary": "Rename one of the caller's stash items",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "contextStash.clear",
+      "summary": "Clear the caller's ENTIRE stash (pins included — the expiry contract)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "contextStash.clearUnpinned",
+      "summary": "Clear the caller's unpinned stash items (the panel's Clear unpinned button)",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "patientHeader.savePreference",
+      "summary": "Save the signed-in user's patient-header display profile choice",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "auth.lookupIdentifier",
+      "summary": "Pre-auth account-existence check for the one-door AuthCard: email or username in, { exists, hasPasskey, suggestedUsername } out",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "identifier": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "identifier"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "users.setHomePagePreference",
+      "summary": "Persist the preferred post-login homepage on profile.preferences.homePage",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "users.saveRoutePreferences",
+      "summary": "Persist allowlisted URL params for a route under profile.preferences.urlParams.<route>",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "users.clearRoutePreferences",
+      "summary": "Remove saved URL params for a route from profile.preferences.urlParams",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "route": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "route"
             ]
           }
         }
@@ -11596,6 +13348,164 @@
       "x-phi": false
     },
     {
+      "name": "connect.checkEnabled",
+      "summary": "Settings-gated probe: is Patient Records Connect enabled, and for which vendors?",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "connect.listLaunchableEndpoints",
+      "summary": "List probed Endpoints with conformance.patientLaunchable = true.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "connect.listSandboxEndpoints",
+      "summary": "List hand-seeded sandbox Endpoints (meta.source urn:honeycomb:seed:*).",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "connect.beginLaunch",
+      "summary": "Begin a SMART standalone patient launch against a probed Endpoint (PKCE S256).",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "endpointId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "endpointId"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "connect.completeLaunch",
+      "summary": "Validate launch state and exchange the authorization code server-side (token stays in memory).",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "state"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "updates.getStatus",
+      "summary": "Cached update-check result + host runtime info for the About dialog.",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
+      "name": "updates.checkNow",
+      "summary": "Re-fetch the release feed on demand (About dialog button).",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {}
+      },
+      "x-streaming": false,
+      "x-phi": false
+    },
+    {
       "name": "oauth.completeWithPatient",
       "summary": "Complete a standalone SMART launch by binding the selected patient and minting an authorization code",
       "params": [
@@ -11678,87 +13588,6 @@
       },
       "x-streaming": false,
       "x-phi": true
-    },
-    {
-      "name": "assets.getText",
-      "summary": "Read a bundled private asset file and return its text content",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "path"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "certificates.fetch",
-      "summary": "Fetch and cache an X.509 certificate from a remote URL for OAuth validation",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "url": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "url"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
-      "name": "geocoding.geocodeAddress",
-      "summary": "Geocode a postal address to latitude/longitude via the Google Maps Geocoding API",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "address": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "address"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
     }
   ]
 }

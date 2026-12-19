@@ -46,22 +46,63 @@ var PREFERENCE_PATH = 'profile.preferences.patientHeader';
 // the record carries no value of its own (always flagged as such in the
 // header, never written to the record).
 var FIELD_CATALOG = [
-  { key: 'age',            label: 'Age' },
-  { key: 'birthDate',      label: 'Birth Date' },
-  { key: 'birthSex',       label: 'Birth Sex', inferable: true },
-  { key: 'ethnicity',      label: 'Ethnicity' },
-  { key: 'gender',         label: 'Gender' },
-  { key: 'genderIdentity', label: 'Gender Identity' },
-  { key: 'identifier',     label: 'ID' },
-  { key: 'karyotype',      label: 'Karyotype', inferable: true },
-  { key: 'phone',          label: 'Phone' },
-  { key: 'pronouns',       label: 'Pronouns' },
-  { key: 'race',           label: 'Race' },
-  { key: 'sex',            label: 'Sex' }
+  { key: 'age',            label: 'Age',             fhirPath: 'Patient.birthDate (derived)' },
+  { key: 'birthDate',      label: 'Birth Date',      fhirPath: 'Patient.birthDate' },
+  { key: 'birthSex',       label: 'Birth Sex',       fhirPath: 'Patient.extension[us-core-birthsex]', inferable: true },
+  { key: 'ethnicity',      label: 'Ethnicity',       fhirPath: 'Patient.extension[us-core-ethnicity]' },
+  { key: 'gender',         label: 'Gender',          fhirPath: 'Patient.gender' },
+  { key: 'genderIdentity', label: 'Gender Identity', fhirPath: 'Patient.extension[individual-genderIdentity]' },
+  { key: 'identifier',     label: 'ID',              fhirPath: 'Patient.identifier' },
+  { key: 'karyotype',      label: 'Karyotype',       fhirPath: 'Observation (karyotype)', inferable: true },
+  { key: 'phone',          label: 'Phone',           fhirPath: 'Patient.telecom[phone]' },
+  { key: 'pronouns',       label: 'Pronouns',        fhirPath: 'Patient.extension[individual-pronouns]' },
+  { key: 'race',           label: 'Race',            fhirPath: 'Patient.extension[us-core-race]' },
+  { key: 'sex',            label: 'Sex',             fhirPath: 'Patient.extension[sexForClinicalUse]' }
+];
+
+var ETHICS_CATEGORIES = [
+  'Do No Harm',
+  'Autonomy',
+  'Social Justice',
+  'Truth Seeking',
+  'Beneficence',
+  'Utilitarianism',
+  'Duty'
+];
+
+var DEFAULT_RACE_PROFILES = [
+  {
+    id: 'us-core-race',
+    title: 'US Core',
+    ethics: 'Utilitarianism',
+    description: 'Federal OMB categories mixing Black/White with Asian, Native American, and Hispanic/Latino ethnicity.',
+    fields: ['race', 'ethnicity']
+  },
+  {
+    id: 'ethnicity',
+    title: 'Ethnicity',
+    ethics: 'Autonomy',
+    description: 'Replaces racial categories with regional ethnicities (Caucasian, Mediterranean, Irish, Italian, Latino, Chinese, Japanese, etc.).',
+    fields: ['ethnicity']
+  },
+  {
+    id: 'genetic-allele-groups',
+    title: 'Genetic Allele Groups',
+    ethics: 'Truth Seeking',
+    description: 'Quantitative grouping of regional allele clusters that reflect real genetic populations without mapping to traditional racial categories.',
+    fields: [{ key: 'ethnicity', label: 'Allele Group' }]
+  },
+  {
+    id: 'fitzpatrick-scale',
+    title: 'Fitzpatrick Scale',
+    ethics: 'Do No Harm',
+    description: 'Rejects racial categories altogether and records skin phototype / melanin response on the clinical 1–6 scale.',
+    fields: [{ key: 'race', label: 'Fitzpatrick I–VI' }]
+  }
 ];
 
 var MAX_LABEL_LENGTH = 40;
-var MAX_TEXT_LENGTH = 400;
+var MAX_TEXT_LENGTH = 800;
 
 function catalogEntry(key) {
   for (var i = 0; i < FIELD_CATALOG.length; i++) {
@@ -116,6 +157,16 @@ function normalizeProfile(raw) {
   var version = cleanText(String(raw.version === undefined || raw.version === null ? '' : raw.version), 20);
   if (version) {
     profile.version = version;
+  }
+  var rawEthics = Array.isArray(raw.ethics) ? raw.ethics : (typeof raw.ethics === 'string' ? [raw.ethics] : []);
+  var ethics = [];
+  for (var j = 0; j < rawEthics.length; j++) {
+    if (typeof rawEthics[j] === 'string' && ETHICS_CATEGORIES.indexOf(rawEthics[j]) !== -1 && ethics.indexOf(rawEthics[j]) === -1) {
+      ethics.push(rawEthics[j]);
+    }
+  }
+  if (ethics.length > 0) {
+    profile.ethics = ethics;
   }
   if (raw.source && typeof raw.source === 'object') {
     var url = cleanText(raw.source.url, MAX_TEXT_LENGTH);
@@ -172,15 +223,52 @@ function listProfiles(configured, policy) {
   return profiles;
 }
 
+// Race / Ethnicity / Phototype profiles: uses deployment-supplied profiles
+// when present, otherwise falls back to DEFAULT_RACE_PROFILES.
+function listRaceProfiles(configured) {
+  var source = (Array.isArray(configured) && configured.length > 0) ? configured : DEFAULT_RACE_PROFILES;
+  var profiles = [];
+  var taken = Object.create(null);
+  for (var i = 0; i < source.length; i++) {
+    var profile = normalizeProfile(source[i]);
+    if (profile && !taken[profile.id]) {
+      taken[profile.id] = true;
+      profiles.push(profile);
+    }
+  }
+  return profiles;
+}
+
+// Return the backend FHIR paths corresponding to a normalized field list.
+function fhirPathsForFields(fields) {
+  var list = Array.isArray(fields) ? fields : [];
+  var seen = Object.create(null);
+  var paths = [];
+  for (var i = 0; i < list.length; i++) {
+    var key = (typeof list[i] === 'string') ? list[i] : (list[i] && list[i].key);
+    var entry = key ? catalogEntry(key) : null;
+    if (entry && entry.fhirPath && !seen[entry.fhirPath]) {
+      seen[entry.fhirPath] = true;
+      paths.push(entry.fhirPath);
+    }
+  }
+  return paths;
+}
+
 // Validate a saved or submitted preference. Always returns a complete object.
 function normalizePreference(raw) {
   var input = (raw && typeof raw === 'object') ? raw : {};
   var customFields = normalizeFields(input.customFields);
-  return {
+  var result = {
     profileId: cleanText(input.profileId, 64) || null,
     customized: input.customized === true && customFields.length > 0,
     customFields: customFields
   };
+  var raceProfileId = cleanText(input.raceProfileId, 64);
+  if (raceProfileId) {
+    result.raceProfileId = raceProfileId;
+  }
+  return result;
 }
 
 // Decide what the header shows. Precedence:
@@ -211,10 +299,35 @@ function resolveHeaderFields(input) {
     || find(DEFAULT_PROFILE_ID)
     || profiles[0];
 
-  if (preference.customized) {
-    return { profileId: chosen.id, customized: true, fields: preference.customFields };
+  var raceProfiles = Array.isArray(options.raceProfiles) ? options.raceProfiles : null;
+  var raceChosen = null;
+  if (raceProfiles && raceProfiles.length > 0) {
+    var findRace = function(id) {
+      for (var r = 0; r < raceProfiles.length; r++) {
+        if (raceProfiles[r].id === id) {
+          return raceProfiles[r];
+        }
+      }
+      return null;
+    };
+    raceChosen = (preference.raceProfileId && findRace(preference.raceProfileId))
+      || (typeof options.defaultRaceProfileId === 'string' && findRace(options.defaultRaceProfileId))
+      || null;
   }
-  return { profileId: chosen.id, customized: false, fields: chosen.fields };
+
+  var resolvedFields = preference.customized
+    ? preference.customFields
+    : (raceChosen ? normalizeFields(chosen.fields.concat(raceChosen.fields)) : chosen.fields);
+
+  var output = {
+    profileId: chosen.id,
+    customized: preference.customized,
+    fields: resolvedFields
+  };
+  if (raceProfiles) {
+    output.raceProfileId = raceChosen ? raceChosen.id : null;
+  }
+  return output;
 }
 
 // ---------------------------------------------------------------------------
@@ -228,6 +341,8 @@ var GENDER_IDENTITY_URL = 'http://hl7.org/fhir/StructureDefinition/individual-ge
 var US_CORE_GENDER_IDENTITY_URL = 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-genderIdentity';
 var US_CORE_RACE_URL = 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race';
 var US_CORE_ETHNICITY_URL = 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity';
+var SKIN_PHOTOTYPE_URL = 'http://hl7.org/fhir/StructureDefinition/patient-skinPhototype';
+var GENETIC_ANCESTRY_URL = 'http://hl7.org/fhir/StructureDefinition/patient-geneticAncestry';
 
 function extensionsOf(holder, url) {
   var list = (holder && Array.isArray(holder.extension)) ? holder.extension : [];
@@ -306,11 +421,19 @@ function usCoreCategoryText(patient, url) {
 }
 
 function pluckRace(patient) {
-  return recorded(usCoreCategoryText(patient, US_CORE_RACE_URL));
+  var text = usCoreCategoryText(patient, US_CORE_RACE_URL);
+  if (!text) {
+    text = individualExtensionText(patient, SKIN_PHOTOTYPE_URL);
+  }
+  return recorded(text);
 }
 
 function pluckEthnicity(patient) {
-  return recorded(usCoreCategoryText(patient, US_CORE_ETHNICITY_URL));
+  var text = usCoreCategoryText(patient, US_CORE_ETHNICITY_URL);
+  if (!text) {
+    text = individualExtensionText(patient, GENETIC_ANCESTRY_URL);
+  }
+  return recorded(text);
 }
 
 // ---------------------------------------------------------------------------
@@ -343,10 +466,14 @@ module.exports = {
   DEFAULT_PROFILE_ID: DEFAULT_PROFILE_ID,
   PREFERENCE_PATH: PREFERENCE_PATH,
   FIELD_CATALOG: FIELD_CATALOG,
+  ETHICS_CATEGORIES: ETHICS_CATEGORIES,
+  DEFAULT_RACE_PROFILES: DEFAULT_RACE_PROFILES,
   normalizeFields: normalizeFields,
   normalizeProfile: normalizeProfile,
   buildDefaultProfile: buildDefaultProfile,
   listProfiles: listProfiles,
+  listRaceProfiles: listRaceProfiles,
+  fhirPathsForFields: fhirPathsForFields,
   normalizePreference: normalizePreference,
   resolveHeaderFields: resolveHeaderFields,
   pluckPronouns: pluckPronouns,

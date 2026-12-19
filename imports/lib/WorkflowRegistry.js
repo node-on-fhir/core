@@ -53,6 +53,8 @@ const WorkflowRegistry = {
   patientsDirectoryButtons: [],
   serverConfigs: [],
   serverConfigsByWorkflow: [],
+  // [{ id, label, component, order, workflowName }] — cards packages add to /my-profile
+  profileCards: [],
   notFoundPage: null,
   welcomeComponent: null,
   noPatientSelectedPage: null,
@@ -112,6 +114,30 @@ const WorkflowRegistry = {
         components: workflow.serverConfigs
       });
       log.info('Registered server configs', { count: workflow.serverConfigs.length, workflow: workflowName });
+    }
+
+    // Cards a package contributes to /my-profile:
+    //   profileCards: [{ id, label, component, order? }]
+    // `component` is rendered with { user, patientId, practitionerId }.
+    if (workflow.profileCards && Array.isArray(workflow.profileCards)) {
+      workflow.profileCards.forEach((card) => {
+        if (!card || !card.id || !card.component) {
+          log.warn('Ignoring a malformed profile card (needs id and component)', { workflow: workflowName });
+          return;
+        }
+        if (this.profileCards.some((existing) => existing.id === card.id)) {
+          log.warn('Ignoring a profile card whose id is already registered', { id: card.id, workflow: workflowName });
+          return;
+        }
+        this.profileCards.push({
+          id: card.id,
+          label: card.label || card.id,
+          component: card.component,
+          order: typeof card.order === 'number' ? card.order : 0,
+          workflowName: workflowName
+        });
+      });
+      log.info('Registered profile cards', { count: workflow.profileCards.length, workflow: workflowName });
     }
 
     if (workflow.components && typeof workflow.components === 'object') {
@@ -308,6 +334,14 @@ const WorkflowRegistry = {
   },
 
   /**
+   * Get the cards packages contribute to /my-profile, in display order
+   * @returns {Array} Array of { id, label, component, order, workflowName }
+   */
+  getProfileCards() {
+    return [...this.profileCards].sort((a, b) => a.order - b.order);
+  },
+
+  /**
    * Get custom 404 page element if registered by a workflow
    * @deprecated Use getComponent('NotFoundPage') — kept for the legacy
    *   `notFoundPage` default-export key.
@@ -359,6 +393,7 @@ const WorkflowRegistry = {
     this.patientsDirectoryButtons = [];
     this.serverConfigs = [];
     this.serverConfigsByWorkflow = [];
+    this.profileCards = [];
     this.notFoundPage = null;
     this.welcomeComponent = null;
     this.noPatientSelectedPage = null;

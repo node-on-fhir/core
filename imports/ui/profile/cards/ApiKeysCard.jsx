@@ -28,6 +28,7 @@ import {
 
 import VpnKeyIcon from '@mui/icons-material/VpnKey';
 import AddIcon from '@mui/icons-material/Add';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
@@ -77,7 +78,7 @@ function providerDisplay(providerId) {
 // A plain text field masked with CSS, not type="password": browsers and
 // password managers fill password fields with saved logins, which put the
 // wrong value in this box.
-function KeyValueField({ value, onChange, placeholder, label = 'API key', sx }) {
+function KeyValueField({ value, onChange, onBlur, onKeyDown, disabled = false, placeholder, label = 'API key', sx }) {
   const [showValue, setShowValue] = useState(false);
 
   return (
@@ -88,7 +89,10 @@ function KeyValueField({ value, onChange, placeholder, label = 'API key', sx }) 
       autoComplete="off"
       label={label}
       value={value}
+      disabled={disabled}
       onChange={function(e) { onChange(e.target.value.trim()); }}
+      onBlur={onBlur}
+      onKeyDown={onKeyDown}
       placeholder={placeholder}
       sx={sx}
       inputProps={{
@@ -103,7 +107,12 @@ function KeyValueField({ value, onChange, placeholder, label = 'API key', sx }) 
       }}
       InputProps={{
         endAdornment: (
-          <IconButton size="small" onClick={function() { setShowValue(!showValue); }} edge="end">
+          <IconButton
+            size="small"
+            onMouseDown={function(e) { e.preventDefault(); }}
+            onClick={function() { setShowValue(!showValue); }}
+            edge="end"
+          >
             {showValue ? <VisibilityOffIcon sx={{ fontSize: 16 }} /> : <VisibilityIcon sx={{ fontSize: 16 }} />}
           </IconButton>
         )
@@ -204,7 +213,7 @@ export function AddKeyForm({ existingKeys = [], onSaved }) {
 const SLOT_LABEL_WIDTH = 190;
 const SLOT_FIELD_OFFSET = 14 + 14 + 12 + SLOT_LABEL_WIDTH + 12;
 
-function ProviderSlotRow({ provider, value, onChange }) {
+function ProviderSlotRow({ provider, value, onChange, onBlur, onKeyDown, disabled = false }) {
   return (
     <Box
       data-testid={'apiKeySlot-' + provider.id}
@@ -217,6 +226,9 @@ function ProviderSlotRow({ provider, value, onChange }) {
       <KeyValueField
         value={value}
         onChange={onChange}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+        disabled={disabled}
         placeholder={provider.placeholder}
         sx={{ flex: 1, minWidth: 220 }}
       />
@@ -238,6 +250,123 @@ function SlotAddRow({ filledCount, saving, onSave }) {
       >
         {saving ? 'Saving…' : filledCount > 1 ? 'Add ' + filledCount + ' keys' : 'Add'}
       </Button>
+    </Box>
+  );
+}
+
+// ── Multi-provider slot form ─────────────────────────────────────────────
+// Standalone version of the full-view slot list (pure MUI theme tokens, no
+// --pf-* vars) for surfaces outside .profile-page such as /onramping. Lists
+// every provider in `providers` with either a saved indicator or an input box.
+// When `showAddButton` is false, each filled slot saves automatically on blur
+// or Enter instead of showing a bottom Add button.
+export function ProviderSlotsForm({ providers = NAMED_PROVIDERS, existingKeys = [], onSaved, showAddButton = true }) {
+  const [slotValues, setSlotValues] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [savingSlotId, setSavingSlotId] = useState(null);
+
+  const missingProviders = providers.filter(function(p) {
+    return !existingKeys.some(function(k) { return k.provider === p.id; });
+  });
+  const filledCount = missingProviders.filter(function(p) {
+    return get(slotValues, p.id, '').trim().length > 0;
+  }).length;
+
+  async function handleSaveSingleSlot(provider) {
+    const val = get(slotValues, provider.id, '').trim();
+    if (!val || savingSlotId === provider.id) { return; }
+    setSavingSlotId(provider.id);
+    try {
+      await Meteor.rpc('userApiKeys.save', { provider: provider.id, value: val });
+      setSlotValues(function(current) {
+        const next = Object.assign({}, current);
+        delete next[provider.id];
+        return next;
+      });
+      notify({ title: provider.label + ' key saved', severity: 'success' });
+      if (onSaved) { onSaved(); }
+    } catch (error) {
+      notify({ title: 'Save failed', message: provider.label + ': ' + (error.reason || error.message), severity: 'error' });
+    } finally {
+      setSavingSlotId(null);
+    }
+  }
+
+  async function handleSaveSlots() {
+    const filled = missingProviders.filter(function(p) {
+      return get(slotValues, p.id, '').trim().length > 0;
+    });
+    if (filled.length === 0) { return; }
+    setSaving(true);
+    const remaining = Object.assign({}, slotValues);
+    const failures = [];
+    for (const p of filled) {
+      try {
+        await Meteor.rpc('userApiKeys.save', { provider: p.id, value: slotValues[p.id].trim() });
+        delete remaining[p.id];
+      } catch (error) {
+        failures.push(p.label + ': ' + (error.reason || error.message));
+      }
+    }
+    setSlotValues(remaining);
+    setSaving(false);
+    const savedCount = filled.length - failures.length;
+    if (savedCount > 0) {
+      notify({ title: savedCount > 1 ? savedCount + ' API keys saved' : 'API key saved', severity: 'success' });
+      if (onSaved) { onSaved(); }
+    }
+    if (failures.length > 0) {
+      notify({ title: 'Save failed', message: failures.join('; '), severity: 'error' });
+    }
+  }
+
+  return (
+    <Box sx={{ py: 0.5 }}>
+      {providers.map(function(p) {
+        const saved = existingKeys.find(function(k) { return k.provider === p.id; });
+        if (saved) {
+          return (
+            <Box
+              key={p.id}
+              data-testid={'apiKeySlot-' + p.id}
+              data-saved="true"
+              sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: '8px 14px', flexWrap: { xs: 'wrap', md: 'nowrap' } }}
+            >
+              <CheckCircleIcon color="success" sx={{ fontSize: 16 }} />
+              <Typography noWrap variant="body2" sx={{ fontSize: 13, color: 'text.primary', width: { xs: '100%', md: SLOT_LABEL_WIDTH }, flexShrink: 0 }}>
+                {p.label}
+              </Typography>
+              <Typography noWrap variant="body2" sx={{ fontSize: 12, fontFamily: 'monospace', color: 'text.secondary', flex: 1, minWidth: 0 }}>
+                {saved.maskedValue}
+              </Typography>
+              <Typography variant="caption" color="success.main" sx={{ flexShrink: 0 }}>
+                Saved
+              </Typography>
+            </Box>
+          );
+        }
+        return (
+          <ProviderSlotRow
+            key={p.id}
+            provider={p}
+            value={get(slotValues, p.id, '')}
+            disabled={saving || savingSlotId === p.id}
+            onChange={function(value) {
+              setSlotValues(function(current) { return Object.assign({}, current, { [p.id]: value }); });
+            }}
+            onBlur={showAddButton ? undefined : function() { handleSaveSingleSlot(p); }}
+            onKeyDown={showAddButton ? undefined : function(e) {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleSaveSingleSlot(p);
+              }
+            }}
+          />
+        );
+      })}
+      {showAddButton && missingProviders.length > 0 && (
+        <SlotAddRow filledCount={filledCount} saving={saving} onSave={handleSaveSlots} />
+      )}
     </Box>
   );
 }

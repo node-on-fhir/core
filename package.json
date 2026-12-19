@@ -69,6 +69,8 @@
     "test:pqc-smoke": "node --test tests/unit/server/lib/pqcSmokeCheck.test.mjs",
     "test:oauth-assertion": "node --test tests/unit/server/lib/verifyClientAssertion.test.mjs",
     "test:certificate-jwk": "node --test tests/unit/server/lib/certificateJwk.test.mjs",
+    "test:operator-seed": "node --test tests/unit/server/lib/operatorSeed.test.mjs",
+    "test:self-signed-certificate": "node --test tests/unit/server/lib/selfSignedCertificate.test.mjs",
     "test:pan-lib": "node --test tests/unit/extensions/personal-area-network/mdc.test.mjs tests/unit/extensions/personal-area-network/phdObservationFactory.test.mjs",
     "test:patient-compartment": "node --test tests/unit/server/lib/patientCompartment.test.mjs",
     "test:write-sanitization": "node --test tests/unit/server/lib/writeSanitization.test.mjs",

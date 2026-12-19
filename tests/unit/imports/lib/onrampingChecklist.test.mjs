@@ -10,13 +10,13 @@ const { hasAiModelKey, buildOnrampingChecklist } = checklist;
 test('a new account has both steps left to do', function() {
   const result = buildOnrampingChecklist({ apiKeys: [], patientId: '' });
   assert.deepEqual(result.items.map(function(i) { return [i.id, i.done]; }),
-    [['aiModelKey', false], ['demographics', false]]);
+    [['demographics', false], ['aiModelKey', false]]);
   assert.equal(result.remaining, 2);
   assert.equal(result.complete, false);
 });
 
-test('the AI model key step comes first', function() {
-  assert.equal(buildOnrampingChecklist({}).items[0].id, 'aiModelKey');
+test('the demographics step comes first', function() {
+  assert.equal(buildOnrampingChecklist({}).items[0].id, 'demographics');
 });
 
 test('a key for an AI model service ticks the key step', function() {
@@ -31,7 +31,7 @@ test('a key for some other service does not tick the key step', function() {
 
 test('a linked patient record ticks the demographics step', function() {
   const result = buildOnrampingChecklist({ apiKeys: [], patientId: 'abc' });
-  assert.equal(result.items[1].done, true);
+  assert.equal(result.items[0].done, true);
   assert.equal(result.remaining, 1);
 });
 

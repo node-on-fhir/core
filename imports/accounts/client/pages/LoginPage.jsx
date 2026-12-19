@@ -52,7 +52,10 @@ export function LoginPage() {
     // Redirect to the originally requested page after successful login,
     // then the user's saved workspace preference, then home
     const preferredHome = get(Meteor.user(), 'profile.preferences.homePage', '');
-    navigate(returnTo || preferredHome || '/');
+    // Deployment default landing after sign-in (settings.public.accounts.postSignInRoute),
+    // e.g. "/server-configuration" on a site whose only accounts are operators.
+    const postSignInRoute = sanitizeReturnPath(get(Meteor, 'settings.public.accounts.postSignInRoute', ''));
+    navigate(returnTo || preferredHome || postSignInRoute || '/');
   };
 
   const handleBeginSetup = function() {

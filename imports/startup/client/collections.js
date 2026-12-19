@@ -76,6 +76,7 @@ import { ResearchStudies } from '/imports/lib/schemas/SimpleSchemas/ResearchStud
 import { ResearchSubjects } from '/imports/lib/schemas/SimpleSchemas/ResearchSubjects';
 import { RiskAssessments } from '/imports/lib/schemas/SimpleSchemas/RiskAssessments';
 import { Schedules } from '/imports/lib/schemas/SimpleSchemas/Schedules';
+import { SearchParameters } from '/imports/lib/schemas/SimpleSchemas/SearchParameters';
 import { ServerConfiguration } from '/imports/lib/schemas/SimpleSchemas/ServerConfiguration';
 import { ServiceRequests } from '/imports/lib/schemas/SimpleSchemas/ServiceRequests';
 import { Specimens } from '/imports/lib/schemas/SimpleSchemas/Specimens';
@@ -161,6 +162,7 @@ if (Meteor.isClient) {
     ResearchSubjects,
     RiskAssessments,
     Schedules,
+    SearchParameters,
     ServerConfiguration,
     ServiceRequests,
     Specimens,

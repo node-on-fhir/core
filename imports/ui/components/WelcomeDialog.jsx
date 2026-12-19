@@ -254,12 +254,47 @@ function VerifyStep(props) {
 // ---------------------------------------------------------------------------
 // Step: Demographics (FHIR Patient form)
 // ---------------------------------------------------------------------------
+const NAME_PREFIXES = new Set(['mr', 'mrs', 'ms', 'miss', 'mx', 'dr', 'prof', 'rev', 'sir']);
+const NAME_SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv', 'v', 'md', 'do', 'phd', 'rn', 'np', 'pa', 'esq']);
+
+function splitFullName(raw) {
+  const cleaned = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) { return { given: '', family: '' }; }
+
+  // "Family, Given [Middle]"
+  if (cleaned.indexOf(',') !== -1) {
+    const commaParts = cleaned.split(',');
+    return {
+      family: commaParts[0].trim(),
+      given: commaParts.slice(1).join(' ').trim()
+    };
+  }
+
+  let tokens = cleaned.split(' ');
+  while (tokens.length > 1 && NAME_PREFIXES.has(tokens[0].replace(/\.$/, '').toLowerCase())) {
+    tokens.shift();
+  }
+  while (tokens.length > 1 && NAME_SUFFIXES.has(tokens[tokens.length - 1].replace(/\.$/, '').toLowerCase())) {
+    tokens.pop();
+  }
+  if (tokens.length === 1) {
+    return { given: tokens[0], family: '' };
+  }
+  return {
+    given: tokens.slice(0, -1).join(' '),
+    family: tokens[tokens.length - 1]
+  };
+}
+
 export function DemographicsStep(props) {
   const { user } = props;
   const hasPatient = !!get(user, 'patientId');
+  const accountFullName = get(user, 'profile.name') || get(user, 'profile.fullName') || get(user, 'fullName') || '';
+  const initialParsed = splitFullName(accountFullName);
 
-  const [givenName, setGivenName] = useState('');
-  const [familyName, setFamilyName] = useState('');
+  const [givenName, setGivenName] = useState(initialParsed.given);
+  const [familyName, setFamilyName] = useState(initialParsed.family);
+  const [nameTouched, setNameTouched] = useState(false);
   const [street, setStreet] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
@@ -271,6 +306,14 @@ export function DemographicsStep(props) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
+
+  // Auto-fill Given / Family name if `user` finishes loading after mount.
+  useEffect(function() {
+    if (nameTouched || !accountFullName) { return; }
+    const parsed = splitFullName(accountFullName);
+    if (!givenName && parsed.given) { setGivenName(parsed.given); }
+    if (!familyName && parsed.family) { setFamilyName(parsed.family); }
+  }, [accountFullName]);
 
   // If patient is already linked, show confirmation
   if (hasPatient) {
@@ -286,19 +329,22 @@ export function DemographicsStep(props) {
   }
 
   async function handleSave() {
-    if (!givenName || !familyName) {
-      setError('First and last name are required.');
+    if (!givenName.trim() || !familyName.trim()) {
+      setError('Given and family name are required.');
       return;
     }
 
     setSaving(true);
     setError('');
     try {
+      const cleanGiven = givenName.trim();
+      const cleanFamily = familyName.trim();
       const patientData = {
         resourceType: 'Patient',
         name: [{
-          given: [givenName],
-          family: familyName
+          text: cleanGiven + ' ' + cleanFamily,
+          given: cleanGiven.split(/\s+/),
+          family: cleanFamily
         }],
         gender: adminSex || undefined
       };
@@ -372,16 +418,16 @@ export function DemographicsStep(props) {
       <Box sx={{ display: 'flex', gap: 2 }}>
         <TextField
           required
-          label="First Name"
+          label="Given Name"
           value={givenName}
-          onChange={function(e) { setGivenName(e.target.value); }}
+          onChange={function(e) { setNameTouched(true); setGivenName(e.target.value); }}
           sx={{ flex: 1 }}
         />
         <TextField
           required
-          label="Last Name"
+          label="Family Name"
           value={familyName}
-          onChange={function(e) { setFamilyName(e.target.value); }}
+          onChange={function(e) { setNameTouched(true); setFamilyName(e.target.value); }}
           sx={{ flex: 1 }}
         />
       </Box>
@@ -451,40 +497,42 @@ export function DemographicsStep(props) {
         </Select>
       </FormControl>
 
-      {/* Sex / Gender */}
-      <Box sx={{ display: 'flex', gap: 2 }}>
-        <FormControl sx={{ flex: 1 }}>
-          <InputLabel>Administrative Sex</InputLabel>
-          <Select
-            value={adminSex}
-            onChange={function(e) { setAdminSex(e.target.value); }}
-            label="Administrative Sex"
-          >
-            <MenuItem value="">None</MenuItem>
-            <MenuItem value="male">Male</MenuItem>
-            <MenuItem value="female">Female</MenuItem>
-            <MenuItem value="other">Other</MenuItem>
-            <MenuItem value="unknown">Unknown</MenuItem>
-          </Select>
-        </FormControl>
-        <FormControl sx={{ flex: 1 }}>
-          <InputLabel>Gender Identity</InputLabel>
-          <Select
-            value={genderIdentity}
-            onChange={function(e) { setGenderIdentity(e.target.value); }}
-            label="Gender Identity"
-          >
-            <MenuItem value="">None</MenuItem>
-            <MenuItem value="male">Male</MenuItem>
-            <MenuItem value="female">Female</MenuItem>
-            <MenuItem value="non-binary">Non-binary</MenuItem>
-            <MenuItem value="transgender-male">Transgender Male</MenuItem>
-            <MenuItem value="transgender-female">Transgender Female</MenuItem>
-            <MenuItem value="other">Other</MenuItem>
-            <MenuItem value="asked-declined">Prefer not to say</MenuItem>
-          </Select>
-        </FormControl>
-      </Box>
+      {/* Sex / Gender (hidden for the time being; pass showSexAndGender to re-enable) */}
+      {Boolean(props.showSexAndGender) && (
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <FormControl sx={{ flex: 1 }}>
+            <InputLabel>Administrative Sex</InputLabel>
+            <Select
+              value={adminSex}
+              onChange={function(e) { setAdminSex(e.target.value); }}
+              label="Administrative Sex"
+            >
+              <MenuItem value="">None</MenuItem>
+              <MenuItem value="male">Male</MenuItem>
+              <MenuItem value="female">Female</MenuItem>
+              <MenuItem value="other">Other</MenuItem>
+              <MenuItem value="unknown">Unknown</MenuItem>
+            </Select>
+          </FormControl>
+          <FormControl sx={{ flex: 1 }}>
+            <InputLabel>Gender Identity</InputLabel>
+            <Select
+              value={genderIdentity}
+              onChange={function(e) { setGenderIdentity(e.target.value); }}
+              label="Gender Identity"
+            >
+              <MenuItem value="">None</MenuItem>
+              <MenuItem value="male">Male</MenuItem>
+              <MenuItem value="female">Female</MenuItem>
+              <MenuItem value="non-binary">Non-binary</MenuItem>
+              <MenuItem value="transgender-male">Transgender Male</MenuItem>
+              <MenuItem value="transgender-female">Transgender Female</MenuItem>
+              <MenuItem value="other">Other</MenuItem>
+              <MenuItem value="asked-declined">Prefer not to say</MenuItem>
+            </Select>
+          </FormControl>
+        </Box>
+      )}
 
       <Button
         variant="contained"
