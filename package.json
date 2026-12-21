@@ -198,7 +198,7 @@
     "mongoose": "^8.24.10",
     "ndjson-parse": "^1.0.4",
     "node-forge": "^1.4.4",
-    "papaparse": "^5.4.1",
+    "papaparse": "^5.7.2",
     "pg": "^8.13.1",
     "pkijs": "^3.2.4",
     "playwright": "^1.54.1",
