@@ -1,21 +1,31 @@
-// packages/patient-matching/server/publications/patients.js
+// npmPackages/patient-matching/server/publications/patients.js
 import { Meteor } from 'meteor/meteor';
 
-// Simple publication for patient matching
-// Note: In production, this should have proper access controls
-Meteor.publish('patients.all', function() {
-  if (!this.userId) {
+const log = (Meteor.Logger ? Meteor.Logger.for('patient-matching') : console);
+
+// Patients for the matching page: every patient for a clinician or
+// administrator, and only the caller's own records for anyone else (the
+// host's Meteor.PublicationAccess, server/publications/publicationAccess.js).
+// It used to send every patient's name, birth date and identifiers to anyone
+// signed in (security sweep 2026-12-22, C-2).
+Meteor.publish('patients.all', async function() {
+  const access = Meteor.PublicationAccess;
+  if (!access) {
+    log.warn('Meteor.PublicationAccess is not available; publishing nothing'); // phi-audit: ok
     return this.ready();
   }
-  
+  const caller = await access.resolvePublicationCaller(this.userId);
+  if (!caller) {
+    return this.ready();
+  }
+
   const Patients = Meteor.Collections?.Patients;
   if (!Patients) {
-    console.warn('PatientMatching: Patients collection not found'); // phi-audit: ok
+    log.warn('Patients collection not found'); // phi-audit: ok
     return this.ready();
   }
-  
-  // Return all patients for now - in production this should be limited
-  return Patients.find({}, {
+
+  return Patients.find(access.patientScopedSelector(caller, null, {}, { patientCollection: true }), {
     limit: 100,
     fields: {
       name: 1,

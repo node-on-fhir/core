@@ -18,8 +18,21 @@ import { get, set } from 'lodash';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import { Patients } from '/imports/lib/schemas/SimpleSchemas/Patients';
 import { Communications } from '/imports/lib/schemas/SimpleSchemas/Communications';
+import { Conditions } from '/imports/lib/schemas/SimpleSchemas/Conditions';
+import { ServiceRequests } from '/imports/lib/schemas/SimpleSchemas/ServiceRequests';
+import { Tasks } from '/imports/lib/schemas/SimpleSchemas/Tasks';
+import { AuditEvents } from '/imports/lib/schemas/SimpleSchemas/AuditEvents';
 
 const PREFIX = 'access-test-';
+
+// The collections seedRecord may write to, by name.
+const SEEDABLE_COLLECTIONS = {
+  Communications: Communications,
+  Conditions: Conditions,
+  ServiceRequests: ServiceRequests,
+  Tasks: Tasks,
+  AuditEvents: AuditEvents
+};
 
 // settings.private.accessControl.enableBasicAuth as it was before a test
 // switched it; undefined until the first switch.
@@ -45,7 +58,10 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
         communication: { type: 'object' },
         communicationId: { type: 'string' },
         patientIds: { type: 'array', items: { type: 'string' } },
-        communicationIds: { type: 'array', items: { type: 'string' } }
+        communicationIds: { type: 'array', items: { type: 'string' } },
+        collection: { type: 'string' },
+        record: { type: 'object' },
+        recordIds: { type: 'array', items: { type: 'string' } }
       },
       required: ['action']
     }
@@ -108,6 +124,18 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       return { communicationId: communicationId };
     }
 
+    // Insert one record into a seedable collection under a fresh access-test id.
+    if (action === 'seedRecord') {
+      const collectionName = get(params, 'collection', '');
+      const collection = SEEDABLE_COLLECTIONS[collectionName];
+      if (!collection) {
+        throw new Meteor.Error('validation-failed', 'seedRecord cannot write to ' + collectionName);
+      }
+      const recordId = PREFIX + collectionName.toLowerCase() + '-' + Random.id();
+      await collection.insertAsync(Object.assign({}, get(params, 'record', {}), { _id: recordId, id: recordId }));
+      return { recordId: recordId };
+    }
+
     if (action === 'readCommunication') {
       const communicationId = get(params, 'communicationId', '');
       if (!isFixtureId(communicationId)) {
@@ -145,6 +173,12 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       }
       if (patientReferences.length > 0) {
         removedCommunications += await Communications.removeAsync({ 'subject.reference': { $in: patientReferences } });
+      }
+      const recordIds = fixtureIds(get(params, 'recordIds'));
+      if (recordIds.length > 0) {
+        for (const collectionName of Object.keys(SEEDABLE_COLLECTIONS)) {
+          await SEEDABLE_COLLECTIONS[collectionName].removeAsync({ _id: { $in: recordIds } });
+        }
       }
       let removedPatients = 0;
       if (patientIds.length > 0) {

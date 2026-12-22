@@ -2312,7 +2312,7 @@ if(typeof serverRouteManifest === "object"){
                       set(newRecord, 'meta.versionId', "1")
                     }
 
-                    log.debug(newRecord);
+                    log.trace('newRecord', newRecord);
 
                     try {
                       const resultId = await Collections[collectionName].insertAsync(newRecord);

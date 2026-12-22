@@ -276,31 +276,42 @@ Meteor.ServerMethods.define('auditEvents.logAccess', {
 
 // Publications
 if (Meteor.isServer) {
-  Meteor.publish('auditEvents', function(query = {}, options = {}) {
-    // Check if user has permission to view audit logs
-    if (!this.userId) {
+  // Security sweep 2026-12-22 (C-2): the audit trail records who touched
+  // which patient's data, so it goes to administrators only. These two
+  // publications used to send it to anyone signed in, and 'auditEvents' passed
+  // the subscriber's own selector and options to Mongo.
+  const AUDIT_EVENT_FILTERS = ['action', 'outcome', 'type.code', 'agent.who.reference', 'entity.what.reference', 'source.observer.reference'];
+  const NEWEST_RECORDED_FIRST = { recorded: -1 };
+
+  async function auditTrailReader(userId) {
+    const access = Meteor.PublicationAccess;
+    if (!access) {
+      return null;
+    }
+    const caller = await access.resolvePublicationCaller(userId);
+    return (caller && caller.isAdministrator) ? access : null;
+  }
+
+  // A few named equality filters (AUDIT_EVENT_FILTERS) and a limit of at most 100.
+  Meteor.publish('auditEvents', async function(query, options) {
+    const access = await auditTrailReader(this.userId);
+    if (!access) {
       return this.ready();
     }
-
-    // Add default options
-    const defaultOptions = {
-      limit: 100,
-      sort: { recorded: -1 }
-    };
-
-    const finalOptions = Object.assign({}, defaultOptions, options);
-
-    return AuditEvents.find(query, finalOptions);
+    return AuditEvents.find(access.rules.pickEqualityFilters(query, AUDIT_EVENT_FILTERS), {
+      limit: access.rules.clampLimit(options && options.limit, 100, 100),
+      sort: NEWEST_RECORDED_FIRST
+    });
   });
 
-  Meteor.publish('auditEvents.recent', function(limit = 50) {
-    if (!this.userId) {
+  Meteor.publish('auditEvents.recent', async function(limit) {
+    const access = await auditTrailReader(this.userId);
+    if (!access) {
       return this.ready();
     }
-
     return AuditEvents.find({}, {
-      limit: limit,
-      sort: { recorded: -1 }
+      limit: access.rules.clampLimit(limit, 50, 1000),
+      sort: NEWEST_RECORDED_FIRST
     });
   });
 }

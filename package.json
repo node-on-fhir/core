@@ -77,6 +77,7 @@
     "test:client-access": "node --test tests/unit/server/lib/clientAccessRules.test.mjs",
     "test:write-authorization": "node --test tests/unit/server/lib/writeAuthorization.test.mjs",
     "test:patient-link-rules": "node --test tests/unit/server/lib/patientLinkRules.test.mjs",
+    "test:publication-rules": "node --test tests/unit/server/lib/publicationRules.test.mjs",
     "test:write-sanitization": "node --test tests/unit/server/lib/writeSanitization.test.mjs",
     "test:image-generation": "node --test tests/unit/server/lib/portraitPrompt.test.mjs tests/unit/server/lib/portraitHistory.test.mjs",
     "test:secure-config": "node --test tests/unit/server/lib/assertSecureConfig.test.mjs",
