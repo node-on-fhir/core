@@ -56,8 +56,8 @@ function basic(clientId, secret) {
 }
 
 test('unverified OAuth clients', async function(t) {
-  const admin = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-admin', roles: ['admin'] });
-  const patientUser = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-owner', roles: ['user', 'patient'] });
+  const admin = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-client-admin', roles: ['admin'] });
+  const patientUser = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-client-patient', roles: ['user', 'patient'] });
   const adminOptions = { token: admin.token };
   const smart = await (await fetch(BASE_URL + '/.well-known/smart-configuration')).json();
   const tokenEndpoint = smart.token_endpoint;

@@ -524,6 +524,7 @@
             "read",
             "create",
             "update",
+            "patch",
             "delete",
             "search"
           ],

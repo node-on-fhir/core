@@ -19,9 +19,9 @@ import { ddpCall, hasWebSocket } from '../lib/ddpClient.mjs';
 const BODY = 'access-test message body';
 
 test('communications.* access control', async function(t) {
-  const owner = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-owner', roles: ['user', 'patient'] });
-  const stranger = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-stranger', roles: ['user', 'patient'] });
-  const clinician = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-clinician', roles: ['healthcare practitioner'] });
+  const owner = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-comm-owner', roles: ['user', 'patient'] });
+  const stranger = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-comm-stranger', roles: ['user', 'patient'] });
+  const clinician = await rpcCall('rpcTest.mintLoginToken', { username: 'access-test-comm-clinician', roles: ['healthcare practitioner'] });
   const ownerOptions = { token: owner.token };
   const strangerOptions = { token: stranger.token };
   const clinicianOptions = { token: clinician.token };

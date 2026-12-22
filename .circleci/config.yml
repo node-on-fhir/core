@@ -824,6 +824,9 @@ jobs:
           name: Unverified OAuth client rules (security sweep C-4)
           command: npm run test:client-access
       - run:
+          name: FHIR write authorization (security sweep C-3)
+          command: npm run test:write-authorization
+      - run:
           name: Write-sanitization / meta.security governance (CR-4)
           command: npm run test:write-sanitization
       - run:

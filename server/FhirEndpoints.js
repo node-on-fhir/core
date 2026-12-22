@@ -19,6 +19,7 @@ import provenanceVerification from './lib/provenanceVerification.js';
 import { currentSigningAlgorithm } from './lib/signingAlgorithmStore.js';
 import { getMlDsaSigningKey } from './lib/mlDsaKeyStore.js';
 const { governSecurityLabels } = writeSanitizationModule;
+import writeAuthorization from './lib/writeAuthorization.js';
 
 import { get, has, set, unset, cloneDeep, capitalize, findIndex, countBy } from 'lodash';
 import moment from 'moment';
@@ -354,6 +355,68 @@ async function logToInboundQueue(request){
 }
 // The keys an inbound Provenance signature may verify against: the settings
 // keys plus this server's own ML-DSA provenance key.
+// ---------------------------------------------------------------------------
+// Write authorization (security sweep 2026-12-22, C-3). The rules live in
+// server/lib/writeAuthorization.js; these wrappers read the settings and the
+// access-control list for it and send the refusal.
+
+// Does the role hold the access-control list's "access" grant for this type?
+// An unknown role throws inside the list; that is a "no".
+function roleHasAccessTo(role, resourceType){
+  try {
+    const permission = acl.can(role).execute('access').with({securityLabel: 'normal'}).sync().on(resourceType);
+    return get(permission, 'granted') === true;
+  } catch (aclError) {
+    log.debug('Access-control list has no answer for this role', { role: role, resourceType: resourceType, message: aclError.message });
+    return false;
+  }
+}
+
+function writeAuthorizationInput(authorizationContext, resourceType, interaction){
+  return {
+    authorizationContext: authorizationContext,
+    resourceType: resourceType,
+    interaction: interaction,
+    practitionerFullAccess: get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true),
+    accessControlDisabled: get(Meteor, 'settings.private.fhir.disableAccessControl') === true
+  };
+}
+
+// Callers that are not held to a patient compartment when writing; they are
+// also the only ones who may set meta.security labels.
+function isPrivilegedFhirWriter(authorizationContext, resourceType, interaction){
+  return writeAuthorization.isPrivilegedWriter(writeAuthorizationInput(authorizationContext, resourceType, interaction));
+}
+
+// May this caller perform this write? Sends the 401/403 and returns false when
+// not; returns true when the handler may go on.
+//   incomingRecord — the record as it would be stored (create, update, patch)
+//   existingRecord — the stored record (update, patch, delete)
+function fhirWriteAllowed(res, authorizationContext, resourceType, interaction, incomingRecord, existingRecord){
+  const input = writeAuthorizationInput(authorizationContext, resourceType, interaction);
+  input.incomingRecord = incomingRecord;
+  input.existingRecord = existingRecord;
+  input.roleHasAccess = roleHasAccessTo(get(authorizationContext, 'role', 'PAT'), resourceType);
+  const decision = writeAuthorization.authorizeWrite(input);
+  if (decision.allowed) {
+    return true;
+  }
+  log.phi('FHIR write denied', null, { action: interaction, resourceType: resourceType });
+  log.warn('FHIR write denied', { interaction: interaction, resourceType: resourceType, reason: decision.reason, role: get(authorizationContext, 'role') });
+  res.status(decision.status).json({
+    resourceType: "OperationOutcome",
+    issue: [{ severity: "error", code: decision.status === 401 ? "login" : "forbidden", diagnostics: `This ${interaction} of a ${resourceType} resource is not authorized` }]
+  });
+  return false;
+}
+
+function sendBadRequest(res, diagnostics){
+  res.status(400).json({
+    resourceType: "OperationOutcome",
+    issue: [{ severity: "error", code: "invalid", diagnostics: diagnostics }]
+  });
+}
+
 function trustedProvenanceKeys(){
   const ownMlDsaKey = getMlDsaSigningKey('provenance');
   return provenanceVerification.trustedProvenanceKeys(get(Meteor, 'settings.private'), ownMlDsaKey ? ownMlDsaKey.publicJwk : null);
@@ -1801,6 +1864,31 @@ if(typeof serverRouteManifest === "object"){
 
             let authorizationContext = await parseUserAuthorization(req)
             if (await isAuthorized(authorizationContext)){
+
+              // Security sweep 2026-12-22 (C-3): decide whether this caller
+              // may create this record BEFORE anything is stored, the
+              // x-provenance header included. The body is checked as it will
+              // be stored: after meta.security governance.
+              const proposedRecord = get(req, 'body');
+              if (!proposedRecord || typeof proposedRecord !== 'object' || Array.isArray(proposedRecord)) {
+                // No body; Unprocessable Entity
+                res.status(422).json();
+                return;
+              }
+              if (!get(proposedRecord, 'resourceType')) {
+                sendBadRequest(res, 'The request body has no resourceType');
+                return;
+              }
+              if (get(proposedRecord, 'resourceType') !== routeResourceType) {
+                // Unsupported Media Type
+                res.status(415).json({message: 'Wrong FHIR Resource.  Please check your endpoint.'});
+                return;
+              }
+              const createPrivileged = isPrivilegedFhirWriter(authorizationContext, routeResourceType, 'create');
+              const governedProposal = governSecurityLabels(cloneDeep(proposedRecord), { existingRecord: null, callerMaySetSecurity: createPrivileged });
+              if (!fhirWriteAllowed(res, authorizationContext, routeResourceType, 'create', governedProposal, null)) {
+                return;
+              }
   
               //------------------------------------------------------------------------------------------------
   
@@ -1841,13 +1929,8 @@ if(typeof serverRouteManifest === "object"){
                 // meta.security access labels on create — labeling a resource
                 // 'unrestricted' would make PHI world-readable (the compartment
                 // filter treats 'unrestricted' as public). Privileged (system /
-                // clinician) writers may label legitimately.
-                {
-                  const writeRole = get(authorizationContext, 'role', 'PAT');
-                  const practitionerFullAccess = get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true);
-                  const callerMaySetSecurity = isCompartmentExempt({ role: writeRole, resourceType: routeResourceType, practitionerFullAccess: practitionerFullAccess });
-                  newRecord = governSecurityLabels(newRecord, { existingRecord: null, callerMaySetSecurity: callerMaySetSecurity });
-                }
+                // clinician / administrator) writers may label legitimately.
+                newRecord = governSecurityLabels(newRecord, { existingRecord: null, callerMaySetSecurity: createPrivileged });
 
   
                 let newlyAssignedId = Random.id();
@@ -2011,30 +2094,39 @@ if(typeof serverRouteManifest === "object"){
 
                 log.trace('req.body', req.body);
 
-                // CR-3 follow-up + CR-4 (security audit 2026-07-01): on PUT,
-                // (a) enforce the patient compartment against the EXISTING record
-                // so a patient token cannot overwrite another patient's resource
-                // by id (update-by-id IDOR — the CR-3 class the audit did not name
-                // for PUT), and (b) govern client-supplied meta.security (preserve
-                // the server's existing labels on update, strip on create).
-                // Privileged system/clinician writers bypass both.
-                {
-                  const writeRole = get(authorizationContext, 'role', 'PAT');
-                  const acDisabled = get(Meteor, 'settings.private.fhir.disableAccessControl') === true;
-                  const practitionerFullAccess = get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true);
-                  const callerExempt = isCompartmentExempt({ role: writeRole, resourceType: routeResourceType, practitionerFullAccess: practitionerFullAccess });
-                  const existingRecord = await Collections[collectionName].findOneAsync({ id: req.params.id });
+                if (!newRecord || typeof newRecord !== 'object' || Array.isArray(newRecord)) {
+                  sendBadRequest(res, 'The request body is not a resource');
+                  return;
+                }
 
-                  if (existingRecord && !acDisabled && !callerExempt && !recordMatchesCompartment(existingRecord, authorizationContext, routeResourceType)) {
-                    log.phi('Instance put denied - target resource outside patient compartment', null, { action: 'update', resourceType: routeResourceType });
-                    res.status(403).json({
-                      resourceType: "OperationOutcome",
-                      issue: [{ severity: "error", code: "forbidden", diagnostics: `Access to this ${routeResourceType} resource is not authorized` }]
-                    });
+                // The id in the URL is the record being written. A body that
+                // names a different id is refused rather than allowed to
+                // re-identify the stored record (security sweep 2026-12-22, C-3).
+                const bodyId = get(newRecord, 'id');
+                if (bodyId !== undefined && bodyId !== null && bodyId !== req.params.id) {
+                  sendBadRequest(res, 'The resource id in the body does not match the id in the URL');
+                  return;
+                }
+                newRecord.id = req.params.id;
+
+                // CR-3 follow-up + CR-4 (security audit 2026-07-01) and security
+                // sweep 2026-12-22 (C-3): on PUT, (a) govern client-supplied
+                // meta.security (preserve the server's existing labels on update,
+                // strip on create), then (b) authorize the write. An update must
+                // be allowed for the stored record AND for the record as it will
+                // be afterwards, so a record cannot be taken over or moved onto
+                // another patient; with no stored record this is a create.
+                {
+                  const existingRecord = await Collections[collectionName].findOneAsync({ id: req.params.id });
+                  const putInteraction = existingRecord ? 'update' : 'create';
+                  const callerPrivileged = isPrivilegedFhirWriter(authorizationContext, routeResourceType, putInteraction);
+
+                  newRecord = governSecurityLabels(newRecord, { existingRecord: existingRecord, callerMaySetSecurity: callerPrivileged });
+
+                  const resultingRecord = existingRecord ? writeAuthorization.previewUpdate(existingRecord, newRecord) : newRecord;
+                  if (!fhirWriteAllowed(res, authorizationContext, routeResourceType, putInteraction, resultingRecord, existingRecord)) {
                     return;
                   }
-
-                  newRecord = governSecurityLabels(newRecord, { existingRecord: existingRecord, callerMaySetSecurity: callerExempt });
                 }
 
                 newRecord.resourceType = routeResourceType;
@@ -2231,113 +2323,94 @@ if(typeof serverRouteManifest === "object"){
             let authorizationContext = await parseUserAuthorization(req)
             if (await isAuthorized(authorizationContext)){
   
-              if (req.body) {
-                let incomingRecord = cloneDeep(req.body);
-        
-                log.trace('req.body', req.body); 
-        
-                incomingRecord.resourceType = routeResourceType;
-                incomingRecord = RestHelpers.toMongo(incomingRecord);
-                incomingRecord = RestHelpers.prepForUpdate(incomingRecord);
-        
-                log.debug('-----------------------------------------------------------'); 
-                log.trace('Received a new record to PATCH into the database', newRecord);
-        
-  
+              if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+                log.trace('req.body', req.body);
+                log.debug('-----------------------------------------------------------');
+
                 if(typeof Collections[collectionName] === "object"){
-                  let numRecordsToUpdate = await Collections[collectionName].find({id: req.params.id}).countAsync();
-
-                  log.debug('Number of records found matching the id: ', numRecordsToUpdate);
-
-                  // CR-3 (security audit 2026-07-01): patient-compartment enforcement
-                  // on instance patch. Deny (403) when the target belongs to another
-                  // patient's compartment, before applying any field mutation.
-                  if (numRecordsToUpdate > 0) {
-                    const patchRole = get(authorizationContext, 'role', 'PAT');
-                    const acDisabled = get(Meteor, 'settings.private.fhir.disableAccessControl') === true;
-                    const practitionerFullAccess = get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true);
-                    if (!acDisabled && !isCompartmentExempt({ role: patchRole, resourceType: routeResourceType, practitionerFullAccess: practitionerFullAccess })) {
-                      const targetRecord = await Collections[collectionName].findOneAsync({id: req.params.id});
-                      if (!recordMatchesCompartment(targetRecord, authorizationContext, routeResourceType)) {
-                        log.phi('Instance patch denied - resource outside patient compartment', null, { action: 'update', resourceType: routeResourceType });
-                        res.status(403).json({
-                          resourceType: "OperationOutcome",
-                          issue: [{ severity: "error", code: "forbidden", diagnostics: `Access to this ${routeResourceType} resource is not authorized` }]
-                        });
-                        return;
-                      }
-                    }
+                  // The fields to patch are named in the query string; their
+                  // new values are read from the same paths in the body.
+                  const patchKeys = Object.keys(req.query || {}).filter(function(key){ return key !== 'access_token'; });
+                  if (patchKeys.length === 0) {
+                    sendBadRequest(res, 'Name the fields to patch in the query string');
+                    return;
+                  }
+                  // Security sweep 2026-12-22 (C-3): the record's identity and
+                  // type, Mongo operators and prototype paths are never patched.
+                  // (The handler used to update whichever record the body's _id
+                  // named.)
+                  const forbiddenKeys = writeAuthorization.forbiddenPatchKeys(patchKeys);
+                  if (forbiddenKeys.length > 0) {
+                    log.warn('PATCH refused: forbidden field paths', { resourceType: routeResourceType, count: forbiddenKeys.length });
+                    sendBadRequest(res, 'These fields cannot be patched: ' + forbiddenKeys.join(', '));
+                    return;
                   }
 
-                  let newlyAssignedId;
+                  // A versioned collection keeps several records under one id.
+                  const targetRecords = await Collections[collectionName].find({id: req.params.id}).fetchAsync();
+                  log.debug('Number of records found matching the id: ', targetRecords.length);
+                  if (targetRecords.length === 0) {
+                    res.status(404).json();
+                    return;
+                  }
 
                   // CR-4 (security audit 2026-07-01): a non-privileged writer
-                  // cannot patch server-owned meta.security access labels. Strip
+                  // cannot patch server-owned meta.security access labels. Drop
                   // any meta.security-targeting patch key (and the security
                   // sub-field of a wholesale meta patch) unless the caller is a
-                  // privileged (system / clinician) writer.
-                  const patchWriteRole = get(authorizationContext, 'role', 'PAT');
-                  const patchPractitionerFullAccess = get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true);
-                  const patchMaySetSecurity = isCompartmentExempt({ role: patchWriteRole, resourceType: routeResourceType, practitionerFullAccess: patchPractitionerFullAccess });
-                  function stripClientSecurityPatchKeys(patchObj){
-                    if (patchMaySetSecurity) { return patchObj; }
-                    Object.keys(patchObj).forEach(function(k){
-                      if (k === 'meta.security' || k.indexOf('meta.security') === 0) {
-                        delete patchObj[k];
-                      } else if (k === 'meta' && patchObj[k] && typeof patchObj[k] === 'object') {
-                        delete patchObj[k].security;
+                  // privileged (system / clinician / administrator) writer.
+                  const patchMaySetSecurity = isPrivilegedFhirWriter(authorizationContext, routeResourceType, 'update');
+                  const setObjectPatch = {};
+                  patchKeys.forEach(function(key){
+                    setObjectPatch[key] = cloneDeep(get(req.body, key));
+                  });
+                  if (!patchMaySetSecurity) {
+                    Object.keys(setObjectPatch).forEach(function(key){
+                      if (key.indexOf('meta.security') === 0) {
+                        delete setObjectPatch[key];
+                      } else if (key === 'meta' && setObjectPatch[key] && typeof setObjectPatch[key] === 'object') {
+                        delete setObjectPatch[key].security;
                       }
                     });
-                    return patchObj;
+                  }
+                  const missingValues = Object.keys(setObjectPatch).filter(function(key){ return setObjectPatch[key] === undefined; });
+                  if (missingValues.length > 0) {
+                    sendBadRequest(res, 'The body has no value for: ' + missingValues.join(', '));
+                    return;
+                  }
+                  if (Object.keys(setObjectPatch).length === 0) {
+                    sendBadRequest(res, 'Nothing to patch');
+                    return;
+                  }
+                  log.debug('setObjectPatch', setObjectPatch);
+
+                  // CR-3 (security audit 2026-07-01) and security sweep
+                  // 2026-12-22 (C-3): the write must be allowed for each stored
+                  // record AND for that record as it would be after the patch,
+                  // so a patch cannot reach another patient's record or move a
+                  // record onto another patient.
+                  for (const targetRecord of targetRecords) {
+                    const patchedPreview = writeAuthorization.previewPatch(targetRecord, setObjectPatch);
+                    if (!fhirWriteAllowed(res, authorizationContext, routeResourceType, 'update', patchedPreview, targetRecord)) {
+                      return;
+                    }
                   }
 
-                  if(numRecordsToUpdate > 1){
-                    log.debug('Found existing records; this is an update interaction, not a create interaction');
-                    log.debug(numRecordsToUpdate + ' records found...');
-
-                    if(process.env.DEBUG){
-                      log.debug('req.query', req.query);
-                      log.debug('req.params', req.params);
-                      log.debug('req.body', req.body);
+                  // Update exactly the records that were authorized, by _id.
+                  const targetIds = targetRecords.map(function(record){ return record._id; });
+                  try {
+                    const result = await Collections[collectionName].updateAsync({_id: {$in: targetIds}}, {$set: setObjectPatch}, {multi: true});
+                    res.setHeader("Last-Modified", new Date().toUTCString());
+                    if (targetRecords.length === 1) {
+                      const patchedRecord = await Collections[collectionName].findOneAsync({_id: targetIds[0]});
+                      res.status(200).json(RestHelpers.prepForFhirTransfer(patchedRecord));
+                    } else {
+                      res.status(200).json({message: result + " record(s) updated."});
                     }
-
-                    let setObjectPatch = {};
-                    Object.keys(req.query).forEach(function(key){
-                      setObjectPatch[key] = get(req.body, key);
-                    })
-                    stripClientSecurityPatchKeys(setObjectPatch);
-
-                    log.debug('setObjectPatch', setObjectPatch);
-                    let result = await Collections[collectionName].updateAsync({id: req.params.id}, {$set: setObjectPatch}, {multi: true});
-  
-                    // Unauthorized
-                    res.status(200).json({message: result + " record(s) updated."});
-  
-                  } else if (numRecordsToUpdate === 1) {
-                    log.debug('Trying to patch an existing record.');
-  
-                    let currentRecord = await Collections[collectionName].findOneAsync({id: req.params.id});
-  
-                    delete currentRecord._document;
-  
-                    // let patchedRecord = Object.assign(currentRecord, incomingRecord);                  
-  
-                    let setObjectPatch = {};
-                    Object.keys(req.query).forEach(function(key){
-                      setObjectPatch[key] = get(req.body, key);
-                    })
-                    stripClientSecurityPatchKeys(setObjectPatch);
-                    log.debug('setObjectPatch', setObjectPatch);
-
-
-                    await Collections[collectionName].updateAsync({_id: setObjectPatch._id}, {$set: setObjectPatch});
-  
-                    delete setObjectPatch._document;
-                    delete setObjectPatch._id;
-  
-                    res.status(204).json(setObjectPatch);
-                  } else if (numRecordsToUpdate === 0){
-                    res.status(404).json();
+                  } catch (patchError) {
+                    log.error('PATCH /' + fhirPath + '/' + routeResourceType + ' failed', { message: patchError.message });
+                    // Bad Request
+                    res.status(400).json({message: patchError.message});
                   }
                 } else {
                   log.debug(collectionName + ' collection not found.');
@@ -2391,35 +2464,26 @@ if(typeof serverRouteManifest === "object"){
                 res.status(404).json();
 
               } else {
-                // CR-3 (security audit 2026-07-01): patient-compartment enforcement
-                // on instance delete. Deny (403) when the target belongs to another
-                // patient's compartment, before removing anything. The record is
-                // known to exist here (count > 0), so 403 (not 404) is correct and
-                // matches the instance-read denial.
-                const deleteRole = get(authorizationContext, 'role', 'PAT');
-                const acDisabled = get(Meteor, 'settings.private.fhir.disableAccessControl') === true;
-                const practitionerFullAccess = get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true);
-                if (!acDisabled && !isCompartmentExempt({ role: deleteRole, resourceType: routeResourceType, practitionerFullAccess: practitionerFullAccess })) {
-                  const targetRecord = await Collections[collectionName].findOneAsync({id: req.params.id});
-                  if (!recordMatchesCompartment(targetRecord, authorizationContext, routeResourceType)) {
-                    log.phi('Instance delete denied - resource outside patient compartment', null, { action: 'delete', resourceType: routeResourceType });
-                    res.status(403).json({
-                      resourceType: "OperationOutcome",
-                      issue: [{ severity: "error", code: "forbidden", diagnostics: `Access to this ${routeResourceType} resource is not authorized` }]
-                    });
+                // CR-3 (security audit 2026-07-01) and security sweep 2026-12-22
+                // (C-3): authorize the delete against every stored record with
+                // this id (a versioned collection keeps several) before removing
+                // anything. The record is known to exist here (count > 0), so a
+                // refusal is 403 (not 404) and matches the instance-read denial.
+                const targetRecords = await Collections[collectionName].find({id: req.params.id}).fetchAsync();
+                for (const targetRecord of targetRecords) {
+                  if (!fhirWriteAllowed(res, authorizationContext, routeResourceType, 'delete', undefined, targetRecord)) {
                     return;
                   }
                 }
-                Collections[collectionName].remove({id: req.params.id}, function(error, result){
-                  if (result) {
-                    // No Content
-                    res.status(204).json();
-                  }
-                  if (error) {
-                    // Conflict
-                    res.status(409).json();
-                  }
-                });
+                try {
+                  await Collections[collectionName].removeAsync({id: req.params.id});
+                  // No Content
+                  res.status(204).end();
+                } catch (removeError) {
+                  log.error('DELETE /' + fhirPath + '/' + routeResourceType + ' failed', { message: removeError.message });
+                  // Conflict
+                  res.status(409).json();
+                }
               }
             } else {
               // Unauthorized

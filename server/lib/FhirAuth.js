@@ -10,6 +10,7 @@ import { get } from 'lodash';
 import base64url from 'base64-url';
 import basicAuthSecrets from './basicAuthSecrets.js';
 import clientAccessRules from './clientAccessRules.js';
+import writeAuthorization from './writeAuthorization.js';
 import { RateLimiter } from 'limiter';
 import { AccessControl } from './CaslAccessControl.js';
 
@@ -225,7 +226,8 @@ async function parseUserAuthorization(req){
             role: getAuthorizedRole(get(user, 'roles', [])),
             userId: user._id,
             patientId: get(user, 'patientId'),
-            practitionerId: get(user, 'practitionerId')
+            practitionerId: get(user, 'practitionerId'),
+            isAdmin: writeAuthorization.isAdministratorRoles(get(user, 'roles', []))
           };
           log.debug('Basic Auth successful for dev user', { username: authParts[0] });
         }
@@ -344,7 +346,11 @@ async function parseUserAuthorization(req){
             role: authorizedRole,
             userId: user._id,
             patientId: get(user, 'patientId', ''),
-            practitionerId: get(user, 'practitionerId', '')
+            practitionerId: get(user, 'practitionerId', ''),
+            // An administrator signed in with a Meteor login is not held to a
+            // patient compartment when writing (server/lib/writeAuthorization.js).
+            // getAuthorizedRole() has no admin role, so the flag carries it.
+            isAdmin: writeAuthorization.isAdministratorRoles(get(user, 'roles', []))
           };
         } else {
           log.debug('Bearer token is not a valid Meteor login token either');
@@ -395,7 +401,8 @@ async function parseUserAuthorization(req){
         role: authorizedRole,
         userId: user._id,
         patientId: get(user, 'patientId', ''),
-        practitionerId: get(user, 'practitionerId', '')
+        practitionerId: get(user, 'practitionerId', ''),
+        isAdmin: writeAuthorization.isAdministratorRoles(get(user, 'roles', []))
       };
     } else {
       log.debug('Session token not found or expired');
