@@ -67,6 +67,38 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       return { patientId: patientId };
     }
 
+    // Point the calling account back at an access-test patient (the first id
+    // given), the way linkNewPatient did.
+    if (action === 'relinkPatient') {
+      const patientId = fixtureIds(get(params, 'patientIds'))[0];
+      if (!patientId) {
+        throw new Meteor.Error('validation-failed', 'relinkPatient needs an access-test patient id');
+      }
+      await Meteor.users.updateAsync({ _id: context.userId }, { $set: { patientId: patientId } });
+      return { patientId: patientId };
+    }
+
+    // Clear the calling account's practitioner link and flags, so a test starts
+    // from a known state whatever an earlier run left behind.
+    if (action === 'clearPractitionerLinks') {
+      await Meteor.users.updateAsync({ _id: context.userId }, {
+        $unset: { practitionerId: '', practitionerRoleId: '', 'profile.isPractitioner': '', 'profile.patientId': '' }
+      });
+      return { cleared: true };
+    }
+
+    // What the calling account is linked to, read straight from its document.
+    if (action === 'whoAmI') {
+      const me = await Meteor.users.findOneAsync({ _id: context.userId }, { fields: { patientId: 1, practitionerId: 1, profile: 1, roles: 1 } });
+      return {
+        patientId: get(me, 'patientId', null),
+        practitionerId: get(me, 'practitionerId', null),
+        profilePatientId: get(me, 'profile.patientId', null),
+        isPractitioner: get(me, 'profile.isPractitioner', null),
+        roles: get(me, 'roles', [])
+      };
+    }
+
     if (action === 'seedCommunication') {
       const communicationId = PREFIX + 'communication-' + Random.id();
       const record = Object.assign({ status: 'completed' }, get(params, 'communication', {}), {

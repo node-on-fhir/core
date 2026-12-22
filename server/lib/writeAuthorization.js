@@ -20,6 +20,8 @@
 //      compartment: the record must point at the caller's patient, every
 //      patient reference on it must, and on update or patch that has to hold
 //      for the stored record AND for the record as it would be afterwards.
+//      They may also not change Patient.link, which decides which other
+//      records an account can reach.
 //
 // The compartment test here is stricter than the read one in
 // patientCompartment.js on purpose: reads treat an 'unrestricted' security
@@ -28,7 +30,7 @@
 //
 // Pure and CommonJS (tests/unit/server/lib/writeAuthorization.test.mjs).
 
-const { get, set, cloneDeep } = require('lodash');
+const { get, set, cloneDeep, isEqual } = require('lodash');
 
 const INTERACTION_LETTER = { create: 'c', update: 'u', delete: 'd' };
 const ADMIN_ROLES = ['admin', 'sysadmin'];
@@ -138,6 +140,12 @@ function recordInWriteCompartment(record, authorizationContext, resourceType) {
   return named > 0;
 }
 
+// A record's link entries, with "no links" in one shape however it is stored.
+function linksOf(record) {
+  const links = record && typeof record === 'object' ? record.link : undefined;
+  return Array.isArray(links) && links.length > 0 ? links : [];
+}
+
 // ---- privilege ------------------------------------------------------------
 
 // Callers not held to a patient compartment when writing. Also decides who
@@ -225,6 +233,12 @@ function authorizeWrite(input) {
   if (interaction !== 'delete') {
     if (!recordInWriteCompartment(input.incomingRecord, context, resourceType)) {
       return refuse(403, 'the resource would be outside the caller\'s patient compartment');
+    }
+    // Patient.link decides which other records an account can reach, so a
+    // caller held to a compartment may not write it through this API. Links
+    // are made by patients.link, which checks both records.
+    if (resourceType === 'Patient' && !isEqual(linksOf(input.incomingRecord), linksOf(input.existingRecord))) {
+      return refuse(403, 'Patient.link cannot be changed through this API');
     }
   }
   return { allowed: true, via: 'compartment' };

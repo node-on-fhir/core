@@ -6,6 +6,8 @@ import { get } from 'lodash';
 import { Patients } from '../../lib/schemas/SimpleSchemas/Patients';
 import { DocumentReferences } from '../../lib/schemas/SimpleSchemas/DocumentReferences';
 import { resolvePatientForPhotoWrite } from './photoAccess.js';
+import { recordPatientCreator } from './patientOwnership.js';
+import patientLinkRules from '/server/lib/patientLinkRules.js';
 import portraitHistoryModule from '../../../server/lib/portraitHistory.js';
 const { buildPortraitDocumentReference } = portraitHistoryModule;
 
@@ -50,12 +52,21 @@ Meteor.ServerMethods.define('patients.insert', {
     active: patientData.active !== undefined ? patientData.active : true
   };
 
-  // Generate unique FHIR id - never accept from client to avoid collisions
-  // Only accept ID if it's a non-empty string, otherwise generate
-  if (!patientData.id || typeof patientData.id !== 'string' || patientData.id.trim() === '') {
-    cleanPatient.id = Random.id();
+  // The FHIR id is generated here. Only a clinician or administrator may
+  // choose one (for example to keep an id from another system); for anyone
+  // else a client-supplied id is ignored, because the creator may then link
+  // their account to this record, and a chosen id could be made to collide
+  // with another patient's (security sweep 2026-12-22, C-2).
+  const creator = await Meteor.users.findOneAsync({ _id: context.userId }, { fields: { roles: 1 } });
+  const creatorMayChooseId = patientLinkRules.isClinicianOrAdministrator(get(creator, 'roles', []));
+  const requestedId = (typeof patientData.id === 'string') ? patientData.id.trim() : '';
+  if (creatorMayChooseId && requestedId !== '') {
+    cleanPatient.id = requestedId;
   } else {
-    cleanPatient.id = patientData.id;
+    if (requestedId !== '') {
+      log.debug('[patients.insert] Ignoring the client-supplied id');
+    }
+    cleanPatient.id = Random.id();
   }
 
   // Set _id based on environment variable
@@ -145,6 +156,9 @@ Meteor.ServerMethods.define('patients.insert', {
   try {
     log.phi('[patients.insert] Inserting patient', cleanPatient, { action: 'create' });
     const result = await Patients.insertAsync(cleanPatient);
+    // Remember who created the record: an account may link itself only to a
+    // record created for it (imports/api/patients/patientOwnership.js).
+    await recordPatientCreator(context.userId, cleanPatient);
     log.debug('[patients.insert] insertAsync returned ID', { id: result });
 
     // DIAGNOSTIC: Verify the patient was actually inserted

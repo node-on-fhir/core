@@ -108,11 +108,16 @@ async function landResource(resource, sourceUri, run) {
       if (run && run.importRunId && ImportRunTags) {
         ImportRunTags.applyImportRunTags(doc, { importRunId: run.importRunId, importType: IMPORT_TYPE });
       }
-      await Collection.insertAsync(doc);
+      const insertedMongoId = await Collection.insertAsync(doc);
       if (run) {
         run.created[doc.resourceType] = (run.created[doc.resourceType] || 0) + 1;
         if (doc.resourceType === 'Patient') {
           run.createdPatientIds.push(String(doc.id));
+          // The Mongo _id too: the proof that this run's owner created THIS
+          // record (imports/api/patients/patientOwnership.js in the host app).
+          if (Array.isArray(run.createdPatientMongoIds) && insertedMongoId) {
+            run.createdPatientMongoIds.push(String(insertedMongoId));
+          }
         }
       }
     }
@@ -547,7 +552,7 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
     const startedAt = new Date();
 
     // This fetch's import-run ledger; filled in as records land.
-    const run = { importRunId: Random.id(), created: {}, createdPatientIds: [] };
+    const run = { importRunId: Random.id(), created: {}, createdPatientIds: [], createdPatientMongoIds: [] };
     await startImportRun(run, { fhirBase: fhirBase, userId: context.userId, linkToPatientId: linkToPatientId });
 
     try {
@@ -712,6 +717,9 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
       if (run.createdPatientIds.length > 0) {
         runFields.createdPatientIds = run.createdPatientIds;
       }
+      if (run.createdPatientMongoIds.length > 0) {
+        runFields.createdPatientMongoIds = run.createdPatientMongoIds;
+      }
       if (linkOutcome.link) {
         runFields.createdLinks = [linkOutcome.link];
       }
@@ -755,6 +763,9 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
       const failedFields = { status: 'failed', resourceCounts: run.created };
       if (run.createdPatientIds.length > 0) {
         failedFields.createdPatientIds = run.createdPatientIds;
+      }
+      if (run.createdPatientMongoIds.length > 0) {
+        failedFields.createdPatientMongoIds = run.createdPatientMongoIds;
       }
       await finishImportRun(run, failedFields);
       if (handle) {

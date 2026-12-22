@@ -235,3 +235,32 @@ test('previewUpdate keeps stored fields the body leaves out', function() {
   assert.equal(rules.previewUpdate(existing, { subject: { reference: 'Patient/pat-9' } }).subject.reference, 'Patient/pat-9');
   assert.deepEqual(rules.previewUpdate(null, { status: 'final' }), { status: 'final' });
 });
+
+// ---- Patient.link ---------------------------------------------------------
+
+test('a caller held to a compartment cannot change Patient.link', function() {
+  const own = { id: 'pat-1', name: [{ family: 'Me' }] };
+  const linked = { id: 'pat-1', name: [{ family: 'Me' }], link: [{ other: { reference: 'Patient/pat-9' }, type: 'seealso' }] };
+  const patientUpdate = function(existing, incoming) {
+    return decide({ resourceType: 'Patient', interaction: 'update', existingRecord: existing, incomingRecord: incoming });
+  };
+  assert.equal(patientUpdate(own, Object.assign({}, own, { name: [{ family: 'Renamed' }] })).allowed, true, 'other fields may change');
+  assert.equal(patientUpdate(own, linked).allowed, false, 'adding a link');
+  assert.equal(patientUpdate(linked, own).allowed, false, 'removing a link');
+  assert.equal(patientUpdate(linked, Object.assign({}, linked, { link: [{ other: { reference: 'Patient/pat-8' }, type: 'seealso' }] })).allowed, false, 'changing a link');
+  assert.equal(patientUpdate(linked, Object.assign({}, linked, { name: [{ family: 'Renamed' }] })).allowed, true, 'an untouched link is fine');
+  assert.equal(patientUpdate(own, Object.assign({}, own, { link: [] })).allowed, true, 'an empty list is still no links');
+  // update-as-create of the caller's own id
+  assert.equal(decide({ resourceType: 'Patient', interaction: 'create', incomingRecord: linked }).allowed, false);
+  assert.equal(decide({ resourceType: 'Patient', interaction: 'create', incomingRecord: own }).allowed, true);
+});
+
+test('privileged writers may change Patient.link; other types are unaffected by the rule', function() {
+  const own = { id: 'pat-1' };
+  const linked = { id: 'pat-1', link: [{ other: { reference: 'Patient/pat-9' }, type: 'seealso' }] };
+  for (const context of [{ role: 'healthcare practitioner' }, { role: 'SYSTEM' }, { role: 'patient', patientId: 'pat-1', isAdmin: true }]) {
+    assert.equal(decide({ authorizationContext: context, resourceType: 'Patient', interaction: 'update', existingRecord: own, incomingRecord: linked }).allowed, true);
+  }
+  const withLinkField = Object.assign({ link: [{ target: 'https://example.org' }] }, mine);
+  assert.equal(decide({ interaction: 'update', existingRecord: mine, incomingRecord: withLinkField }).allowed, true);
+});

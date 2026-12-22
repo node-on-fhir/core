@@ -827,6 +827,9 @@ jobs:
           name: FHIR write authorization (security sweep C-3)
           command: npm run test:write-authorization
       - run:
+          name: Account-to-patient linking rules (security sweep C-2)
+          command: npm run test:patient-link-rules
+      - run:
           name: Write-sanitization / meta.security governance (CR-4)
           command: npm run test:write-sanitization
       - run:

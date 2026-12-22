@@ -346,8 +346,11 @@ async function resolvePatientSetCore(user, patients, logger) {
 
   var role = getAuthorizedRole(user.roles);
 
-  // The account's "home" Patient (user.patientId, then profile.patientId).
-  var primaryRaw = user.patientId || (user.profile ? user.profile.patientId : null) || null;
+  // The account's "home" Patient: user.patientId, which only server methods
+  // write. profile.patientId is NOT read: the profile field used to be
+  // writable from the browser, so trusting it let any account choose its own
+  // patient set (security sweep 2026-12-22, C-2).
+  var primaryRaw = user.patientId || null;
 
   if (!primaryRaw) {
     if (role === 'patient') {
