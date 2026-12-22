@@ -61,7 +61,7 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       const patientId = PREFIX + 'patient-' + Random.id();
       await Patients.insertAsync({
         _id: patientId, id: patientId, resourceType: 'Patient',
-        name: [{ given: ['Access'], family: 'Fixture' }], active: true
+        name: [{ text: 'Access Fixture', given: ['Access'], family: 'Fixture' }], active: true
       });
       await Meteor.users.updateAsync({ _id: context.userId }, { $set: { patientId: patientId } });
       return { patientId: patientId };

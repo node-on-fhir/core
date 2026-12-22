@@ -522,6 +522,8 @@
         "Observation": {
           "interactions": [
             "read",
+            "vread",
+            "history-instance",
             "create",
             "update",
             "patch",

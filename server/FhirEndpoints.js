@@ -21,7 +21,7 @@ import { getMlDsaSigningKey } from './lib/mlDsaKeyStore.js';
 const { governSecurityLabels } = writeSanitizationModule;
 import writeAuthorization from './lib/writeAuthorization.js';
 
-import { get, has, set, unset, cloneDeep, capitalize, findIndex, countBy } from 'lodash';
+import { get, has, set, unset, cloneDeep, capitalize, findIndex, countBy, escapeRegExp } from 'lodash';
 import moment from 'moment';
 
 import { OAuthClients } from '../imports/collections/OAuthClients.js';
@@ -410,6 +410,34 @@ function fhirWriteAllowed(res, authorizationContext, resourceType, interaction, 
   return false;
 }
 
+// May this caller read this stored record? The scope and patient-compartment
+// checks the ordinary instance read applies, for the other routes that return
+// a record fetched by id (version read, instance history). Sends the 403 and
+// returns false when not.
+function fhirReadAllowed(res, authorizationContext, resourceType, record){
+  if (!isResourceScopeAuthorized(authorizationContext, resourceType)) {
+    res.status(403).json({
+      resourceType: "OperationOutcome",
+      issue: [{ severity: "error", code: "forbidden", diagnostics: `Access to ${resourceType} is not authorized by the granted scopes` }]
+    });
+    return false;
+  }
+  const acDisabled = get(Meteor, 'settings.private.fhir.disableAccessControl') === true;
+  const practitionerFullAccess = get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true);
+  const role = get(authorizationContext, 'role', 'PAT');
+  if (!acDisabled && !isCompartmentExempt({ role: role, resourceType: resourceType, practitionerFullAccess: practitionerFullAccess })) {
+    if (!recordMatchesCompartment(record, authorizationContext, resourceType)) {
+      log.phi('Instance read denied - resource outside patient compartment', null, { action: 'read', resourceType: resourceType });
+      res.status(403).json({
+        resourceType: "OperationOutcome",
+        issue: [{ severity: "error", code: "forbidden", diagnostics: `Access to this ${resourceType} resource is not authorized` }]
+      });
+      return false;
+    }
+  }
+  return true;
+}
+
 function sendBadRequest(res, diagnostics){
   res.status(400).json({
     resourceType: "OperationOutcome",
@@ -696,6 +724,13 @@ if(typeof serverRouteManifest === "object"){
                 'meta.versionId': get(req, 'params.versionId')
               });            
               log.trace('record', record);
+
+              // Security sweep 2026-12-22: a version read is a read of the
+              // record, so it gets the same scope and patient-compartment
+              // checks. A miss still answers 404 below.
+              if(record && !fhirReadAllowed(res, authorizationContext, routeResourceType, record)){
+                return;
+              }
               
               if(get(record, 'meta.lastUpdated')){
                 res.setHeader("Last-Modified", moment(get(record, 'meta.lastUpdated')).toDate().toUTCString());
@@ -705,10 +740,13 @@ if(typeof serverRouteManifest === "object"){
                 // Success
                 res.status(200).json(RestHelpers.prepForFhirTransfer(record));
               } else {
-                // Success
+                // Not Found
                 res.status(404).json();
 
               }
+            } else {
+              // Unauthorized
+              res.status(401).json();
             }
           }   
         });
@@ -1803,15 +1841,24 @@ if(typeof serverRouteManifest === "object"){
               log.debug('req.query', req.query);
               log.debug('req.params', req.params);
   
-              let records = await Collections[collectionName].find({id: req.params.id});
+              let records = await Collections[collectionName].find({id: req.params.id}).fetchAsync();
               log.trace('records', records);
+
+              // Security sweep 2026-12-22: every version returned is a read of
+              // the record, so each gets the scope and patient-compartment
+              // checks the instance read applies.
+              for (const recordVersion of records) {
+                if (!fhirReadAllowed(res, authorizationContext, routeResourceType, recordVersion)) {
+                  return;
+                }
+              }
   
               // and generate a Bundle payload
-              payload = [];
+              const payload = [];
   
               records.forEach(function(recordVersion){
                 payload.push({
-                  fullUrl: "Organization/" + get(recordVersion, 'id'),
+                  fullUrl: routeResourceType + "/" + get(recordVersion, 'id'),
                   resource: RestHelpers.prepForFhirTransfer(recordVersion),
                   request: {
                     method: "GET",
@@ -1838,7 +1885,10 @@ if(typeof serverRouteManifest === "object"){
   
               // Success
               res.status(200).json(Bundle.generate(payload, "history"));
-            }  
+            } else {
+              // Unauthorized
+              res.status(401).json();
+            }
           }
         });      
       }
@@ -2541,6 +2591,21 @@ if(typeof serverRouteManifest === "object"){
   
             let authorizationContext = await parseUserAuthorization(req)
             if (await isAuthorized(authorizationContext)){
+
+              // The same scope check GET search applies (ONC g(10) DAT-PAT-9);
+              // POST _search and $match used to skip it.
+              if (!isResourceScopeAuthorized(authorizationContext, routeResourceType)) {
+                res.status(403).json({
+                  resourceType: "OperationOutcome",
+                  issue: [{
+                    severity: "error",
+                    code: "forbidden",
+                    diagnostics: `Access to ${routeResourceType} is not authorized by the granted scopes`
+                  }]
+                });
+                return;
+              }
+
               let matchingRecords = [];
               let payload = [];
               let searchLimit = 1000; // Match GET handler default from RestHelpers.generateMongoSearchOptions
@@ -2860,16 +2925,18 @@ if(typeof serverRouteManifest === "object"){
                 let generatedQuery = {};
                 let weighting = 0;
   
+                // The name is matched as text. It used to be passed to Mongo as
+                // a regular expression, so a caller could match everything.
                 // full name - weighting: .50
-                if(typeof get(req, 'body.name') === "string"){
+                if(typeof get(req, 'body.name') === "string" && get(req, 'body.name').length > 0){
                   weighting = .5;
-                  generatedQuery["name"] = {$regex: get(req, 'body.name')}
+                  generatedQuery["name"] = {$regex: escapeRegExp(get(req, 'body.name'))}
                 }               
   
                 // full name - weighting: .50
-                if(typeof get(req, 'body.name[0].text') === "string"){
+                if(typeof get(req, 'body.name[0].text') === "string" && get(req, 'body.name[0].text').length > 0){
                   weighting = .5;
-                  generatedQuery["name.text"] = {$regex: get(req, 'body.name[0].text')}
+                  generatedQuery["name.text"] = {$regex: escapeRegExp(get(req, 'body.name[0].text'))}
                 }               
   
                 // NPI number - weighting: .99
@@ -2879,8 +2946,34 @@ if(typeof serverRouteManifest === "object"){
                 } 
                 
   
+                // With nothing to match on, the query would return the whole
+                // collection.
+                if(Object.keys(generatedQuery).length === 0){
+                  sendBadRequest(res, '$match needs a name or an identifier to match on');
+                  return;
+                }
+
+                // Security sweep 2026-12-22: $match is a search, so it gets the
+                // role and patient-compartment limits search applies. It used
+                // to return any patient's record to any signed-in caller.
+                {
+                  const matchRole = get(authorizationContext, 'role', 'PAT');
+                  const acDisabled = get(Meteor, 'settings.private.fhir.disableAccessControl') === true;
+                  const practitionerFullAccess = get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true);
+                  if (!acDisabled && !isCompartmentExempt({ role: matchRole, resourceType: routeResourceType, practitionerFullAccess: practitionerFullAccess })) {
+                    if (!roleHasAccessTo(matchRole, routeResourceType)) {
+                      res.status(403).json({
+                        resourceType: "OperationOutcome",
+                        issue: [{ severity: "error", code: "forbidden", diagnostics: `Access to ${routeResourceType} is not authorized` }]
+                      });
+                      return;
+                    }
+                    generatedQuery = { $and: [generatedQuery, buildPatientCompartmentQuery(authorizationContext, routeResourceType)] };
+                  }
+                }
+
                 log.debug('generatedQuery', generatedQuery);
-                matchingRecords = await Collections[collectionName].find(generatedQuery).fetch();
+                matchingRecords = await Collections[collectionName].find(generatedQuery, {limit: searchLimit}).fetchAsync();
                 log.debug('matchingRecords.length', matchingRecords.length);
   
                 let payload = [];
@@ -2941,90 +3034,9 @@ if(typeof serverRouteManifest === "object"){
           }
         });
 
-        // Search Interaction
-        WebApp.handlers.get("/" + fhirPath + "/" + routeResourceType + "/:param", async (req, res) => {
-          log.debug('-----------------------------------------------------------------------------');
-          log.debug('??? GET /' + fhirPath + '/' + routeResourceType, { query: req.query });
-          log.debug('params', req.params);
-
-
-          logToInboundQueue(req);
-          
-          log.debug('--------------------------------------');
-          log.debug('Checking for chained queries (GET)....');
-          log.debug('req.query', req.query);
-          
-          const gotToken = limiter.tryRemoveTokens(1);
-          if (!gotToken) {
-            res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"})
-          } else {
-            Object.keys(req.query).forEach(function(key){
-              let result = 0;
-              let queryParts = key.split(".");
-              if(Array.isArray(queryParts)){
-                result = queryParts.length;
-                if(queryParts.length === 2){
-                  
-                }
-              }
-  
-              return result;
-            })
-  
-            res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
-  
-            let authorizationContext = await parseUserAuthorization(req)
-            if (await isAuthorized(authorizationContext)){
-  
-              let resourceRecords = [];
-  
-              if (req.params.param.includes('_search')) {
-                let searchLimit = 1;
-                if (get(req, 'query._count')) {
-                  searchLimit = parseInt(get(req, 'query._count'));
-                }
-                let databaseQuery = RestHelpers.generateMongoSearchQuery(req.query, routeResourceType);
-                log.debug('Generated the following query for the ' + routeResourceType + ' collection.', databaseQuery);
-  
-                resourceRecords = await Collections[collectionName].find(databaseQuery, {limit: searchLimit}).fetch();
-  
-                let payload = [];
-  
-                resourceRecords.forEach(function(record){
-  
-                  // check for security labels; otherwise assume normal access patterns
-                  let recordSecurityLevel = get(record, 'meta.security[0].display', 'normal');
-                  
-                  let accessGranted = false;
-                  let permission;
-  
-                  if (get(Meteor, 'settings.private.fhir.disableAccessControl') === true) {
-                    accessGranted = true;
-                  } else {
-                    permission = acl.can(userRole).execute('access').with({'securityLevel': recordSecurityLevel}).sync().on(routeResourceType);
-                    log.debug('permission.granted: ' + permission.granted);
-  
-                    accessGranted = permission.granted;
-                  }
-  
-                  if(accessGranted){
-                    payload.push({
-                      fullUrl: routeResourceType + "/" + get(record, 'id'),
-                      resource: RestHelpers.prepForFhirTransfer(record)
-                    });  
-                  }                                
-                });
-              }
-  
-              // Success
-              res.status(200).json(Bundle.generate(payload))
-
-            } else {
-              // Unauthorized
-              res.status(401).json()
-            } 
-          }
-        });
+        // (A GET /:param search route used to be registered here. The instance
+        // read route above, GET /:id, takes every such request first, and the
+        // handler referenced an undefined variable, so it was removed.)
       }
 
       
@@ -3053,7 +3065,9 @@ if(typeof serverRouteManifest === "object"){
     try {
       // Parse authorization
       let authorizationContext = await parseUserAuthorization(req);
-      if (!isAuthorized(authorizationContext)) {
+      // isAuthorized is async: without the await this test was always false
+      // and an unrecognised caller was never turned away here.
+      if (!(await isAuthorized(authorizationContext))) {
         res.status(403).json({
           resourceType: "OperationOutcome",
           issue: [{
