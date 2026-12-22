@@ -147,4 +147,4 @@ async function resolveRpcAuth(req, deps) {
   return unauthenticated;
 }
 
-export { resolveRpcAuth };
+export { resolveRpcAuth, resolveLoginToken };

@@ -532,13 +532,14 @@ Meteor.startup(function() {
   const configCheck = checkProductionAuthConfig({
     settings: Meteor.settings,
     isProduction: Meteor.isProduction,
-    sandboxAcknowledged: sandboxAcknowledged
+    sandboxAcknowledged: sandboxAcknowledged,
+    devAutoLogin: process.env.DEV_AUTO_LOGIN === 'true'
   });
 
   if (!configCheck.secure) {
     log.error('FATAL: refusing to boot — production deployment has authentication/access control disabled and is not declared an open sandbox', {
       violations: configCheck.violations,
-      remedy: 'enable OAuth + access control for production, OR declare an intentional open sandbox via settings.private.fhir.openSandbox:true (or OPEN_SANDBOX=true)'
+      remedy: 'enable OAuth + access control and turn off Basic auth for production, OR declare an intentional open sandbox via settings.private.fhir.openSandbox:true (or OPEN_SANDBOX=true). DEV_AUTO_LOGIN must be unset in production either way.'
     });
     // Fail closed: do not serve requests with an accidentally-insecure config.
     process.exit(1);

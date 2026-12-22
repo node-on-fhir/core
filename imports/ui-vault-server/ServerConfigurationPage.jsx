@@ -69,6 +69,7 @@ import { get, has, set } from 'lodash';
 import { useTracker } from 'meteor/react-meteor-data';
 
 import { Meteor } from 'meteor/meteor';
+import { registrationHeaders } from '/imports/lib/registrationHeaders.js';
 import { Session } from 'meteor/session';
 
 import jwt from 'jsonwebtoken';
@@ -234,9 +235,7 @@ function UdapClientsTab(props){
 
       let response = await fetch('/oauth/registration', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: registrationHeaders(),
         body: JSON.stringify(payload)
       });
 

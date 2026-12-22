@@ -31,6 +31,7 @@ import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 
 import { Meteor } from 'meteor/meteor';
+import { registrationHeaders } from '/imports/lib/registrationHeaders.js';
 import { Session } from 'meteor/session';
 import { Random } from 'meteor/random';
 import { fetch } from 'meteor/fetch';
@@ -262,9 +263,7 @@ export function OAuthClientsPage(props){
 
       const response = await fetch('/oauth/registration', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: registrationHeaders(),
         body: JSON.stringify(payload)
       });
 

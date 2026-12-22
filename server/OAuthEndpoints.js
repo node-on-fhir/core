@@ -23,6 +23,9 @@ import forge from 'node-forge';
 // Default-import + destructure (the CJS module is module.exports, not ESM named
 // exports — matches imports/lib/loggerRedact.js usage).
 import verifyClientAssertionModule from '/server/lib/verifyClientAssertion.js';
+import clientAccessRules from '/server/lib/clientAccessRules.js';
+import { resolveLoginToken } from '/server/rpc/RpcAuth.js';
+import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
 const { verifyClientAssertionSignature } = verifyClientAssertionModule;
 import outboundUrlGuardModule from '/server/lib/outboundUrlGuard.js';
 const { isSafeOutboundUrl } = outboundUrlGuardModule;
@@ -183,6 +186,22 @@ const DYNAMIC_REGISTRATION_METADATA_FIELDS = [
 ];
 
 
+
+// True when the request carries a Meteor login token (Authorization: Bearer)
+// that belongs to an admin or sysadmin. Checked against the login-token store
+// directly: FhirAuth.parseUserAuthorization answers "noauth" for anyone when
+// OAuth is switched off, which must never verify a client.
+async function requestIsFromAdministrator(req) {
+  const authHeader = get(req, 'headers.authorization', '');
+  if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    return false;
+  }
+  const resolved = await resolveLoginToken(authHeader.substring(7).trim());
+  if (!resolved) {
+    return false;
+  }
+  return await userIsAdminOrSysadmin(resolved.userId);
+}
 
 WebApp.handlers.get("/oauth/registration", async (req, res) => {
 
@@ -744,10 +763,16 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
       // Copy only RFC 7591 client metadata. Spreading req.body let an
       // anonymous caller set server-managed fields on its own record (role,
       // access_token, refresh_token, authorization_code, patient_id, ...).
+      // Registration is open, so a new client starts unverified: it can run
+      // the user-approved authorization-code flow and nothing else
+      // (server/lib/clientAccessRules.js). The one exception is a request
+      // that carries an administrator's login token, which is how the in-app
+      // client pages register.
+      const registeredByAdministrator = await requestIsFromAdministrator(req);
       const oauthClientRecord = {
         ...pick(req.body, DYNAMIC_REGISTRATION_METADATA_FIELDS),
         resourceType: 'OAuthClient',
-        verified: false,
+        verified: registeredByAdministrator,
         created_at: new Date()
       };
       // A public client has no secret: the field is left out (a null fails
@@ -761,7 +786,7 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
       // Store client_id in the document so it can be displayed later
       await OAuthClients.updateAsync({ _id: clientId }, { $set: { client_id: clientId } });
 
-      log.info('Client registered', { clientId, hasClientSecret: !!client_secret });
+      log.info('Client registered', { clientId, hasClientSecret: !!client_secret, verified: registeredByAdministrator });
 
       // Return response with client_secret if generated
       const response = {
@@ -905,7 +930,8 @@ async function handleAuthorize(req, res, method) {
     authorizationCodeRules.codeIssueFields(new Date(), decision.redirectUri)
   );
   if (requestedScope) {
-    issueFields.requested_scope = requestedScope;
+    // system/ scopes belong to client_credentials alone.
+    issueFields.requested_scope = clientAccessRules.withoutSystemScopes(requestedScope);
   }
   const issueUnset = { launch_context: '', launch_context_created_at: '' };
   if (codeChallenge) {
@@ -1050,6 +1076,19 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
           });
           return;
         }
+
+        // Security sweep 2026-12-22 (C-4): registration is open, so a client
+        // that no administrator has verified may not use this grant. Checked
+        // before the assertion signature so an unverified registration cannot
+        // make the server fetch its jwks_uri either.
+        if (!clientAccessRules.mayUseClientCredentials(registeredClient)) {
+          log.warn('client_credentials refused: client is not verified', { clientId: clientId });
+          res.status(401).json({
+            "error": "unauthorized_client",
+            "error_description": "This client has not been verified by an administrator and may not use the client_credentials grant"
+          });
+          return;
+        }
         
         // CR-1 (security audit 2026-07-01): verify the client_assertion
         // signature against the registered client's public key BEFORE issuing a
@@ -1134,7 +1173,8 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
             $set: {
               access_token: access_token,
               access_token_created_at: new Date(),
-              requested_scope: scopes  // read by the resource servers (FhirAuth, BulkData)
+              requested_scope: scopes,  // read by the resource servers (FhirAuth, BulkData)
+              issuing_grant: 'client_credentials'  // only this grant's tokens keep system/ scopes
             },
             // A token from this new grant must not inherit an earlier
             // revocation left on the record (the same record holds a user's
@@ -1217,6 +1257,9 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     // CRITICAL: Use the ORIGINAL scope from when the refresh token was issued
     // Per OAuth 2.0 spec, refresh token response scope MUST be subset of original
     let originalScope = clientWithRefreshToken.requested_scope || clientWithRefreshToken.scope || '';
+    // Refresh tokens come from the authorization-code grant, which never
+    // carries a system/ scope (clientAccessRules.js).
+    originalScope = clientAccessRules.withoutSystemScopes(originalScope);
 
     // If client requests a subset of scopes, use that instead
     let requestedScope = get(req.body, 'scope', '');
@@ -1427,9 +1470,15 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     delete updatedAuthorizedClient._super_;
     updatedAuthorizedClient.access_token = Random.id();
     updatedAuthorizedClient.access_token_created_at = new Date();
+    // Which grant issued the token the record now holds; the resource servers
+    // drop system/ scopes from anything client_credentials did not issue.
+    updatedAuthorizedClient.issuing_grant = 'authorization_code';
 
     // Use requested_scope from authorization if available, otherwise fall back to registered scope
     let effectiveScope = authorizedClient.requested_scope || authorizedClient.scope || '';
+    // An authorization-code token never carries a system/ scope, whatever
+    // the approval or the registration recorded (clientAccessRules.js).
+    effectiveScope = clientAccessRules.withoutSystemScopes(effectiveScope);
 
     // Check for offline_access scope to determine if refresh token should be issued
     let hasOfflineAccess = effectiveScope.includes('offline_access') || process.env.REFRESH_TOKEN;
@@ -1939,7 +1988,7 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
 
   const introspectionResponse = {
     active: true,
-    scope: client.requested_scope || client.scope || '',
+    scope: clientAccessRules.tokenScope(client),
     client_id: client.client_id || client._id,
     token_type: 'Bearer'
   };
@@ -2177,6 +2226,18 @@ ServerMethods.define('oauth.completeWithPatient', {
       throw new Meteor.Error('invalid_request', 'Redirect URI does not match registered redirects');
     }
 
+    // What the user is approving: the requested scope (or the registered one
+    // when none was requested) without system/ scopes, which only the
+    // client_credentials grant can give.
+    const approvedScope = clientAccessRules.authorizationCodeScope(scope, client.scope);
+    if (!approvedScope.ok) {
+      log.warn('OAuth.completeWithPatient - only system scopes requested', { clientId });
+      throw new Meteor.Error(approvedScope.error, approvedScope.description);
+    }
+    if (approvedScope.removedSystemScopes) {
+      log.warn('OAuth.completeWithPatient - system scopes removed from the approval', { clientId });
+    }
+
     // Generate new authorization code
     const authorizationCode = Random.id();
 
@@ -2187,7 +2248,7 @@ ServerMethods.define('oauth.completeWithPatient', {
       ...authorizationCodeRules.codeIssueFields(new Date(), redirectUri),
       patient_id: patientFhirId || patientId,  // Use FHIR ID if available
       launch_type: 'standalone',
-      requested_scope: scope || client.scope
+      requested_scope: approvedScope.scope
     };
 
     // Store PKCE params if provided

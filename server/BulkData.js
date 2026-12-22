@@ -28,6 +28,7 @@ import moment from 'moment';
 
 // Import EHI export authorization check from shared auth module
 import { isEhiExportAuthorized } from './lib/FhirAuth.js';
+import clientAccessRules from './lib/clientAccessRules.js';
 
 // Link-aware READ fan-out (design v2 PR8). Same compliance gate as
 // $everything: only an INTERACTIVE logged-in Meteor user with the
@@ -211,13 +212,28 @@ async function parseUserAuthorization(req) {
           return null;
         }
 
-        // Token is valid - return authorization context
+        // The same revocation and user-chosen expiry checks FhirAuth applies.
+        if (oauthClient.revoked_at) {
+          log.debug('Bearer token revoked for client:', oauthClient.client_id);
+          return null;
+        }
+        if (oauthClient.authorization_expires_at && new Date(oauthClient.authorization_expires_at) < new Date()) {
+          log.debug('Bearer authorization expired for client:', oauthClient.client_id);
+          return null;
+        }
+
+        // Token is valid - return authorization context. system/ scopes
+        // survive only on a client_credentials token, and system-level access
+        // further needs a client an administrator has verified
+        // (server/lib/clientAccessRules.js).
+        const tokenScope = clientAccessRules.tokenScope(oauthClient);
         const authContext = {
           role: 'patient',
           userId: oauthClient.user_id || oauthClient.client_id,
           patientId: oauthClient.patient_id || '',
           clientId: oauthClient.client_id,
-          scope: oauthClient.requested_scope || oauthClient.scope || '',
+          scope: tokenScope,
+          systemAccess: clientAccessRules.mayUseSystemAccess(oauthClient, tokenScope),
           isOAuthToken: true
         };
         log.debug('Bearer token authenticated. Scope:', authContext.scope);
@@ -269,6 +285,11 @@ function isScopeAuthorized(authorizationContext, resourceType) {
   const scope = get(authorizationContext, 'scope', '');
   log.debug(`Checking scope authorization. Scope: "${scope}"`);
 
+  if (get(authorizationContext, 'systemAccess') !== true) {
+    log.debug('Token has no system-level access - access denied');
+    return false;
+  }
+
   // Require explicit scope - no scope = no access
   if (!scope || scope.trim() === '') {
     log.debug('No scope provided - access denied');
@@ -301,6 +322,13 @@ function isScopeAuthorized(authorizationContext, resourceType) {
 function isBulkExportAuthorized(authorizationContext) {
   const scope = get(authorizationContext, 'scope', '');
   log.debug(`Checking bulk export authorization. Scope: "${scope}"`);
+
+  // Security sweep 2026-12-22 (C-4): a system scope counts only on a
+  // client_credentials token held by a verified client.
+  if (get(authorizationContext, 'systemAccess') !== true) {
+    log.debug('Token has no system-level access (unverified client, or not a client_credentials token) - bulk export access denied');
+    return false;
+  }
 
   if (!scope || scope.trim() === '') {
     log.debug('No scope provided - bulk export access denied');

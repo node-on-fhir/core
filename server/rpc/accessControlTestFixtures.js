@@ -9,15 +9,22 @@
 // user owns patient B" without going through the UI. Every id it creates or
 // touches carries the access-test- prefix, and only accounts whose username
 // carries that prefix may call it, so it cannot be pointed at real records.
+// It can also switch resource-server Basic auth on in memory for a test and
+// put it back.
 
 import { Meteor } from 'meteor/meteor';
 import { Random } from 'meteor/random';
-import { get } from 'lodash';
+import { get, set } from 'lodash';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import { Patients } from '/imports/lib/schemas/SimpleSchemas/Patients';
 import { Communications } from '/imports/lib/schemas/SimpleSchemas/Communications';
 
 const PREFIX = 'access-test-';
+
+// settings.private.accessControl.enableBasicAuth as it was before a test
+// switched it; undefined until the first switch.
+let savedBasicAuth;
+let basicAuthSwitched = false;
 
 function isFixtureId(value) {
   return typeof value === 'string' && value.indexOf(PREFIX) === 0;
@@ -75,6 +82,25 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
         throw new Meteor.Error('not-authorized', 'only access-test- records may be read');
       }
       return { communication: (await Communications.findOneAsync({ _id: communicationId })) || null };
+    }
+
+    // Switch resource-server Basic auth on for this process (the test profile
+    // leaves it off) and put it back afterwards. In-memory only.
+    if (action === 'enableBasicAuth') {
+      if (!basicAuthSwitched) {
+        savedBasicAuth = get(Meteor, 'settings.private.accessControl.enableBasicAuth');
+        basicAuthSwitched = true;
+      }
+      set(Meteor, 'settings.private.accessControl.enableBasicAuth', true);
+      return { enableBasicAuth: true };
+    }
+
+    if (action === 'restoreBasicAuth') {
+      if (basicAuthSwitched) {
+        set(Meteor, 'settings.private.accessControl.enableBasicAuth', savedBasicAuth);
+        basicAuthSwitched = false;
+      }
+      return { enableBasicAuth: get(Meteor, 'settings.private.accessControl.enableBasicAuth') || false };
     }
 
     if (action === 'cleanup') {

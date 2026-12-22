@@ -3,6 +3,7 @@
 // React and UI components imports
 import React, { useState, useEffect } from 'react';
 import { Meteor } from 'meteor/meteor';
+import { registrationHeaders } from '/imports/lib/registrationHeaders.js';
 import { Session } from 'meteor/session';
 import { useTracker } from 'meteor/react-meteor-data';
 import { get } from 'lodash';
@@ -1126,9 +1127,7 @@ function G10CertificationPage(props) {
       async function registerClient(body) {
         const registrationResponse = await fetch('/oauth/registration', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
+          headers: registrationHeaders(),
           body: JSON.stringify(body)
         });
         return { ok: registrationResponse.ok, body: await registrationResponse.json() };

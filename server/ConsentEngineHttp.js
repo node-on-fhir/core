@@ -9,12 +9,21 @@ import { Random } from 'meteor/random';
 import { WebApp } from 'meteor/webapp';
 import { get } from 'lodash';
 import basicAuthSecrets from './lib/basicAuthSecrets.js';
+import clientAccessRules from './lib/clientAccessRules.js';
+import { OAuthClients } from '/imports/collections/OAuthClients';
 
 import mongoose from 'mongoose';
 import { Mongo } from '@accounts/mongo';
 import { AccountsServer } from '@accounts/server';
 
 import base64url from 'base64url'
+
+import LoggerModule from '/imports/lib/Logger.js';
+const log = LoggerModule.Logger.for('ConsentEngineHttp');
+
+// Client roles (as server/lib/clientAccessRules.js returns them) that may use
+// the consent engine over Basic auth.
+const CONSENT_ENGINE_CLIENT_ROLES = ['SYSTEM', 'healthcare provider', 'healthcare practitioner'];
 
 //---------------------------------------------------------------
 // accounts and access control
@@ -75,7 +84,10 @@ export async function parseHttpAuthorization(req){
       console.log('findSessionByAccessToken.error', error)
       isAuthorized = false;
     }
-  } else if(get(Meteor, 'settings.private.accessControl.enableBasicAuth')){
+  } else if(get(Meteor, 'settings.private.accessControl.enableBasicAuth') === true){
+    // With Basic auth on, a request is refused unless it presents a client
+    // this server accepts.
+    isAuthorized = false;
     let encodedAuth = get(req, "headers.authorization");
     if(typeof encodedAuth === "string"){
       let decodedAuth = base64url.decode(encodedAuth.replace("Basic ", ""))
@@ -83,19 +95,27 @@ export async function parseHttpAuthorization(req){
 
       let authParts = decodedAuth.split(":");
       const presentedSecret = authParts.slice(1).join(':');
-      if(authParts[0] && OAuthClientsCollections){
-        let clientRegistration = OAuthClientsCollections.findOne({client_id: authParts[0]})
-        if(clientRegistration && presentedSecret){
-          if(basicAuthSecrets.storedSecretMatches(presentedSecret, get(clientRegistration, 'client_secret'))){
+      // A client is let in only when an administrator has verified it and
+      // assigned it a clinical or system role: registration is open, so an id
+      // and secret alone prove nothing (server/lib/clientAccessRules.js).
+      if(authParts[0] && presentedSecret){
+        const clientRegistration = await OAuthClients.findOneAsync({client_id: authParts[0]});
+        if(clientRegistration && basicAuthSecrets.storedSecretMatches(presentedSecret, get(clientRegistration, 'client_secret'))){
+          const clientRole = clientAccessRules.basicAuthClientRole(clientRegistration);
+          if(CONSENT_ENGINE_CLIENT_ROLES.includes(clientRole)){
             isAuthorized = true;
-            console.log('User presented registered client_secret via Basic Auth. Granting system access.');
-          }          
+            log.debug('Basic Auth client admitted to the consent engine', { client_id: authParts[0], role: clientRole });
+          } else {
+            log.warn('Basic Auth refused: the client is not verified or has no clinical or system role', { client_id: authParts[0] });
+          }
+        } else {
+          log.debug('Basic Auth credentials did not match a registered client');
         }
       } else {
-        console.log("For some reason the OAuthClients collection doesn't exist.")
-      }  
+        log.debug('Basic Auth header carried no client id or secret');
+      }
     } else {
-      console.log("headers.authorization not set in request.")
+      log.debug('headers.authorization not set in request');
     }
   }  
   if(get(Meteor, 'settings.private.accessControl.enableTestingAccess')){

@@ -821,6 +821,9 @@ jobs:
           name: Communication read/write rules (security sweep C-1)
           command: npm run test:communication-access
       - run:
+          name: Unverified OAuth client rules (security sweep C-4)
+          command: npm run test:client-access
+      - run:
           name: Write-sanitization / meta.security governance (CR-4)
           command: npm run test:write-sanitization
       - run:
