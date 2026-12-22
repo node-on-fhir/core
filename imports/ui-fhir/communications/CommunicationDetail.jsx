@@ -213,12 +213,21 @@ function CommunicationDetail(props) {
         console.log('No selected patient found in Session'); // phi-audit: ok
       }
 
-      // Set sender as current user
+      // Set sender as current user. A patient account with a linked record
+      // sends as that Patient; everyone else keeps the account-id form. The
+      // server accepts either as "the caller" (communicationAccessRules.js).
       if (currentUser) {
+        const linkedPatientId = get(currentUser, 'patientId');
+        const userRoles = get(currentUser, 'roles', []);
+        const isPractitioner = Boolean(get(currentUser, 'practitionerId')) ||
+          (Array.isArray(userRoles) && userRoles.some(role => ['healthcare practitioner', 'healthcare provider'].includes(role)));
+        const senderReference = (!isPractitioner && linkedPatientId)
+          ? `Patient/${linkedPatientId}`
+          : `Practitioner/${currentUser._id}`;
         setCommunication(prev => ({
           ...prev,
           sender: {
-            reference: `Practitioner/${currentUser._id}`,
+            reference: senderReference,
             display: currentUser.username || 'Current User'
           }
         }));
@@ -307,21 +316,19 @@ function CommunicationDetail(props) {
       console.log('Subject display:', get(dataToSave, 'subject.display'));
 
       if (communicationId && communicationId !== 'new') {
-        // rpc-migration: ddp-straggler
-        await Meteor.callAsync('communications.update', { _id: communicationId, update: dataToSave });
+        await Meteor.rpc('communications.update', { _id: communicationId, update: dataToSave });
         console.log('Communication updated successfully');
         // Exit edit mode after successful save
         setIsEditing(false);
       } else {
-        // rpc-migration: ddp-straggler
-        const newId = await Meteor.callAsync('communications.insert', dataToSave);
+        const newId = await Meteor.rpc('communications.insert', { document: dataToSave });
         console.log('Communication created successfully:', newId);
         // Navigate back to communications list for new communications
         navigate('/communications');
       }
     } catch (error) {
       console.error('Error saving communication:', error);
-      setError(error.message);
+      setError(error.reason || error.message);
     } finally {
       setLoading(false);
     }
@@ -331,13 +338,12 @@ function CommunicationDetail(props) {
     if (window.confirm('Are you sure you want to delete this communication?')) {
       setLoading(true);
       try {
-        // rpc-migration: ddp-straggler
-        await Meteor.callAsync('communications.removeById', { _id: communicationId });
+        await Meteor.rpc('communications.removeById', { _id: communicationId });
         console.log('Communication deleted successfully');
         navigate('/communications');
       } catch (error) {
         console.error('Error deleting communication:', error);
-        setError(error.message);
+        setError(error.reason || error.message);
         setLoading(false);
       }
     }
