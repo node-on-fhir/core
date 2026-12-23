@@ -11,6 +11,9 @@ import { AuditEvents } from '../../lib/schemas/SimpleSchemas/AuditEvents';
 // Re-export for other modules
 export { AuditEvents };
 
+import auditEventRulesModule from '../../../server/lib/auditEventRules.js';
+const { resolveActor, normalizeAction, sanitizeAdditionalData, sanitizeEntities } = auditEventRulesModule;
+
 Meteor.ServerMethods.define('auditEvents.insert', {
   description: 'Create a new AuditEvent resource',
   schemaObject: { type: 'object' }   // arbitrary FHIR AuditEvent shape
@@ -137,10 +140,13 @@ Meteor.ServerMethods.define('auditEvents.findOne', {
 
 Meteor.ServerMethods.define('auditEvents.log', {
   description: 'Record an audit event describing a system or user action',
-  // Public by design (pre-migration behavior): the audit sink must accept
-  // events from unauthenticated contexts (login attempts, anonymous access)
-  // and from server-side orchestration.
+  // Public by design: the audit sink must accept events from unauthenticated
+  // contexts (login attempts, anonymous access) and from server-side
+  // orchestration. Security sweep 2026-12-22 (M-6): a caller cannot say who
+  // acted or set server-owned fields (server/lib/auditEventRules.js), and
+  // calls are limited per user, or per address when signed out.
   requireAuth: false,
+  rateLimit: { calls: 120, intervalMs: 60000 },
   positionalParams: ['eventType', 'userId', 'recordId', 'message', 'additionalData'],
   schemaObject: {
     type: 'object',
@@ -151,14 +157,25 @@ Meteor.ServerMethods.define('auditEvents.log', {
   }
 }, async function(params, context){
   const eventType = params.eventType;
-  const userId = params.userId;
-  const recordId = params.recordId;
-  const message = params.message;
+  const recordId = typeof params.recordId === 'string' ? params.recordId : null;
+  const message = typeof params.message === 'string' ? params.message : null;
   const additionalData = get(params, 'additionalData', {});
 
   // Basic validation
   if (!eventType) {
     throw new Meteor.Error('missing-event-type', 'Event type is required');
+  }
+
+  // The actor is the signed-in caller. Only server code may name someone else.
+  const actor = resolveActor({
+    transport: context.transport,
+    inProcess: context.inProcess === true,
+    contextUserId: context.userId,
+    claimedUserId: params.userId
+  });
+  const userId = actor.userId;
+  if (actor.claimIgnored) {
+    context.log.warn('Ignored the user id sent with an audit event; using the caller', { eventType: eventType, signedIn: Boolean(userId) });
   }
 
   // Build the audit event
@@ -176,7 +193,7 @@ Meteor.ServerMethods.define('auditEvents.log', {
         reference: `User/${userId}`,
         display: userId
       } : {
-        display: 'System'
+        display: actor.trusted ? 'System' : 'Anonymous'
       },
       requestor: true
     }],
@@ -191,6 +208,11 @@ Meteor.ServerMethods.define('auditEvents.log', {
       }]
     }
   };
+
+  // A caller that is not server code is recorded with its network address.
+  if (!actor.trusted && context.ip) {
+    auditEvent.agent[0].network = { address: String(context.ip), type: '2' };
+  }
 
   // Add entity if recordId provided
   if (recordId) {
@@ -211,23 +233,27 @@ Meteor.ServerMethods.define('auditEvents.log', {
     auditEvent.outcomeDesc = message;
   }
 
-  // Merge additional data (but preserve arrays like entity)
-  if (additionalData) {
-    // Handle entity array specially
-    if (additionalData.entity && !auditEvent.entity) {
-      auditEvent.entity = additionalData.entity;
+  // Extra data: a caller-supplied entity list and action, plus the allowed
+  // extra fields. Server-owned fields (agent, source, recorded, type, ids) are
+  // never taken from the caller.
+  if (additionalData && typeof additionalData === 'object') {
+    const entities = sanitizeEntities(additionalData.entity);
+    if (entities && !auditEvent.entity) {
+      auditEvent.entity = entities;
     }
 
-    // Handle action — normalize verbs to the FHIR AuditEvent.action code set (C|R|U|D|E)
-    if (additionalData.action) {
-      const actionMap = { CREATE: 'C', READ: 'R', UPDATE: 'U', DELETE: 'D', EXECUTE: 'E' };
-      const rawAction = String(additionalData.action).toUpperCase();
-      auditEvent.action = actionMap[rawAction] || (['C', 'R', 'U', 'D', 'E'].includes(rawAction) ? rawAction : 'E');
+    const action = normalizeAction(additionalData.action);
+    if (action) {
+      auditEvent.action = action;
     }
 
-    // Merge other properties
-    const { entity, action, ...otherData } = additionalData;
-    Object.assign(auditEvent, otherData);
+    const extra = sanitizeAdditionalData(additionalData);
+    if (extra.dropped.length > 0) {
+      context.log.warn('Dropped fields from an audit event', { eventType: eventType, dropped: extra.dropped, tooLarge: extra.tooLarge });
+    }
+    Object.assign(auditEvent, extra.fields);
+  } else {
+    context.log.debug('Audit event carries no additional data', { eventType: eventType });
   }
 
   // Insert the audit event
@@ -247,6 +273,7 @@ Meteor.ServerMethods.define('auditEvents.logAccess', {
   // Public by design (pre-migration behavior): access events must be
   // recordable for anonymous users as well as authenticated ones.
   requireAuth: false,
+  rateLimit: { calls: 120, intervalMs: 60000 },
   positionalParams: ['resourceType', 'resourceId', 'action'],
   schemaObject: {
     type: 'object',

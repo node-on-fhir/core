@@ -3,6 +3,8 @@
 import { Meteor } from 'meteor/meteor';
 import { Accounts } from 'meteor/accounts-base';
 import { check } from 'meteor/check';
+import { DDPRateLimiter } from 'meteor/ddp-rate-limiter';
+import rpcRateLimiter from '/imports/lib/rpcRateLimiter.js';
 import { Random } from 'meteor/random';
 import crypto from 'crypto';
 import { get } from 'lodash';
@@ -76,6 +78,13 @@ Meteor.methods({
   async 'accounts.sendResetPasswordEmail'(email) {
     check(email, String);
     
+    // One address gets a few reset emails an hour, whoever asks (security
+    // sweep 2026-12-22, M-5): this method could be used to flood an inbox.
+    if (!resetEmailLimiter.take('reset:' + email.trim().toLowerCase(), 3, 60 * 60 * 1000)) {
+      console.warn('[accounts.sendResetPasswordEmail] Refused: too many reset emails requested for one address');
+      throw new Meteor.Error('too-many-requests', 'A reset email was sent recently. Please check your inbox, or try again later.');
+    }
+
     // Find user by email
     const user = await Accounts.findUserByEmail(email);
     if (!user) {
@@ -206,36 +215,18 @@ Meteor.methods({
   async 'accounts.checkUserExists'(usernameOrEmail) {
     check(usernameOrEmail, String);
     
-    console.log('[Debug] checkUserExists called with:', usernameOrEmail);
-    
-    // Check if it's an email or username
+    // Whether the account exists is all the sign-in form needs. This used to
+    // write the whole user document, password hash included, to the server
+    // log, and told the caller whether the account had a password (security
+    // sweep 2026-12-22, M-5).
     const isEmail = usernameOrEmail.includes('@');
-    
-    let user;
-    if (isEmail) {
-      console.log('[Debug] Checking by email...');
-      user = await Accounts.findUserByEmail(usernameOrEmail);
-      console.log('[Debug] findUserByEmail result:', user);
-    } else {
-      console.log('[Debug] Checking by username...');
-      user = await Accounts.findUserByUsername(usernameOrEmail);
-      console.log('[Debug] findUserByUsername result:', user);
-    }
-    
-    // Also do a direct database check
-    const directCheck = await Meteor.users.findOneAsync({
-      $or: [
-        { username: usernameOrEmail },
-        { 'emails.address': usernameOrEmail }
-      ]
-    });
-    console.log('[Debug] Direct database check:', directCheck);
-    console.log('[Debug] Total users in database:', await Meteor.users.find({}).countAsync());
-    
+    const user = isEmail
+      ? await Accounts.findUserByEmail(usernameOrEmail)
+      : await Accounts.findUserByUsername(usernameOrEmail);
+
     return {
       exists: !!user,
-      isEmail: isEmail,
-      hasPassword: user ? !!(user.services && user.services.password) : null
+      isEmail: isEmail
     };
   },
 
@@ -532,3 +523,22 @@ Meteor.methods({
     }
   }
 });
+
+// Signed-out lookups and the reset email are limited per connection address
+// (security sweep 2026-12-22, M-5). The sign-in form still learns whether an
+// account exists; it cannot be used to walk the user list or flood an inbox.
+const resetEmailLimiter = rpcRateLimiter.createRateLimiter();
+const accountLookupRules = [
+  { name: 'accounts.checkUserExists', numRequests: 30, timeInterval: 60000 },
+  { name: 'accounts.checkEmailAvailability', numRequests: 30, timeInterval: 60000 },
+  { name: 'accounts.checkUsernameAvailability', numRequests: 30, timeInterval: 60000 },
+  { name: 'accounts.sendResetPasswordEmail', numRequests: 5, timeInterval: 10 * 60000 }
+];
+accountLookupRules.forEach(function(rule) {
+  DDPRateLimiter.addRule(
+    { type: 'method', name: rule.name, clientAddress: function() { return true; } },
+    rule.numRequests,
+    rule.timeInterval
+  );
+});
+

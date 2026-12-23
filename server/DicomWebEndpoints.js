@@ -246,7 +246,7 @@ if (dicomwebEnabled) {
     }
 
     try {
-      const hasTokens = await limiter.tryRemoveTokens(1);
+      const hasTokens = await limiter.tryRemoveTokens(1, req);
       if (!hasTokens) {
         res.writeHead(429, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Rate limit exceeded' }));

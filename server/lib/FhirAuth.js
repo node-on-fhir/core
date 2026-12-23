@@ -12,7 +12,7 @@ import basicAuthSecrets from './basicAuthSecrets.js';
 import storedSecrets from './storedSecrets.js';
 import clientAccessRules from './clientAccessRules.js';
 import writeAuthorization from './writeAuthorization.js';
-import { RateLimiter } from 'limiter';
+import httpRateLimits from '/server/lib/httpRateLimits.js';
 import { AccessControl } from './CaslAccessControl.js';
 import { resolveAccessPolicy, logAccessPolicy, setLateRegistrationHandler } from '../AccessPolicy.js';
 
@@ -21,15 +21,25 @@ import { SafeNoAuth } from '../SafeNoAuth';
 
 import LoggerModule from '/imports/lib/Logger.js';
 const log = LoggerModule.Logger.for('FhirAuth');
+import { SecurityAudit } from '/server/SecurityAudit.js';
 
 // =============================================================================
 // Rate Limiter
 // =============================================================================
 
-const rateLimitTokens = get(Meteor, 'settings.private.fhir.rateLimit.tokensPerInterval', 1000);
-const rateLimitInterval = get(Meteor, 'settings.private.fhir.rateLimit.interval', 'hour');
-const limiter = new RateLimiter({ tokensPerInterval: rateLimitTokens, interval: rateLimitInterval });
-log.info('Rate limiter configured', { tokensPerInterval: rateLimitTokens, interval: rateLimitInterval });
+// One budget per client address (security sweep 2026-12-22, M-4). This used to
+// be a single bucket shared by every caller, so one busy client could lock out
+// all the others. The settings are the ones it always read
+// (settings.private.fhir.rateLimit); the object keeps the tryRemoveTokens name
+// its callers use, and takes the request so it can tell callers apart.
+const fhirAddressLimiter = httpRateLimits.createAddressLimiter();
+const fhirRateLimit = httpRateLimits.fhirLimit(get(Meteor, 'settings.private'));
+const limiter = {
+  tryRemoveTokens(count, req) {
+    return fhirAddressLimiter.take('fhir', req ? SecurityAudit.clientAddress(req) : null, fhirRateLimit);
+  }
+};
+log.info('Rate limiter configured, per client address', { calls: fhirRateLimit.calls, intervalMs: fhirRateLimit.intervalMs });
 
 // =============================================================================
 // Access Control (role-acl)
@@ -334,6 +344,31 @@ async function parseUserAuthorization(req){
         log.debug('Debug: user hashed token count', { tokenCount: get(anyUserWithTokens, 'services.resume.loginTokens', []).length });
       }
     }
+  }
+
+  // Every credential presented to the FHIR API is recorded, accepted or not
+  // (security sweep 2026-12-22, M-3). A request with no credential is not an
+  // authentication and is not recorded here. Off unless
+  // settings.private.modules.AuditEvents is set.
+  const presentedCredential = authHeader.startsWith('Bearer ') ? 'bearer'
+    : (authHeader.startsWith('Basic ') ? 'basic' : (sessionToken ? 'session' : null));
+  if (presentedCredential) {
+    if (authorizationContext) {
+      await SecurityAudit.record({
+        event: 'request-authenticated', success: true, credential: presentedCredential, req: req,
+        clientId: get(authorizationContext, 'clientId'),
+        userId: get(authorizationContext, 'isOAuthToken') ? null : get(authorizationContext, 'userId'),
+        patientId: get(authorizationContext, 'patientId'),
+        description: 'Authenticated as ' + get(authorizationContext, 'role', 'unknown')
+      });
+    } else {
+      await SecurityAudit.record({
+        event: 'request-authentication-failed', success: false, credential: presentedCredential, req: req,
+        description: 'The ' + presentedCredential + ' credential was not accepted'
+      });
+    }
+  } else {
+    log.trace('No credential presented; nothing to record');
   }
 
   if (get(Meteor, 'settings.private.fhir.disableOauth') === true) {

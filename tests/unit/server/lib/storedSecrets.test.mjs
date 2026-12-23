@@ -121,7 +121,7 @@ function fakeCollection(records) {
       } };
     },
     updateAsync: async function(selector, modifier) {
-      const record = store.find(function(candidate) { return candidate._id === selector._id; });
+      const record = store.find(function(candidate) { return matchesSelector(candidate, selector); });
       if (!record) { return 0; }
       Object.assign(record, modifier.$set || {});
       Object.keys(modifier.$unset || {}).forEach(function(key) { delete record[key]; });
@@ -178,3 +178,46 @@ test('the sweep converts old-shape records once', async function() {
   assert.equal(JSON.stringify(collection.store).includes(SAMPLE), false);
   assert.equal(collection.store[2].refresh_token_hash, secrets.hashValue('def'));
 });
+
+// Two requests read an old-shape record; the first rotates its tokens before
+// the second's conversion is written. The stale conversion must not put the
+// old values back (found by the refresh-token race test in CI, 2026-12-23).
+test('a conversion computed from a stale read does not overwrite newer tokens', async function() {
+  const collection = fakeCollection([{ _id: 'c1', access_token: 'old-access-token', refresh_token: 'old-refresh-token' }]);
+  const staleRead = Object.assign({}, collection.store[0]);
+
+  // the first request: found, converted, then rotated
+  const first = await secrets.findRecordHolding(collection, 'refresh_token', 'old-refresh-token');
+  assert.equal(first._id, 'c1');
+  await collection.updateAsync({ _id: 'c1' }, secrets.storageModifier({ access_token: 'new-access-token', refresh_token: 'new-refresh-token' }));
+
+  // the second request's conversion arrives late, computed from its earlier read
+  const written = await collection.updateAsync(secrets.upgradeSelector(staleRead), secrets.upgradeModifier(staleRead));
+  assert.equal(written, 0, 'the stale conversion writes nothing');
+  assert.equal(collection.store[0].refresh_token_hash, secrets.hashValue('new-refresh-token'));
+  assert.equal(collection.store[0].access_token_hash, secrets.hashValue('new-access-token'));
+  assert.equal(await secrets.findRecordHolding(collection, 'refresh_token', 'old-refresh-token'), null, 'the used refresh token stays dead');
+});
+
+test('the conversion selector names the record and each old-shape value it holds', function() {
+  assert.deepEqual(secrets.upgradeSelector({ _id: 'c1', client_secret: 'abc', refresh_token_hash: 'x', access_token: '' }), { _id: 'c1', client_secret: 'abc' });
+  assert.deepEqual(secrets.upgradeSelector({ _id: 'c2', access_token_hash: 'x' }), { _id: 'c2' });
+});
+
+test('the sweep skips a record that changed after it was listed', async function() {
+  const collection = fakeCollection([{ _id: 'c1', refresh_token: 'old-refresh-token' }]);
+  const originalFind = collection.find;
+  collection.find = function() {
+    const cursor = originalFind.call(collection);
+    return { fetchAsync: async function() {
+      const listed = (await cursor.fetchAsync()).map(function(record) { return Object.assign({}, record); });
+      // rotated by a request between the listing and the write
+      delete collection.store[0].refresh_token;
+      collection.store[0].refresh_token_hash = secrets.hashValue('new-refresh-token');
+      return listed;
+    } };
+  };
+  assert.equal(await secrets.convertOldShapeRecords(collection), 0);
+  assert.equal(collection.store[0].refresh_token_hash, secrets.hashValue('new-refresh-token'));
+});
+

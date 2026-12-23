@@ -12,7 +12,8 @@ const {
   safeEqual,
   parseBasicCredentials,
   registeredAuthMethod,
-  authenticateCodeGrantClient
+  authenticateCodeGrantClient,
+  authenticateRefreshClient
 } = require('../../../../server/lib/tokenClientAuthentication.js');
 
 function basicHeader(id, secret) {
@@ -157,5 +158,51 @@ test('a client that registered keys and named no method may use a client_asserti
 
   await t.test('a defaulted client with no keys cannot use an assertion', function() {
     assert.equal(authenticateCodeGrantClient({ client: DEFAULTED, hasClientAssertion: true, assertionClientId: 'conf-3' }).ok, false);
+  });
+});
+
+test('authenticateRefreshClient (security sweep M-2)', async function(t) {
+  await t.test('a confidential client must present its secret', function() {
+    const none = authenticateRefreshClient({ client: CONFIDENTIAL });
+    assert.equal(none.ok, false);
+    assert.equal(none.status, 401);
+    assert.equal(none.error, 'invalid_client');
+    assert.equal(authenticateRefreshClient({ client: CONFIDENTIAL, bodyClientId: 'conf-1' }).ok, false);
+    assert.equal(authenticateRefreshClient({ client: CONFIDENTIAL, basic: parseBasicCredentials(basicHeader('conf-1', 'wrong')) }).ok, false);
+    assert.deepEqual(authenticateRefreshClient({ client: CONFIDENTIAL, basic: parseBasicCredentials(basicHeader('conf-1', 'correct-horse')) }), { ok: true, via: 'client_secret' });
+    assert.equal(authenticateRefreshClient({ client: CONFIDENTIAL_POST, bodyClientId: 'conf-2', bodyClientSecret: 'battery-staple' }).ok, true);
+  });
+
+  await t.test('a client issued a secret by default must present it too', function() {
+    assert.equal(authenticateRefreshClient({ client: DEFAULTED }).ok, false);
+    assert.equal(authenticateRefreshClient({ client: DEFAULTED, basic: parseBasicCredentials(basicHeader('conf-3', 'issued-by-default')) }).ok, true);
+  });
+
+  await t.test('a public client needs nothing more than its refresh token', function() {
+    assert.deepEqual(authenticateRefreshClient({ client: PUBLIC }), { ok: true, via: 'public' });
+    assert.equal(authenticateRefreshClient({ client: PUBLIC, bodyClientId: 'pub-1' }).ok, true);
+  });
+
+  await t.test('naming a different client is refused, for a public client too', function() {
+    const result = authenticateRefreshClient({ client: PUBLIC, bodyClientId: 'someone-else' });
+    assert.equal(result.ok, false);
+    assert.match(result.description, /refresh token/);
+    assert.equal(authenticateRefreshClient({ client: CONFIDENTIAL, basic: parseBasicCredentials(basicHeader('conf-2', 'correct-horse')) }).ok, false);
+  });
+
+  await t.test('a private_key_jwt client must send an assertion, which the endpoint then verifies', function() {
+    assert.equal(authenticateRefreshClient({ client: ASYMMETRIC }).ok, false);
+    assert.equal(authenticateRefreshClient({ client: ASYMMETRIC, bodyClientId: 'asym-1' }).ok, false);
+    assert.deepEqual(authenticateRefreshClient({ client: ASYMMETRIC, hasClientAssertion: true, assertionClientId: 'asym-1' }),
+      { ok: true, via: 'client_assertion', assertionVerificationRequired: true });
+    assert.equal(authenticateRefreshClient({ client: ASYMMETRIC, hasClientAssertion: true, assertionClientId: 'other' }).ok, false);
+  });
+
+  await t.test('a secret client cannot swap in an assertion', function() {
+    assert.equal(authenticateRefreshClient({ client: CONFIDENTIAL, hasClientAssertion: true, assertionClientId: 'conf-1' }).ok, false);
+  });
+
+  await t.test('no client record is refused', function() {
+    assert.equal(authenticateRefreshClient({ client: null }).ok, false);
   });
 });

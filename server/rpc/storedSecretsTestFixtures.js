@@ -16,6 +16,8 @@ import ServerMethods from '/imports/lib/ServerMethods.js';
 import { OAuthClients } from '/imports/collections/OAuthClients';
 import storedSecrets from '/server/lib/storedSecrets.js';
 import { convertStoredSecrets } from '/server/startup/convertStoredSecrets.js';
+import { AuditEvents } from '/imports/lib/schemas/SimpleSchemas/AuditEvents';
+import auditEventRules from '/server/lib/auditEventRules.js';
 
 const PREFIX = 'access-test-';
 
@@ -42,7 +44,9 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       properties: {
         action: { type: 'string' },
         clientId: { type: 'string' },
-        needle: { type: 'string' }
+        needle: { type: 'string' },
+        issuedDaysAgo: { type: 'number' },
+        startedDaysAgo: { type: 'number' }
       },
       required: ['action']
     }
@@ -91,6 +95,54 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
         issuing_grant: 'authorization_code', access_token_created_at: new Date(), created_at: new Date()
       }, values));
       return Object.assign({ clientId: clientId }, values);
+    }
+
+    // Move a record's refresh-token clocks into the past (security sweep M-2),
+    // so a test can meet the idle and absolute limits without waiting.
+    if (action === 'ageRefreshToken') {
+      const record = await testClient(get(params, 'clientId'));
+      const dayMs = 24 * 60 * 60 * 1000;
+      const fields = {};
+      if (typeof params.issuedDaysAgo === 'number') {
+        fields.refresh_token_issued_at = new Date(Date.now() - params.issuedDaysAgo * dayMs);
+      }
+      if (typeof params.startedDaysAgo === 'number') {
+        fields.refresh_token_started_at = new Date(Date.now() - params.startedDaysAgo * dayMs);
+      }
+      await rawClients().updateAsync({ _id: record._id }, { $set: fields });
+      return { aged: Object.keys(fields) };
+    }
+
+    // The refresh-token clocks on a record, as ISO strings (or null).
+    if (action === 'refreshTimes') {
+      const record = await testClient(get(params, 'clientId'));
+      const iso = function(value) { return value instanceof Date ? value.toISOString() : null; };
+      return { issuedAt: iso(record.refresh_token_issued_at), startedAt: iso(record.refresh_token_started_at) };
+    }
+
+    // The security audit events recorded for a test client (security sweep
+    // M-3): whether the trail is on, each event's code, outcome and grant, and
+    // whether any of them contains the given string.
+    if (action === 'securityEvents') {
+      const record = await testClient(get(params, 'clientId'));
+      const events = await AuditEvents.find(
+        { 'entity.what.identifier.value': record.client_id },
+        { sort: { recorded: 1 }, limit: 100 }
+      ).fetchAsync();
+      const needle = get(params, 'needle', '');
+      return {
+        enabled: auditEventRules.securityAuditEnabled(Meteor.settings),
+        recordsAuthenticationSuccess: auditEventRules.recordsAuthenticationSuccess(Meteor.settings),
+        events: events.map(function(event) {
+          return {
+            code: get(event, 'subtype[0].code'),
+            outcome: get(event, 'outcome'),
+            grant: get(event, 'subtype[1].code'),
+            hasAddress: typeof get(event, 'agent[0].network.address') === 'string'
+          };
+        }),
+        contains: typeof needle === 'string' && needle.length >= 8 && JSON.stringify(events).includes(needle)
+      };
     }
 
     if (action === 'convert') {

@@ -44,10 +44,11 @@ export function rankOfLabel(label) {
   return DEFAULT_RECORD_RANK;
 }
 
-// Role -> maximum confidentiality clearance (rank). Roles NOT listed here are
-// left unrestricted by confidentiality (rank V) so existing access is preserved;
-// only the explicitly-listed roles gain a confidentiality ceiling. This table is
-// the one piece of *policy* (not derivable from code) — see the approved plan.
+// Role -> maximum confidentiality clearance (rank). A role NOT listed here gets
+// the lowest clearance (rank U, unrestricted records only): a role nobody
+// anticipated must be added to this table before it can read labelled or
+// unlabelled-normal records. This table is the one piece of *policy* (not
+// derivable from code).
 export const ROLE_CLEARANCE = {
   citizen: CONFIDENTIALITY_RANK.U,                  // unrestricted only
   PAT: CONFIDENTIALITY_RANK.U,                       // (unregistered in practice; kept for completeness)
@@ -60,9 +61,9 @@ export const ROLE_CLEARANCE = {
   noauth: CONFIDENTIALITY_RANK.V                     // SafeNoAuth dev bypass (full)
 };
 
-// Unlisted-but-registered roles get no confidentiality restriction, so the
-// migration never *reduces* access for a role we didn't anticipate.
-export const DEFAULT_ROLE_CLEARANCE = CONFIDENTIALITY_RANK.V; // 5
+// Security sweep 2026-12-22 (L-3): an unlisted role used to get rank V, the
+// highest, so the confidentiality gate did nothing for it. It now fails closed.
+export const DEFAULT_ROLE_CLEARANCE = CONFIDENTIALITY_RANK.U; // 0
 
 export function clearanceForRole(role) {
   if (Object.prototype.hasOwnProperty.call(ROLE_CLEARANCE, role)) return ROLE_CLEARANCE[role];
