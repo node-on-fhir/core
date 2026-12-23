@@ -32,11 +32,13 @@
 //   - sessionToken path: the session must belong to the caller, and the
 //     request goes only to that session's own FHIR base (a url argument is
 //     ignored), so the bearer token cannot be sent anywhere else.
-//   - operator-typed endpoint (url + patientId, no session): a dev/ops
-//     feature. Clinicians and administrators only; off in a production
-//     deployment unless settings.private.pacio.operatorEndpointFetch is true;
-//     every request goes through the outbound guard (Meteor.MethodAccess
-//     safeFetch) and the fetch is audited with its destination.
+//   - operator-typed endpoint (url + patientId, no session): clinicians and
+//     administrators only, in every deployment (connectathons and production
+//     fetch from external endpoints) unless
+//     settings.private.pacio.operatorEndpointFetch is false. In production
+//     every request goes through the outbound guard (public addresses only);
+//     outside production local and private servers are allowed. The fetch is
+//     audited with its destination.
 //   - a caller who is not a clinician or administrator can only land records
 //     into patient records that are theirs (see buildLandingGuard): a remote
 //     server cannot be used to overwrite, or write into, someone else's chart.
@@ -714,7 +716,13 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
     // and administrators, through the outbound guard, audited with its destination.
     let fetchImpl = null;
     if (!handle) {
-      access.requireDevOpsFeature(OPERATOR_ENDPOINT_SETTING, 'Fetching a patient record from an operator-typed FHIR endpoint');
+      // On in every deployment (connectathons and production fetch from
+      // external endpoints) unless the operator switches it off.
+      if (get(Meteor, 'settings.private.' + OPERATOR_ENDPOINT_SETTING) === false) {
+        log.warn('operator-typed endpoint fetch refused: switched off in settings');
+        throw new Meteor.Error('feature-disabled',
+          'Fetching from an operator-typed FHIR endpoint is switched off. Remove Meteor.settings.private.' + OPERATOR_ENDPOINT_SETTING + ' (or set it to true) to enable it.');
+      }
       await access.requireClinician(context, 'Fetching a patient record from an operator-typed FHIR endpoint');
       access.assertPlainId(patientId, 'patientId');
       if (typeof url !== 'string' || url.length > 2048 || !/^https?:\/\//i.test(url)) {

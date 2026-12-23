@@ -487,11 +487,16 @@ async function resolveRelayTarget(options, context) {
     throw new Meteor.Error('no-endpoint', 'No fhirRelay endpoint configured in settings');
   }
 
-  // An endpoint the caller typed is a dev/ops feature: on outside production,
-  // off in production unless settings.private.dataImporter.allowRelay is true.
-  // The endpoint in the operator's own settings file needs no second switch.
-  if (callerSupplied) {
-    access.requireDevOpsFeature(RELAY_SETTING, 'Relaying an import to another server');
+  // Relaying to an endpoint the caller typed is how connectathon and
+  // production exchanges run, so it is on in every deployment unless the
+  // operator switches it off (settings.private.dataImporter.allowRelay: false).
+  // What controls it is the clinician gate above, the address checks below
+  // (public addresses only in production) and the audit event.
+  // The endpoint in the operator's own settings file is never switched off.
+  if (callerSupplied && get(Meteor, 'settings.private.' + RELAY_SETTING) === false) {
+    log.warn('relay to a caller-supplied endpoint refused: switched off in settings');
+    throw new Meteor.Error('feature-disabled',
+      'Relaying an import to another server is switched off. Remove Meteor.settings.private.' + RELAY_SETTING + ' (or set it to true) to enable it.');
   }
 
   const target = importWriteRules.checkRelayTarget(endpoint);
@@ -751,7 +756,7 @@ Meteor.ServerMethods.define('dataImporter.checkRelaySetting', {
 }, async function(params, context){
     const caller = await methodAccess().resolveCaller(context);
     return {
-      allowRelay: methodAccess().devOpsFeatureEnabled(RELAY_SETTING),
+      allowRelay: get(Meteor, 'settings.private.' + RELAY_SETTING) !== false,
       permitted: Boolean(caller && (caller.isClinician || caller.isAdministrator)),
       setting: 'Meteor.settings.private.' + RELAY_SETTING
     };
