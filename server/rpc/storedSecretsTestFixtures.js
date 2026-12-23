@@ -42,7 +42,9 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       properties: {
         action: { type: 'string' },
         clientId: { type: 'string' },
-        needle: { type: 'string' }
+        needle: { type: 'string' },
+        issuedDaysAgo: { type: 'number' },
+        startedDaysAgo: { type: 'number' }
       },
       required: ['action']
     }
@@ -91,6 +93,29 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
         issuing_grant: 'authorization_code', access_token_created_at: new Date(), created_at: new Date()
       }, values));
       return Object.assign({ clientId: clientId }, values);
+    }
+
+    // Move a record's refresh-token clocks into the past (security sweep M-2),
+    // so a test can meet the idle and absolute limits without waiting.
+    if (action === 'ageRefreshToken') {
+      const record = await testClient(get(params, 'clientId'));
+      const dayMs = 24 * 60 * 60 * 1000;
+      const fields = {};
+      if (typeof params.issuedDaysAgo === 'number') {
+        fields.refresh_token_issued_at = new Date(Date.now() - params.issuedDaysAgo * dayMs);
+      }
+      if (typeof params.startedDaysAgo === 'number') {
+        fields.refresh_token_started_at = new Date(Date.now() - params.startedDaysAgo * dayMs);
+      }
+      await rawClients().updateAsync({ _id: record._id }, { $set: fields });
+      return { aged: Object.keys(fields) };
+    }
+
+    // The refresh-token clocks on a record, as ISO strings (or null).
+    if (action === 'refreshTimes') {
+      const record = await testClient(get(params, 'clientId'));
+      const iso = function(value) { return value instanceof Date ? value.toISOString() : null; };
+      return { issuedAt: iso(record.refresh_token_issued_at), startedAt: iso(record.refresh_token_started_at) };
     }
 
     if (action === 'convert') {

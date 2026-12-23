@@ -1240,9 +1240,59 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
 
     log.debug('Found client for refresh token', { client_id: clientWithRefreshToken.client_id });
 
-    // A revoked or expired authorization cannot be refreshed
-    // (server/lib/authorizationCodeRules.js).
-    const refreshCheck = authorizationCodeRules.checkRefresh({ client: clientWithRefreshToken, now: new Date() });
+    // Client authentication (security sweep 2026-12-22, M-2), decided before
+    // any token is generated: a confidential client must prove it is the
+    // client the refresh token was issued to, exactly as it does when it
+    // redeems an authorization code (server/lib/tokenClientAuthentication.js).
+    // A public client is identified by the refresh token itself.
+    const refreshAssertion = get(req.body, 'client_assertion');
+    const decodedRefreshAssertion = (typeof refreshAssertion === 'string' && refreshAssertion.length > 0)
+      ? jwt.decode(refreshAssertion, { complete: true })
+      : null;
+    const refreshClientAuthentication = tokenClientAuthentication.authenticateRefreshClient({
+      client: clientWithRefreshToken,
+      basic: tokenClientAuthentication.parseBasicCredentials(get(req, 'headers.authorization', '')),
+      bodyClientId: get(req.body, 'client_id'),
+      bodyClientSecret: get(req.body, 'client_secret'),
+      hasClientAssertion: Boolean(refreshAssertion),
+      assertionClientId: get(decodedRefreshAssertion, 'payload.iss') || get(decodedRefreshAssertion, 'payload.sub')
+    });
+    if (!refreshClientAuthentication.ok) {
+      log.error('Refresh refused: client authentication failed', { client_id: clientWithRefreshToken.client_id, reason: refreshClientAuthentication.description });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(refreshClientAuthentication.status).json({
+        "error": refreshClientAuthentication.error,
+        "error_description": refreshClientAuthentication.description
+      });
+      return;
+    }
+    if (refreshClientAuthentication.assertionVerificationRequired) {
+      const refreshAssertionCheck = await verifyClientAssertionSignature({
+        client: clientWithRefreshToken,
+        clientAssertion: refreshAssertion,
+        fetchImpl: fetch,
+        // jwks_uri is registration-supplied: guarded before it is fetched.
+        urlGuardOptions: outboundUrlGuardModule.outboundGuardOptions(get(Meteor, 'settings.private'), process.env)
+      });
+      if (!refreshAssertionCheck.verified) {
+        log.error('Refresh refused: client assertion rejected', { client_id: clientWithRefreshToken.client_id, reason: refreshAssertionCheck.reason });
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(401).json({
+          "error": "invalid_client",
+          "error_description": "Client assertion signature verification failed"
+        });
+        return;
+      }
+    }
+    log.debug('Refresh client authentication successful', { via: refreshClientAuthentication.via });
+
+    // A revoked or expired authorization cannot be refreshed, and a refresh
+    // token has a lifetime of its own (server/lib/authorizationCodeRules.js).
+    const refreshCheck = authorizationCodeRules.checkRefresh({
+      client: clientWithRefreshToken,
+      now: new Date(),
+      lifetime: authorizationCodeRules.refreshLifetime(get(Meteor, 'settings.private'))
+    });
     if (!refreshCheck.ok) {
       log.error('Refresh token refused', { client_id: clientWithRefreshToken.client_id, reason: refreshCheck.description });
       res.status(refreshCheck.status).json({
@@ -1283,15 +1333,27 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
 
     log.debug('Refresh token scope', { originalScope, effectiveScope });
 
-    // Update client with new tokens
-    await OAuthClients.updateAsync(
-      { _id: clientWithRefreshToken._id },
-      storedSecrets.storageModifier({
+    // Update client with new tokens. The write succeeds only while the record
+    // still holds the refresh token that was presented, so one refresh token
+    // yields one new pair even when two requests race.
+    const refreshedRecords = await OAuthClients.updateAsync(
+      { $and: [{ _id: clientWithRefreshToken._id }, storedSecrets.holdsValueSelector('refresh_token', incomingRefreshToken)] },
+      storedSecrets.storageModifier(Object.assign({
         access_token: newAccessToken,
         access_token_created_at: new Date(),
         refresh_token: newRefreshToken
-      })
+        // The idle clock restarts; the absolute one keeps the start it had.
+      }, authorizationCodeRules.refreshIssueFields(new Date(), clientWithRefreshToken)))
     );
+    if (refreshedRecords !== 1) {
+      log.error('Refresh refused: the refresh token was already used', { client_id: clientWithRefreshToken.client_id });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({
+        "error": "invalid_grant",
+        "error_description": "Invalid refresh token"
+      });
+      return;
+    }
 
     // Build token response
     let tokenResponse = {
@@ -1486,6 +1548,8 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     let hasOfflineAccess = effectiveScope.includes('offline_access') || process.env.REFRESH_TOKEN;
     if (hasOfflineAccess) {
       updatedAuthorizedClient.refresh_token = Random.id();
+      // A new authorization: both refresh-token clocks start now.
+      Object.assign(updatedAuthorizedClient, authorizationCodeRules.refreshIssueFields(new Date()));
     }
 
     // The new tokens are written only when a success response is about to be

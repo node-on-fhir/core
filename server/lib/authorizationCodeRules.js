@@ -12,11 +12,21 @@
 //   - that same write clears the mark of an earlier revocation: the code comes
 //     from a new authorization by the user;
 //   - a refresh token is refused once the authorization has been revoked or
-//     has passed its expiry.
+//     has passed its expiry;
+//   - a refresh token has a lifetime of its own (security sweep 2026-12-22,
+//     M-2): an absolute limit counted from the authorization that first issued
+//     one, and an idle limit counted from the last time one was issued.
+//     Rotating the token restarts the idle clock, never the absolute one.
 //
 // Pure and CommonJS (tests/unit/server/lib/authorizationCodeRules.test.mjs).
 
 const CODE_LIFETIME_SECONDS = 600;
+
+// Refresh-token lifetimes, in days. ONC (g)(10) expects a refresh token to stay
+// valid for at least three months, so neither default goes below 90.
+const DEFAULT_REFRESH_ABSOLUTE_DAYS = 180;
+const DEFAULT_REFRESH_IDLE_DAYS = 90;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const FIELDS_CLEARED_ON_REDEMPTION = [
   'authorization_code',
@@ -97,7 +107,50 @@ function checkCodeRedemption(input) {
   return { ok: true };
 }
 
-// input: { client, now } where client is the record found by the refresh token.
+function positiveDays(value, fallback) {
+  return (typeof value === 'number' && Number.isFinite(value) && value > 0) ? value : fallback;
+}
+
+// Lifetimes from settings.private.fhir.refreshToken
+// ({ absoluteLifetimeDays, idleLifetimeDays }); a missing or unusable value
+// falls back to the default. Returns milliseconds.
+function refreshLifetime(privateSettings) {
+  const configured = (privateSettings && privateSettings.fhir && privateSettings.fhir.refreshToken) || {};
+  return {
+    absoluteMs: positiveDays(configured.absoluteLifetimeDays, DEFAULT_REFRESH_ABSOLUTE_DAYS) * DAY_MS,
+    idleMs: positiveDays(configured.idleLifetimeDays, DEFAULT_REFRESH_IDLE_DAYS) * DAY_MS
+  };
+}
+
+// When the refresh token on a record was issued, and when the authorization
+// that first issued one began. A record written before these fields existed
+// has neither; its access token was created in the same write as its refresh
+// token, so that time stands in for both.
+function refreshTimes(client) {
+  const legacy = toTime(client && client.access_token_created_at);
+  const issuedAt = toTime(client && client.refresh_token_issued_at);
+  const startedAt = toTime(client && client.refresh_token_started_at);
+  return {
+    issuedAt: issuedAt === null ? legacy : issuedAt,
+    startedAt: startedAt === null ? (issuedAt === null ? legacy : issuedAt) : startedAt
+  };
+}
+
+// Fields to store beside a newly issued refresh token.
+//   - from an authorization code: a new authorization, both clocks start now;
+//   - from a refresh (pass the record being refreshed): the idle clock
+//     restarts, the absolute clock keeps the start it had.
+function refreshIssueFields(now, refreshedClient) {
+  const time = toTime(now) === null ? Date.now() : toTime(now);
+  const startedAt = refreshedClient ? refreshTimes(refreshedClient).startedAt : null;
+  return {
+    refresh_token_issued_at: new Date(time),
+    refresh_token_started_at: new Date(startedAt === null ? time : startedAt)
+  };
+}
+
+// input: { client, now, lifetime } where client is the record found by the
+// refresh token and lifetime is refreshLifetime(...) (defaults when absent).
 function checkRefresh(input) {
   const client = input && input.client;
   if (!client || typeof client !== 'object') {
@@ -113,10 +166,27 @@ function checkRefresh(input) {
       return invalidGrant('This authorization has expired');
     }
   }
+
+  const lifetime = (input.lifetime && typeof input.lifetime === 'object') ? input.lifetime : refreshLifetime(null);
+  const times = refreshTimes(client);
+  // A refresh token with no time on record cannot be shown to be within its lifetime.
+  if (times.issuedAt === null || times.startedAt === null) {
+    return invalidGrant('This refresh token has expired');
+  }
+  if (now - times.startedAt >= lifetime.absoluteMs) {
+    return invalidGrant('This refresh token has expired');
+  }
+  if (now - times.issuedAt >= lifetime.idleMs) {
+    return invalidGrant('This refresh token has expired');
+  }
   return { ok: true };
 }
 
 module.exports = {
+  DEFAULT_REFRESH_ABSOLUTE_DAYS,
+  DEFAULT_REFRESH_IDLE_DAYS,
+  refreshLifetime,
+  refreshIssueFields,
   CODE_LIFETIME_SECONDS,
   FIELDS_CLEARED_ON_REDEMPTION,
   REVOCATION_FIELDS,

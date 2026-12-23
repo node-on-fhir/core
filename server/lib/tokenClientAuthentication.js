@@ -14,6 +14,11 @@
 //   - a public client (token_endpoint_auth_method "none") needs only its id;
 //     PKCE is what protects its code.
 //
+// The refresh_token grant applies the same rules to the client the refresh
+// token belongs to (security sweep 2026-12-22, M-2), with one difference: a
+// public client does not have to name itself, because the refresh token
+// already identifies it. A confidential client must authenticate.
+//
 // Pure and CommonJS (tests/unit/server/lib/tokenClientAuthentication.test.mjs).
 
 const crypto = require('crypto');
@@ -95,6 +100,22 @@ function refuse(description) {
 //   assertionClientId   iss (or sub) of the decoded assertion, when it has one
 // }
 function authenticateCodeGrantClient(input) {
+  return authenticateGrantClient(input, {
+    mustNameClient: true,
+    mismatchDescription: 'Client ID does not match the authorization code'
+  });
+}
+
+// The client a refresh token was issued to. Same input as above, where
+// `client` is the record found by the presented refresh token.
+function authenticateRefreshClient(input) {
+  return authenticateGrantClient(input, {
+    mustNameClient: false,
+    mismatchDescription: 'Client ID does not match the refresh token'
+  });
+}
+
+function authenticateGrantClient(input, rules) {
   const client = input && input.client;
   if (!client || typeof client !== 'object') {
     return refuse('Unknown client');
@@ -109,14 +130,14 @@ function authenticateCodeGrantClient(input) {
 
   // A malformed assertion (no iss/sub) is rejected by the endpoint's own
   // assertion checks with its specific error; nothing is stored on that path.
-  if (presentedIds.length === 0 && !hasClientAssertion) {
+  if (rules.mustNameClient && presentedIds.length === 0 && !hasClientAssertion) {
     return refuse('Client authentication is required: send client_id, HTTP Basic credentials or a client_assertion');
   }
 
   const ownIds = [client._id, client.client_id].filter(function(id) { return typeof id === 'string' && id.length > 0; });
   for (const presented of presentedIds) {
     if (!ownIds.includes(presented)) {
-      return refuse('Client ID does not match the authorization code');
+      return refuse(rules.mismatchDescription);
     }
   }
 
@@ -160,5 +181,6 @@ module.exports = {
   safeEqual,
   parseBasicCredentials,
   registeredAuthMethod,
-  authenticateCodeGrantClient
+  authenticateCodeGrantClient,
+  authenticateRefreshClient
 };
