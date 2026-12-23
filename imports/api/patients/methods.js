@@ -8,6 +8,7 @@ import { DocumentReferences } from '../../lib/schemas/SimpleSchemas/DocumentRefe
 import { resolvePatientForPhotoWrite } from './photoAccess.js';
 import { recordPatientCreator, patientWasCreatedFor } from './patientOwnership.js';
 import MethodAccess from '/server/rpc/methodAccess.js';
+import complianceMode from '/server/lib/complianceMode.js';
 import patientLinkRules from '/server/lib/patientLinkRules.js';
 import portraitHistoryModule from '../../../server/lib/portraitHistory.js';
 const { buildPortraitDocumentReference } = portraitHistoryModule;
@@ -424,8 +425,11 @@ Meteor.ServerMethods.define('patients.remove', {
 
   // In production, only allow deletion in test mode or from specific contexts
   // (e.g., MyProfile page would have additional checks)
-  if (!process.env.TEST_RUN && !get(Meteor, 'settings.public.defaults.allowPatientDeletion', false)) {
-    context.log.info('[patients.remove] Deletion blocked - not in TEST_RUN mode'); // phi-audit: ok
+  // HIPAA compliance mode forbids Patient hard-deletion outright; otherwise the
+  // pre-existing TEST_RUN / allowPatientDeletion gate is preserved verbatim.
+  if (complianceMode.hipaaModeEnabled(Meteor.settings)
+    || (!process.env.TEST_RUN && !get(Meteor, 'settings.public.defaults.allowPatientDeletion', false))) {
+    context.log.info('[patients.remove] Deletion blocked (HIPAA mode or not permitted by settings)'); // phi-audit: ok
     throw new Meteor.Error('not-allowed', 'Patient deletion is restricted in production mode');
   }
 
