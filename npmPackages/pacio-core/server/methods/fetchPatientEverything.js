@@ -486,7 +486,7 @@ function attachmentTargets(entries) {
   return targets;
 }
 
-async function downloadAttachments({ entries, fhirBase, headers, sourceUri, run }) {
+async function downloadAttachments({ entries, fhirBase, headers, sourceUri, run, access }) {
   const GridFSManager = get(global, 'GridFSManager');
   if (!GridFSManager || !GridFSManager.isInitialized()) {
     log.warn('GridFS unavailable — skipping attachment download');
@@ -494,6 +494,9 @@ async function downloadAttachments({ entries, fhirBase, headers, sourceUri, run 
   }
 
   const base = String(fhirBase).replace(/\/+$/, '');
+  let baseHost = '';
+  try { baseHost = new URL(base).hostname.replace(/^\[|\]$/g, '').toLowerCase(); } catch (hostErr) { baseHost = ''; }
+  const guardInProduction = !!(access && typeof access.isProductionDeployment === 'function' && access.isProductionDeployment());
   const targets = attachmentTargets(entries).slice(0, MAX_ATTACHMENTS);
   let downloaded = 0;
   let skipped = 0;
@@ -508,10 +511,26 @@ async function downloadAttachments({ entries, fhirBase, headers, sourceUri, run 
       const absoluteUrl = target.url.startsWith('http')
         ? target.url
         : base + '/' + target.url.replace(/^\/+/, '');
-      const response = await fetch(absoluteUrl, {
-        method: 'GET',
-        headers: Object.assign({ 'Accept': target.contentType + ', */*' }, headers)
-      });
+
+      // The SMART bearer goes only to the session's own FHIR base host. An
+      // attachment URL taken verbatim from the fetched server that points
+      // off-base (an internal/metadata address or a foreign host) must NOT
+      // receive the live access token — strip Authorization in that case so a
+      // hostile/compromised EHR cannot exfiltrate the bearer.
+      let attachmentHost = '';
+      try { attachmentHost = new URL(absoluteUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase(); } catch (urlErr) { attachmentHost = ''; }
+      const reqHeaders = Object.assign({ 'Accept': target.contentType + ', */*' }, headers);
+      if (reqHeaders.Authorization && !(attachmentHost && baseHost && attachmentHost === baseHost)) {
+        delete reqHeaders.Authorization;
+      }
+
+      // Route attachment GETs through the SSRF-guarded fetch in production (the
+      // same guard the main sweep uses); outside production a developer may
+      // point at a private/local host, so the raw fetch is kept there.
+      const attachmentInit = { method: 'GET', headers: reqHeaders };
+      const response = (guardInProduction && typeof access.safeFetch === 'function')
+        ? await access.safeFetch(absoluteUrl, attachmentInit, 'pacio.fetchPatientEverything.attachment')
+        : await fetch(absoluteUrl, attachmentInit);
       if (!response.ok) {
         skipped += 1;
         continue;
@@ -832,7 +851,8 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
           fhirBase: fhirBase,
           headers: headers,
           sourceUri: sourceUri,
-          run: run
+          run: run,
+          access: access
         });
       }
 
