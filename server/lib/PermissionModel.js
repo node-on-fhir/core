@@ -113,6 +113,10 @@ export function aclRecordToPermissionRule(rec) {
   };
   if (rec.condition) rule._condition = rec.condition;       // { Fn:'EQUALS', args:{ <key>: <value> } }
   if (rec.attributes) rule._attributes = rec.attributes;    // projection (unused in P1; always ['*'])
+  // Optional ceiling on the record's confidentiality label for this grant
+  // (an HL7 v3 Confidentiality code). Applied by the evaluator beside the role
+  // clearance; absent means the grant sets no ceiling of its own.
+  if (rec.maxConfidentiality != null) rule._maxConfidentiality = String(rec.maxConfidentiality);
   return rule;
 }
 

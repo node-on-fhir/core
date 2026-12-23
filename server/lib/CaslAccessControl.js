@@ -22,6 +22,7 @@ import {
   aclRecordToPermissionRule,
   compilePermissionRules,
   clearanceForRole,
+  CONFIDENTIALITY_RANK,
   rankOfLabel,
   labelFromContext,
   splitActions
@@ -169,7 +170,34 @@ export class AccessControl {
     // Axis 2: confidentiality clearance (ordinal). Unlabeled -> 'normal' by default.
     const clearanceOk = rankOfLabel(label) <= clearanceForRole(role);
 
-    const granted = rbacGranted && clearanceOk;
+    // Axis 3: the ceiling the matching grants carry, if any. Among the grants
+    // for this role, resource and one of the asked-for actions, the highest
+    // ceiling governs, and a grant with no ceiling sets none. A ceiling that
+    // is not on the scale admits nothing.
+    let ceilingOk = true;
+    const ceilings = [];
+    let unlimited = false;
+    for (const rule of this._rules) {
+      const names = (rule.data || []).map((data) => data.resourceType);
+      if (!names.includes(resource)) continue;
+      for (const activity of (rule.activity || [])) {
+        const forRole = (activity.actor || []).some((actor) => actor.role === role);
+        const forAction = (activity.action || []).some((name) => actions.includes(name));
+        if (!forRole || !forAction) continue;
+        if (rule._maxConfidentiality == null) {
+          unlimited = true;
+        } else {
+          const rank = Object.prototype.hasOwnProperty.call(CONFIDENTIALITY_RANK, rule._maxConfidentiality)
+            ? CONFIDENTIALITY_RANK[rule._maxConfidentiality] : -1;
+          ceilings.push(rank);
+        }
+      }
+    }
+    if (!unlimited && ceilings.length > 0) {
+      ceilingOk = rankOfLabel(label) <= Math.max(...ceilings);
+    }
+
+    const granted = rbacGranted && clearanceOk && ceilingOk;
     return { granted, attributes: granted ? ['*'] : [] };
   }
 }
