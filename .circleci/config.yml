@@ -833,6 +833,15 @@ jobs:
           name: Publication scoping rules (security sweep C-2)
           command: npm run test:publication-rules
       - run:
+          name: Backup-code sign-in rules (security sweep H-4)
+          command: npm run test:backup-code-rules
+      - run:
+          name: Consent write rules (security sweep H-9)
+          command: npm run test:consent-access
+      - run:
+          name: Share rules (security sweep H-6)
+          command: npm run test:share-rules
+      - run:
           name: Write-sanitization / meta.security governance (CR-4)
           command: npm run test:write-sanitization
       - run:
