@@ -4,7 +4,10 @@
 // production, like server/rpc/rpcTestFixtures.js. It reports what the live
 // access list grants (roles, resource types, actions) and evaluates one
 // question against it. The pack actions (applySettingsPacks,
-// registerTestPackagePack, restorePacks) change the live list in memory only.
+// registerTestPackagePack, restorePacks) change the live list in memory only,
+// and every rebuild they cause is announced in the log like any other change
+// to what is in force (a registration after startup is announced by
+// server/AccessPolicy.js itself).
 
 import { Meteor } from 'meteor/meteor';
 import { get, set } from 'lodash';
@@ -75,12 +78,13 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
         settingsPacksSwitched = true;
       }
       set(Meteor, 'settings.private.accessPolicy.packs', get(params, 'packs', []));
-      initializeAccessControl();
+      initializeAccessControl({ announce: true });
       return { applied: true };
     }
 
     // Register a package pack. Its name must carry the access-test- prefix so
-    // restorePacks can remove it.
+    // restorePacks can remove it. A pack that fails validation is passed
+    // through as given: it is stored and registered is false.
     if (action === 'registerTestPackagePack') {
       const pack = get(params, 'pack', {});
       if (String(get(pack, 'name', '')).indexOf('access-test-') !== 0) {
@@ -97,7 +101,7 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
         settingsPacksSwitched = false;
       }
       forgetPackagePacks('access-test-');
-      initializeAccessControl();
+      initializeAccessControl({ announce: true });
       return { restored: true };
     }
 
