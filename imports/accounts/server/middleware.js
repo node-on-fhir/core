@@ -17,9 +17,6 @@ export const AuthMiddleware = {
       case 'traditional':
         this.setupTraditionalAuth();
         break;
-      case 'vpn':
-        this.setupVPNAuth();
-        break;
       case 'anonymous':
         this.setupAnonymousAuth();
         break;
@@ -48,37 +45,6 @@ export const AuthMiddleware = {
     console.log('Traditional authentication mode active');
   },
 
-  // VPN-based authentication (trust network layer)
-  setupVPNAuth() {
-    WebApp.connectHandlers.use((req, res, next) => {
-      // Check if request comes from VPN network
-      const vpnNetworks = get(Meteor, 'settings.private.accounts.vpnNetworks', []);
-      const clientIp = req.headers['x-forwarded-for'] || req.connection.remoteAddress;
-      
-      const isVPNUser = vpnNetworks.some(network => {
-        // Simple IP range check (you'd want more sophisticated logic in production)
-        return clientIp.startsWith(network);
-      });
-
-      if (isVPNUser) {
-        // Extract user from VPN headers
-        const vpnUser = req.headers['x-vpn-user'] || req.headers['x-remote-user'];
-        if (vpnUser) {
-          req.vpnAuthenticated = true;
-          req.vpnUser = vpnUser;
-          
-          // Create or update Meteor user
-          Meteor.defer(() => {
-            this.createOrUpdateVPNUser(vpnUser, clientIp);
-          });
-        }
-      }
-
-      next();
-    });
-  },
-
-  // Anonymous authentication mode
   setupAnonymousAuth() {
     WebApp.connectHandlers.use((req, res, next) => {
       // Generate anonymous session ID if not present
@@ -230,7 +196,6 @@ export const AuthMiddleware = {
 
         // Add auth info
         if (req.userId) logData.userId = req.userId;
-        if (req.vpnUser) logData.vpnUser = req.vpnUser;
         if (req.anonymousId) logData.anonymousId = req.anonymousId;
 
         // Log request if enabled
@@ -256,43 +221,6 @@ export const AuthMiddleware = {
   },
 
   // Helper methods
-  async createOrUpdateVPNUser(vpnUsername, ipAddress) {
-    const existingUser = Meteor.users.findOne({ 'services.vpn.username': vpnUsername });
-    
-    if (existingUser) {
-      // Update last login
-      Meteor.users.update(existingUser._id, {
-        $set: {
-          'services.vpn.lastLoginAt': new Date(),
-          'services.vpn.lastIpAddress': ipAddress
-        }
-      });
-    } else {
-      // Create new VPN user
-      const userId = Accounts.insertUserDoc({}, {
-        username: vpnUsername,
-        profile: {
-          name: vpnUsername,
-          source: 'vpn'
-        },
-        services: {
-          vpn: {
-            username: vpnUsername,
-            createdAt: new Date(),
-            lastLoginAt: new Date(),
-            lastIpAddress: ipAddress
-          }
-        }
-      });
-
-      // Assign default VPN user role
-      const defaultRole = get(Meteor, 'settings.private.accounts.vpnDefaultRole', 'vpn-user');
-      if (defaultRole) {
-        Roles.addUsersToRoles(userId, [defaultRole]);
-      }
-    }
-  },
-
   createAnonymousUser(anonymousId) {
     const existingUser = Meteor.users.findOne({ 'services.anonymous.id': anonymousId });
     

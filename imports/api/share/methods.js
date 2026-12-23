@@ -14,6 +14,11 @@ import { Meteor } from 'meteor/meteor';
 import { fetch } from 'meteor/fetch';
 import { Random } from 'meteor/random';
 import { get } from 'lodash';
+import outboundUrlGuard from '/server/lib/outboundUrlGuard.js';
+import shareRules from '/server/lib/shareRules.js';
+import { resolvePublicationCaller, patientScopedSelector, communicationScopedSelector } from '/server/publications/publicationAccess.js';
+
+const log = (Meteor.Logger ? Meteor.Logger.for('share') : console);
 
 // ─── Export-time guard pipeline ──────────────────────────────────────────────
 // Each guard receives and returns a context object `{ endpointUrl, resource,
@@ -249,14 +254,18 @@ function truncateBody(text) {
 
 async function postToEndpoint(baseUrl, path, body) {
   const url = baseUrl.replace(/\/$/, '') + (path ? '/' + path : '');
-  const response = await fetch(url, {
+  // The destination comes from the caller, so it goes through the outbound
+  // guard: no private, loopback or link-local addresses (by literal or by DNS)
+  // unless the development opt-in is on, and a redirect on this POST is handed
+  // back, never followed (security sweep 2026-12-22, H-6).
+  const response = await outboundUrlGuard.safeFetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/fhir+json',
       'Accept': 'application/fhir+json'
     },
     body: JSON.stringify(body)
-  });
+  }, fetch, outboundUrlGuard.outboundGuardOptions(get(Meteor, 'settings.private'), process.env, 'shareEndpointAllowlist'));
   const location = (response.headers && typeof response.headers.get === 'function')
     ? response.headers.get('location')
     : null;
@@ -289,17 +298,46 @@ Meteor.ServerMethods.define('share.send', {
       throw new Meteor.Error('no-endpoint', 'A destination endpoint URL is required.');
     }
 
+    // Refuse a destination the outbound guard would not fetch before reading
+    // any record.
+    const destinationCheck = await outboundUrlGuard.checkOutboundUrl(endpointUrl,
+      outboundUrlGuard.outboundGuardOptions(get(Meteor, 'settings.private'), process.env, 'shareEndpointAllowlist'));
+    if (!destinationCheck.safe) {
+      log.warn('Refused a share destination', { reason: destinationCheck.reason });
+      throw new Meteor.Error('unsafe-endpoint', 'That destination is not allowed: ' + destinationCheck.reason);
+    }
+
+    if (!shareRules.isShareableResourceType(resourceType)) {
+      log.warn('Refused a share of a non-FHIR resource type', { resourceType: String(resourceType).slice(0, 60) });
+      throw new Meteor.Error('collection-not-found', 'Unknown resource type: ' + resourceType);
+    }
     const collection = resolveCollection(resourceType);
     if (!collection) {
       throw new Meteor.Error('collection-not-found', 'Unknown resource type: ' + resourceType);
     }
 
-    const resource = await collection.findOneAsync({ _id: resourceId });
-    if (!resource) {
+    // Only a record the caller may read can be shared: any record for a
+    // clinician or administrator, and for anyone else only records about the
+    // caller's own patients. A record outside that scope is reported exactly
+    // like one that does not exist (security sweep 2026-12-22, H-6).
+    const caller = await resolvePublicationCaller(context.userId);
+    if (!caller) {
+      throw new Meteor.Error('not-authorized', 'You must be signed in to share a record.');
+    }
+    const byId = { _id: resourceId };
+    let selector;
+    if (resourceType === 'Communication') {
+      selector = communicationScopedSelector(caller, byId);
+    } else {
+      selector = patientScopedSelector(caller, null, byId, { patientCollection: resourceType === 'Patient' });
+    }
+    const resource = await collection.findOneAsync(selector);
+    if (!resource || !shareRules.recordMatchesType(resource, resourceType)) {
+      log.info('Share refused: no such record within the caller\'s reach', { resourceType });
       throw new Meteor.Error('not-found', resourceType + ' ' + resourceId + ' not found.');
     }
 
-    console.log('[share.send] Sharing', resourceType, resourceId, '→', endpointUrl, '(mode: ' + mode + ', scope: ' + scope + ')');
+    log.info('Sharing a record', { resourceType, mode, scope });
 
     // Build context and run the export-time guard pipeline. A guard throws to block.
     let ctx = {

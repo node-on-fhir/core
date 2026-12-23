@@ -68,6 +68,14 @@ describe('Consents CRUD Operations', function() {
           console.log('Test patient created with ID:', result.result);
           browser.assert.ok(true, 'Successfully created test patient');
 
+          // Link the test account to the patient it just created: a
+          // non-clinician account may only manage consents for its own
+          // patient record.
+          browser.executeAsync(testUtils.linkPatientToAccountInBrowser, [result.result], function(linkResult) {
+            console.log('Link test patient to account:', linkResult.value);
+            browser.assert.ok(linkResult.value && linkResult.value.success, 'Linked the test account to its test patient');
+          });
+
           // Fetch the patient from the server and set in Session
           browser.executeAsync(function(patientId, done) {
             if (typeof Meteor !== 'undefined' && typeof Session !== 'undefined') {

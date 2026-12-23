@@ -101,6 +101,7 @@ import introspectionAccess from '/server/lib/introspectionAccess.js';
 import udapCertificateChain from '/server/lib/udapCertificateChain.js';
 import crlVerification from '/server/lib/crlVerification.js';
 import basicAuthSecrets from '/server/lib/basicAuthSecrets.js';
+import storedSecrets from '/server/lib/storedSecrets.js';
 import { resolveRpcAuth } from '/server/rpc/RpcAuth.js';
 import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
 import requestBodyLimit from '/server/lib/requestBodyLimit.js';
@@ -777,8 +778,10 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
       };
       // A public client has no secret: the field is left out (a null fails
       // schema validation, which made every public registration a 500).
+      // Only the hash of the secret is kept (server/lib/storedSecrets.js); the
+      // secret itself goes back once, in this response.
       if (client_secret) {
-        oauthClientRecord.client_secret = client_secret;
+        oauthClientRecord.client_secret_hash = storedSecrets.hashValue(client_secret);
       }
 
       const clientId = await OAuthClients.insertAsync(oauthClientRecord);
@@ -946,7 +949,7 @@ async function handleAuthorize(req, res, method) {
   // still holds it.
   const launchConsumed = await OAuthClients._collection.updateAsync(
     { _id: client._id, launch_context: launchContext },
-    { $set: issueFields, $unset: issueUnset }
+    storedSecrets.storageModifier(issueFields, issueUnset)
   );
   if (launchConsumed !== 1) {
     log.warn('OAuth authorize - launch token was already used', { clientId: clientId });
@@ -1169,18 +1172,17 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         // Update client record with new access token
         await OAuthClients.updateAsync(
           { _id: registeredClient._id },
-          {
-            $set: {
-              access_token: access_token,
-              access_token_created_at: new Date(),
-              requested_scope: scopes,  // read by the resource servers (FhirAuth, BulkData)
-              issuing_grant: 'client_credentials'  // only this grant's tokens keep system/ scopes
-            },
-            // A token from this new grant must not inherit an earlier
-            // revocation left on the record (the same record holds a user's
-            // authorization of this client, which My Profile can revoke).
-            $unset: Object.fromEntries(authorizationCodeRules.REVOCATION_FIELDS.map(function(field) { return [field, '']; }))
-          }
+          // Stored as a hash (server/lib/storedSecrets.js).
+          storedSecrets.storageModifier({
+            access_token: access_token,
+            access_token_created_at: new Date(),
+            requested_scope: scopes,  // read by the resource servers (FhirAuth, BulkData)
+            issuing_grant: 'client_credentials'  // only this grant's tokens keep system/ scopes
+          },
+          // A token from this new grant must not inherit an earlier
+          // revocation left on the record (the same record holds a user's
+          // authorization of this client, which My Profile can revoke).
+          Object.fromEntries(authorizationCodeRules.REVOCATION_FIELDS.map(function(field) { return [field, '']; })))
         );
         
         // Return OAuth2 token response
@@ -1225,10 +1227,10 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     }
 
     // Find client by refresh token
-    let clientWithRefreshToken = await OAuthClients.findOneAsync({ refresh_token: incomingRefreshToken });
+    let clientWithRefreshToken = await storedSecrets.findRecordHolding(OAuthClients, 'refresh_token', incomingRefreshToken);
 
     if (!clientWithRefreshToken) {
-      log.debug('No client found with refresh_token', { tokenPrefix: incomingRefreshToken ? incomingRefreshToken.substring(0, 8) + '...' : 'none' });
+      log.debug('No client found with refresh_token');
       res.status(400).json({
         "error": "invalid_grant",
         "error_description": "Invalid refresh token"
@@ -1284,13 +1286,11 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     // Update client with new tokens
     await OAuthClients.updateAsync(
       { _id: clientWithRefreshToken._id },
-      {
-        $set: {
-          access_token: newAccessToken,
-          access_token_created_at: new Date(),
-          refresh_token: newRefreshToken
-        }
-      }
+      storedSecrets.storageModifier({
+        access_token: newAccessToken,
+        access_token_created_at: new Date(),
+        refresh_token: newRefreshToken
+      })
     );
 
     // Build token response
@@ -1344,7 +1344,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
   // Only a non-empty string can be a code: an absent or non-string value must
   // never be used as a query (it would match records that hold no code).
   let authorizedClient = (typeof authCode === 'string' && authCode.length > 0)
-    ? await OAuthClients.findOneAsync({ authorization_code: authCode })
+    ? await storedSecrets.findRecordHolding(OAuthClients, 'authorization_code', authCode)
     : null;
   log.debug('authorizedClient', { found: !!authorizedClient, client_id: authorizedClient && authorizedClient.client_id });
 
@@ -1468,6 +1468,8 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     let updatedAuthorizedClient = cloneDeep(authorizedClient);
     delete updatedAuthorizedClient._document;
     delete updatedAuthorizedClient._super_;
+    // The new tokens sit on this in-memory copy for the response below; what
+    // is written to the record is their hashes (persistIssuedTokens).
     updatedAuthorizedClient.access_token = Random.id();
     updatedAuthorizedClient.access_token_created_at = new Date();
     // Which grant issued the token the record now holds; the resource servers
@@ -1500,9 +1502,15 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         delete updatedAuthorizedClient[field];
         clearedFields[field] = '';
       });
+      // Tokens are stored as hashes, and a client secret already on the copy
+      // is left alone (it is not being changed here).
+      const fieldsToWrite = Object.assign({}, updatedAuthorizedClient);
+      delete fieldsToWrite._id;
+      delete fieldsToWrite.client_secret;
+      delete fieldsToWrite.client_secret_hash;
       const modified = await OAuthClients.updateAsync(
-        { _id: updatedAuthorizedClient._id, authorization_code: authCode },
-        { $set: updatedAuthorizedClient, $unset: clearedFields }
+        { $and: [{ _id: updatedAuthorizedClient._id }, storedSecrets.holdsValueSelector('authorization_code', authCode)] },
+        storedSecrets.storageModifier(fieldsToWrite, clearedFields)
       );
       if (modified !== 1) {
         log.error('Authorization code was already redeemed', { authorizedClientId: updatedAuthorizedClient._id });
@@ -1864,7 +1872,7 @@ async function identifyIntrospectionCaller(req) {
   const basicCredentials = tokenClientAuthentication.parseBasicCredentials(authorization);
   if (basicCredentials) {
     const callingClient = await findRegisteredClient(basicCredentials.clientId);
-    if (callingClient && basicAuthSecrets.storedSecretMatches(basicCredentials.clientSecret, callingClient.client_secret)) {
+    if (callingClient && storedSecrets.matches(callingClient, 'client_secret', basicCredentials.clientSecret).match) {
       return { kind: 'client', recordId: callingClient._id };
     }
     return null;
@@ -1875,7 +1883,7 @@ async function identifyIntrospectionCaller(req) {
     if (!bearer) {
       return null;
     }
-    const holder = await OAuthClients.findOneAsync({ access_token: bearer });
+    const holder = await storedSecrets.findRecordHolding(OAuthClients, 'access_token', bearer);
     if (holder) {
       const active = introspectionAccess.accessTokenIsActive(holder, new Date(), get(Meteor, 'settings.private.fhir.tokenTimeout', 86400));
       return active ? { kind: 'token-holder', recordId: holder._id } : null;
@@ -1932,7 +1940,7 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
 
   // Try access_token first (or if hinted)
   if (!tokenTypeHint || tokenTypeHint === 'access_token') {
-    client = await OAuthClients.findOneAsync({ access_token: token });
+    client = await storedSecrets.findRecordHolding(OAuthClients, 'access_token', token);
     if (client) {
       tokenType = 'access_token';
     }
@@ -1940,7 +1948,7 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
 
   // If not found as access_token, try refresh_token
   if (!client && (!tokenTypeHint || tokenTypeHint === 'refresh_token')) {
-    client = await OAuthClients.findOneAsync({ refresh_token: token });
+    client = await storedSecrets.findRecordHolding(OAuthClients, 'refresh_token', token);
     if (client) {
       tokenType = 'refresh_token';
     }
@@ -2081,7 +2089,7 @@ WebApp.handlers.post("/authorizations/revoke", async (req, res) => {
 
   let client = null;
   for (const field of lookupOrder) {
-    client = await OAuthClients.findOneAsync({ [field]: token });
+    client = await storedSecrets.findRecordHolding(OAuthClients, field, token);
     if (client) {
       break;
     }
@@ -2092,7 +2100,7 @@ WebApp.handlers.post("/authorizations/revoke", async (req, res) => {
       { _id: client._id },
       {
         $set: { revoked_at: new Date(), revoked_by: 'token-holder' },
-        $unset: { access_token: '', refresh_token: '', authorization_code: '' }
+        $unset: storedSecrets.removalFields(['access_token', 'refresh_token', 'authorization_code'])
       }
     );
     log.info('Token revoked', { clientRecordId: client._id });
@@ -2269,11 +2277,13 @@ ServerMethods.define('oauth.completeWithPatient', {
       log.debug('OAuth.completeWithPatient - Authorization expires at', { authorization_expires_at: updateFields.authorization_expires_at }); // phi-audit: ok
     }
 
-    log.debug('OAuth.completeWithPatient - Updating client with:', { updateFields });
+    // The authorization code is stored as a hash and kept out of the log.
+    const approvalModifier = storedSecrets.storageModifier(updateFields);
+    log.debug('OAuth.completeWithPatient - Updating client', { fields: Object.keys(approvalModifier.$set || {}) });
 
     await OAuthClients.updateAsync(
       { _id: client._id },
-      { $set: updateFields }
+      approvalModifier
     );
 
     // Build redirect URL with authorization code
@@ -2489,7 +2499,7 @@ ServerMethods.define('oauth.getPatientAuthorizations', {
     // Find all active authorizations for this patient
     const authorizations = await OAuthClients.find({
       patient_id: patientId,
-      access_token: { $exists: true, $ne: null },
+      $or: storedSecrets.hasValueSelector('access_token').$or,
       revoked_at: { $exists: false }
     }).fetchAsync();
 
@@ -2557,11 +2567,7 @@ ServerMethods.define('oauth.revokePatientAuthorization', {
           revoked_at: new Date(),
           revoked_by: context.userId
         },
-        $unset: {
-          access_token: '',
-          refresh_token: '',
-          authorization_code: ''
-        }
+        $unset: storedSecrets.removalFields(['access_token', 'refresh_token', 'authorization_code'])
       }
     );
 

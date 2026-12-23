@@ -22,7 +22,6 @@ export const AccountsConfig = {
     LDAP: 'ldap',
     API_KEY: 'api-key',
     MOBILE_TOKEN: 'mobile-token',
-    VPN: 'vpn',
     ANONYMOUS: 'anonymous'
   },
 

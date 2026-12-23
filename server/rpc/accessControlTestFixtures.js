@@ -13,7 +13,9 @@
 // put it back.
 
 import { Meteor } from 'meteor/meteor';
+import { Accounts } from 'meteor/accounts-base';
 import { Random } from 'meteor/random';
+import crypto from 'crypto';
 import { get, set } from 'lodash';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import { Patients } from '/imports/lib/schemas/SimpleSchemas/Patients';
@@ -22,6 +24,8 @@ import { Conditions } from '/imports/lib/schemas/SimpleSchemas/Conditions';
 import { ServiceRequests } from '/imports/lib/schemas/SimpleSchemas/ServiceRequests';
 import { Tasks } from '/imports/lib/schemas/SimpleSchemas/Tasks';
 import { AuditEvents } from '/imports/lib/schemas/SimpleSchemas/AuditEvents';
+import { Consents } from '/imports/lib/schemas/SimpleSchemas/Consents';
+import { Compositions } from '/imports/lib/schemas/SimpleSchemas/Compositions';
 
 const PREFIX = 'access-test-';
 
@@ -31,7 +35,9 @@ const SEEDABLE_COLLECTIONS = {
   Conditions: Conditions,
   ServiceRequests: ServiceRequests,
   Tasks: Tasks,
-  AuditEvents: AuditEvents
+  AuditEvents: AuditEvents,
+  Consents: Consents,
+  Compositions: Compositions
 };
 
 // settings.private.accessControl.enableBasicAuth as it was before a test
@@ -61,7 +67,10 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
         communicationIds: { type: 'array', items: { type: 'string' } },
         collection: { type: 'string' },
         record: { type: 'object' },
-        recordIds: { type: 'array', items: { type: 'string' } }
+        recordIds: { type: 'array', items: { type: 'string' } },
+        recordId: { type: 'string' },
+        username: { type: 'string' },
+        password: { type: 'string' }
       },
       required: ['action']
     }
@@ -132,8 +141,66 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
         throw new Meteor.Error('validation-failed', 'seedRecord cannot write to ' + collectionName);
       }
       const recordId = PREFIX + collectionName.toLowerCase() + '-' + Random.id();
-      await collection.insertAsync(Object.assign({}, get(params, 'record', {}), { _id: recordId, id: recordId }));
+      // A Consent may keep the FHIR id it was given, so a test can stand in for
+      // one of the seeded access-control defaults; the Mongo _id is always ours.
+      const givenId = get(params, 'record.id');
+      const fhirId = (collectionName === 'Consents' && typeof givenId === 'string' && givenId.length > 0) ? givenId : recordId;
+      await collection.insertAsync(Object.assign({}, get(params, 'record', {}), { _id: recordId, id: fhirId }));
       return { recordId: recordId };
+    }
+
+    // Read one access-test record back from a seedable collection.
+    if (action === 'readRecord') {
+      const collection = SEEDABLE_COLLECTIONS[get(params, 'collection', '')];
+      const recordId = get(params, 'recordId', '');
+      if (!collection || !isFixtureId(recordId)) {
+        throw new Meteor.Error('not-authorized', 'only access-test- records in a seedable collection may be read');
+      }
+      return { record: (await collection.findOneAsync({ _id: recordId })) || null };
+    }
+
+    // Give an access-test account a password, two-factor sign-in and three
+    // backup codes (returned once, in the clear, the way the app shows them).
+    if (action === 'seedBackupCodeAccount') {
+      const username = get(params, 'username', '');
+      const password = get(params, 'password', '');
+      if (!isFixtureId(username) || password.length < 8) {
+        throw new Meteor.Error('validation-failed', 'seedBackupCodeAccount needs an access-test username and a password');
+      }
+      let account = await Meteor.users.findOneAsync({ username: username }, { fields: { _id: 1 } });
+      if (!account) {
+        const createdId = await Accounts.createUserAsync({ username: username, password: password });
+        account = { _id: createdId };
+      } else {
+        await Accounts.setPasswordAsync(account._id, password, { logout: false });
+      }
+      const codes = [Random.hexString(8), Random.hexString(8), Random.hexString(8)];
+      await Meteor.users.updateAsync({ _id: account._id }, {
+        $set: {
+          'services.twoFactorAuthentication': {
+            secret: 'access-test-secret-' + Random.id(),
+            type: 'otp',
+            backupCodes: codes.map(function(code) { return crypto.createHash('sha256').update(code).digest('hex'); })
+          }
+        }
+      });
+      return { userId: account._id, backupCodes: codes };
+    }
+
+    // The two-factor state of an access-test account, without the secret.
+    if (action === 'readTwoFactor') {
+      const username = get(params, 'username', '');
+      if (!isFixtureId(username)) {
+        throw new Meteor.Error('not-authorized', 'only access-test- accounts may be read');
+      }
+      const account = await Meteor.users.findOneAsync({ username: username }, { fields: { 'services.twoFactorAuthentication': 1 } });
+      const twoFactor = get(account, 'services.twoFactorAuthentication', {});
+      return {
+        hasSecret: typeof twoFactor.secret === 'string' && twoFactor.secret.length > 0,
+        type: twoFactor.type || null,
+        backupCodesLeft: Array.isArray(twoFactor.backupCodes) ? twoFactor.backupCodes.length : 0,
+        backupCodeFailures: get(twoFactor, 'backupCodeFailures.count', 0)
+      };
     }
 
     if (action === 'readCommunication') {

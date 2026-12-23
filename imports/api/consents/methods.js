@@ -7,7 +7,27 @@ import { Consents } from '/imports/lib/schemas/SimpleSchemas/Consents';
 import { FhirUtilities } from '../../lib/FhirUtilities';
 import { HipaaLogger } from '../../lib/HipaaLogger';
 
+import consentAccessRules from '/server/lib/consentAccessRules.js';
+import { resolvePublicationCaller } from '/server/publications/publicationAccess.js';
+
 const log = (Meteor.Logger ? Meteor.Logger.for('ConsentsMethods') : console);
+
+// Who may write a consent (security sweep 2026-12-22, H-9): an administrator
+// any; a clinician any patient's; anyone else only consents about their own
+// patients (server/lib/consentAccessRules.js). Throws when refused.
+async function consentCaller(userId) {
+  const caller = await resolvePublicationCaller(userId);
+  if (!caller) {
+    throw new Meteor.Error('not-authorized', 'You must be signed in.');
+  }
+  return caller;
+}
+function assertAllowed(decision, action) {
+  if (!decision.allowed) {
+    log.warn('Consent write refused', { action: action, reason: decision.reason });
+    throw new Meteor.Error('not-authorized', decision.reason);
+  }
+}
 
 // NOTE: canonical names use updateById/removeById because consents.update /
 // consents.remove are already registered by @node-on-fhir/consent-generator
@@ -20,17 +40,21 @@ Meteor.ServerMethods.define('consents.create', {
   schemaObject: { type: 'object' }
 }, async function(params, context){
   const consentData = params;
+  const caller = await consentCaller(context.userId);
 
-  // Clean the data
+  // Clean the data. The Mongo _id is always the server's choice.
   const cleanConsent = {
     ...consentData,
     resourceType: 'Consent',
-    id: consentData.id || Random.id(),
+    id: (typeof consentData.id === 'string' && consentData.id.length > 0) ? consentData.id : Random.id(),
     meta: {
       versionId: '1',
       lastUpdated: new Date()
     }
   };
+
+  delete cleanConsent._id;
+  assertAllowed(consentAccessRules.mayWriteConsent(cleanConsent, caller), 'create');
 
   context.log.debug('createConsent payload fields', {
     status: cleanConsent.status,
@@ -96,6 +120,16 @@ Meteor.ServerMethods.define('consents.updateById', {
   }
 }, async function(params, context){
   const { consentId, consentData } = params;
+  const caller = await consentCaller(context.userId);
+
+  // The stored consent must be one the caller may write, and so must the
+  // consent as it will be after this update.
+  const storedConsent = await Consents.findOneAsync({ _id: consentId });
+  if (!storedConsent) {
+    context.log.warn('Consent not found for update', { consentId: consentId });
+    throw new Meteor.Error('not-found', 'Consent not found');
+  }
+  assertAllowed(consentAccessRules.mayUpdateConsent(storedConsent, consentData, caller), 'update');
 
   // Clean the data
   const cleanConsent = {
@@ -165,6 +199,7 @@ Meteor.ServerMethods.define('consents.removeById', {
   if (!consent) {
     throw new Meteor.Error('not-found', 'Consent not found');
   }
+  assertAllowed(consentAccessRules.mayWriteConsent(consent, await consentCaller(context.userId)), 'remove');
 
   // Log the action
   const currentUser = await Meteor.users.findOneAsync({ _id: context.userId });

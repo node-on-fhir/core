@@ -181,6 +181,7 @@ import './startup/practitionerStartup.js';
 
 // Ensure MongoDB indexes on patient-scoped clinical collections
 import './startup/ensureClinicalIndexes.js';
+import './startup/convertStoredSecrets.js';
 
 // Verify observations setup (development only)
 import './verify-observations.js';
@@ -203,6 +204,7 @@ import { AccountsServer } from '@accounts/server';
 
 import { LinksCollection } from '/imports/collections/LinksCollection';
 import { OAuthClients } from '/imports/collections/OAuthClients';
+import storedSecrets from '/server/lib/storedSecrets.js';
 import { ConnectedSources } from '/imports/collections/ConnectedSources';
 
 // Patient Records Connect — SMART standalone patient launch + OAuth callback.
@@ -899,7 +901,7 @@ Meteor.startup(async () => {
     return OAuthClients.find(
       {
         patient_id: patientId,
-        access_token: { $exists: true, $ne: null },
+        $or: storedSecrets.hasValueSelector('access_token').$or,
         revoked_at: { $exists: false }
       },
       {

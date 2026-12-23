@@ -163,16 +163,17 @@ export function AuthCard({ initialMode = 'signin', initialEmail = '', initialSte
     const code = state.twoFactorCode.trim();
     dispatch({ type: 'SUBMIT_2FA' });
     if (state.useBackupCode) {
-      Meteor.call('accounts.useBackupCodeForLogin', state.email, state.passphrase, code, function(error) {
-        if (error) {
-          logger.error('Backup code failed:', error);
-          dispatch({ type: 'LOGIN_FAILED', invalidCode: true });
-          return;
-        }
-        Meteor.loginWithPassword(state.email, state.passphrase, function(loginError) {
-          if (loginError) { dispatch({ type: 'LOGIN_FAILED', invalidCode: true }); return; }
+      // One sign-in call checks the passphrase and the backup code together.
+      Accounts.callLoginMethod({
+        methodArguments: [{ backupCode: { user: state.email, password: Accounts._hashPassword(state.passphrase), code: code } }],
+        userCallback: function(error) {
+          if (error) {
+            logger.error('Backup code failed:', error);
+            dispatch({ type: 'LOGIN_FAILED', invalidCode: true });
+            return;
+          }
           finishLogin();
-        });
+        }
       });
     } else {
       Meteor.loginWithPasswordAnd2faCode(state.email, state.passphrase, code, function(error) {

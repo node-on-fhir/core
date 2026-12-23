@@ -28,9 +28,6 @@ Meteor.startup(() => {
     case 'traditional':
       import('./middleware-traditional').catch(console.error);
       break;
-    case 'vpn':
-      import('./middleware-vpn').catch(console.error);
-      break;
     case 'anonymous':
       import('./middleware-anonymous').catch(console.error);
       break;

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Meteor } from 'meteor/meteor';
+import { Accounts } from 'meteor/accounts-base';
 import { useNavigate } from 'react-router-dom';
 import {
   Box,
@@ -127,18 +128,15 @@ export function LoginForm({ onSuccess, onSignupClick, onForgotPasswordClick }) {
       if (useBackupCode) {
         // Use backup code for login
         await new Promise((resolve, reject) => {
-          Meteor.call('accounts.useBackupCodeForLogin', username, password, code, function(error, result) {
-            if (error) {
-              reject(error);
-            } else {
-              // Re-login with password after backup code is consumed
-              Meteor.loginWithPassword(username, password, function(loginError) {
-                if (loginError) {
-                  reject(loginError);
-                } else {
-                  resolve();
-                }
-              });
+          // One sign-in call checks the password and the backup code together.
+          Accounts.callLoginMethod({
+            methodArguments: [{ backupCode: { user: username, password: Accounts._hashPassword(password), code: code } }],
+            userCallback: function(error) {
+              if (error) {
+                reject(error);
+              } else {
+                resolve();
+              }
             }
           });
         });
