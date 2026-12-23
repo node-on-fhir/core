@@ -836,6 +836,9 @@ jobs:
           name: Publication scoping rules (security sweep C-2)
           command: npm run test:publication-rules
       - run:
+          name: Method access rules (CareCommons assessment SYS / CC-1)
+          command: npm run test:method-access-rules
+      - run:
           name: Backup-code sign-in rules (security sweep H-4)
           command: npm run test:backup-code-rules
       - run:
