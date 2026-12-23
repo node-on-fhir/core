@@ -9,27 +9,28 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const secrets = require('../../../../server/lib/storedSecrets.js');
 
-const TOKEN = 'kQ9xTr3LmZpW7bYcA';
-const HASH = secrets.hashValue(TOKEN);
+// Any string will do; a plain phrase so nothing here looks like a credential.
+const SAMPLE = 'a value presented by a client';
+const HASH = secrets.hashValue(SAMPLE);
 
 test('a hash is 64 hex characters and is not the value', function() {
   assert.match(HASH, /^[0-9a-f]{64}$/);
-  assert.notEqual(HASH, TOKEN);
-  assert.equal(secrets.hashValue(TOKEN), HASH);
-  assert.notEqual(secrets.hashValue(TOKEN + 'x'), HASH);
+  assert.notEqual(HASH, SAMPLE);
+  assert.equal(secrets.hashValue(SAMPLE), HASH);
+  assert.notEqual(secrets.hashValue(SAMPLE + 'x'), HASH);
 });
 
 test('only the four known fields are stored secrets', function() {
   assert.deepEqual(secrets.PLAIN_FIELDS, ['access_token', 'refresh_token', 'authorization_code', 'client_secret']);
   assert.throws(function() { secrets.hashFieldFor('client_id'); });
   assert.throws(function() { secrets.hashFieldFor('constructor'); });
-  assert.throws(function() { secrets.lookupSelectors('__proto__', TOKEN); });
+  assert.throws(function() { secrets.lookupSelectors('__proto__', SAMPLE); });
 });
 
 test('lookup tries the hashed shape, then the old plain shape', function() {
-  assert.deepEqual(secrets.lookupSelectors('access_token', TOKEN), [
+  assert.deepEqual(secrets.lookupSelectors('access_token', SAMPLE), [
     { shape: 'hashed', selector: { access_token_hash: HASH } },
-    { shape: 'plain', selector: { access_token: TOKEN } }
+    { shape: 'plain', selector: { access_token: SAMPLE } }
   ]);
 });
 
@@ -42,12 +43,12 @@ test('a missing or malformed value yields no query at all', function() {
 });
 
 test('matching works for both shapes and prefers the hash', function() {
-  assert.deepEqual(secrets.matches({ client_secret_hash: HASH }, 'client_secret', TOKEN), { match: true, shape: 'hashed' });
-  assert.deepEqual(secrets.matches({ client_secret: TOKEN }, 'client_secret', TOKEN), { match: true, shape: 'plain' });
-  assert.equal(secrets.matches({ client_secret_hash: HASH }, 'client_secret', TOKEN + 'x').match, false);
-  assert.equal(secrets.matches({ client_secret: TOKEN }, 'client_secret', TOKEN.slice(1)).match, false);
-  assert.equal(secrets.matches({}, 'client_secret', TOKEN).match, false);
-  assert.equal(secrets.matches(null, 'client_secret', TOKEN).match, false);
+  assert.deepEqual(secrets.matches({ client_secret_hash: HASH }, 'client_secret', SAMPLE), { match: true, shape: 'hashed' });
+  assert.deepEqual(secrets.matches({ client_secret: SAMPLE }, 'client_secret', SAMPLE), { match: true, shape: 'plain' });
+  assert.equal(secrets.matches({ client_secret_hash: HASH }, 'client_secret', SAMPLE + 'x').match, false);
+  assert.equal(secrets.matches({ client_secret: SAMPLE }, 'client_secret', SAMPLE.slice(1)).match, false);
+  assert.equal(secrets.matches({}, 'client_secret', SAMPLE).match, false);
+  assert.equal(secrets.matches(null, 'client_secret', SAMPLE).match, false);
   // presenting the stored hash itself is not presenting the secret
   assert.equal(secrets.matches({ client_secret_hash: HASH }, 'client_secret', HASH).match, false);
   // once a hash is on record, a stale plain value beside it is ignored
@@ -56,22 +57,22 @@ test('matching works for both shapes and prefers the hash', function() {
 
 test('hasValue sees either shape', function() {
   assert.equal(secrets.hasValue({ client_secret_hash: HASH }, 'client_secret'), true);
-  assert.equal(secrets.hasValue({ client_secret: TOKEN }, 'client_secret'), true);
+  assert.equal(secrets.hasValue({ client_secret: SAMPLE }, 'client_secret'), true);
   assert.equal(secrets.hasValue({ client_secret: '' }, 'client_secret'), false);
   assert.equal(secrets.hasValue({}, 'client_secret'), false);
   assert.equal(secrets.hasValue(null, 'client_secret'), false);
 });
 
 test('what gets stored is the hash; the plain field is removed', function() {
-  const stored = secrets.forStorage({ access_token: TOKEN, access_token_created_at: 5, requested_scope: 'a b' });
+  const stored = secrets.forStorage({ access_token: SAMPLE, access_token_created_at: 5, requested_scope: 'a b' });
   assert.deepEqual(stored.set, { access_token_hash: HASH, access_token_created_at: 5, requested_scope: 'a b' });
   assert.deepEqual(stored.unset, { access_token: '' });
-  assert.equal(JSON.stringify(stored).includes(TOKEN), false, 'the value itself is nowhere in what is written');
+  assert.equal(JSON.stringify(stored).includes(SAMPLE), false, 'the value itself is nowhere in what is written');
 });
 
 test('a storage modifier merges the caller\'s $unset and never sets and unsets one field', function() {
-  const modifier = secrets.storageModifier({ access_token: TOKEN, refresh_token: TOKEN + '2' }, { revoked_at: '', access_token_hash: '' });
-  assert.deepEqual(modifier.$set, { access_token_hash: HASH, refresh_token_hash: secrets.hashValue(TOKEN + '2') });
+  const modifier = secrets.storageModifier({ access_token: SAMPLE, refresh_token: SAMPLE + '2' }, { revoked_at: '', access_token_hash: '' });
+  assert.deepEqual(modifier.$set, { access_token_hash: HASH, refresh_token_hash: secrets.hashValue(SAMPLE + '2') });
   assert.deepEqual(modifier.$unset, { revoked_at: '', access_token: '', refresh_token: '' });
   assert.deepEqual(secrets.storageModifier({}), {});
 });
@@ -83,7 +84,7 @@ test('removal clears both shapes', function() {
 });
 
 test('an old-shape record converts; a converted one needs nothing', function() {
-  const modifier = secrets.upgradeModifier({ _id: 'c1', client_id: 'abc', client_secret: TOKEN, access_token: 'tok', refresh_token: '' });
+  const modifier = secrets.upgradeModifier({ _id: 'c1', client_id: 'abc', client_secret: SAMPLE, access_token: 'tok', refresh_token: '' });
   assert.deepEqual(modifier.$set, { client_secret_hash: HASH, access_token_hash: secrets.hashValue('tok') });
   assert.deepEqual(modifier.$unset, { client_secret: '', access_token: '' });
   assert.equal(secrets.upgradeModifier({ _id: 'c1', client_secret_hash: HASH }), null);
@@ -131,14 +132,14 @@ function fakeCollection(records) {
 
 test('a record in the hashed shape is found by its value', async function() {
   const collection = fakeCollection([{ _id: 'c1', access_token_hash: HASH }]);
-  const found = await secrets.findRecordHolding(collection, 'access_token', TOKEN);
+  const found = await secrets.findRecordHolding(collection, 'access_token', SAMPLE);
   assert.equal(found._id, 'c1');
   assert.equal(collection.queries.length, 1, 'the old-shape query was not needed');
 });
 
 test('a record in the old shape is found, and converted as it is found', async function() {
-  const collection = fakeCollection([{ _id: 'c1', access_token: TOKEN, client_secret: 's3cret-value', client_id: 'abc' }]);
-  const found = await secrets.findRecordHolding(collection, 'access_token', TOKEN);
+  const collection = fakeCollection([{ _id: 'c1', access_token: SAMPLE, client_secret: 's3cret-value', client_id: 'abc' }]);
+  const found = await secrets.findRecordHolding(collection, 'access_token', SAMPLE);
   assert.equal(found._id, 'c1');
   assert.equal(found.access_token, undefined);
   assert.equal(found.access_token_hash, HASH);
@@ -147,7 +148,7 @@ test('a record in the old shape is found, and converted as it is found', async f
   });
   // the next lookup finds it by hash
   collection.queries.length = 0;
-  assert.equal((await secrets.findRecordHolding(collection, 'access_token', TOKEN))._id, 'c1');
+  assert.equal((await secrets.findRecordHolding(collection, 'access_token', SAMPLE))._id, 'c1');
   assert.equal(collection.queries.length, 1);
 });
 
@@ -168,12 +169,12 @@ test('presenting a stored hash as the token finds nothing', async function() {
 
 test('the sweep converts old-shape records once', async function() {
   const collection = fakeCollection([
-    { _id: 'c1', access_token: TOKEN },
+    { _id: 'c1', access_token: SAMPLE },
     { _id: 'c2', client_secret_hash: HASH },
     { _id: 'c3', client_secret: 'abc', refresh_token: 'def' }
   ]);
   assert.equal(await secrets.convertOldShapeRecords(collection), 2);
   assert.equal(await secrets.convertOldShapeRecords(collection), 0);
-  assert.equal(JSON.stringify(collection.store).includes(TOKEN), false);
+  assert.equal(JSON.stringify(collection.store).includes(SAMPLE), false);
   assert.equal(collection.store[2].refresh_token_hash, secrets.hashValue('def'));
 });
