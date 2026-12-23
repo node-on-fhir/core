@@ -20,6 +20,7 @@ const CODE_LIFETIME_SECONDS = 600;
 
 const FIELDS_CLEARED_ON_REDEMPTION = [
   'authorization_code',
+  'authorization_code_hash',   // how the code is stored (storedSecrets.js)
   'authorization_code_issued_at',
   'authorization_code_redirect_uri',
   'code_challenge',

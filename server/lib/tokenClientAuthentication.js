@@ -17,6 +17,7 @@
 // Pure and CommonJS (tests/unit/server/lib/tokenClientAuthentication.test.mjs).
 
 const crypto = require('crypto');
+const storedSecrets = require('./storedSecrets.js');
 
 // Constant-time string comparison. Both sides are copied into zero-padded
 // buffers of one length, so the byte comparison always runs over the same
@@ -66,7 +67,7 @@ function registeredAuthMethod(client) {
   if (typeof method === 'string' && method.length > 0) {
     return method;
   }
-  return client && typeof client.client_secret === 'string' && client.client_secret.length > 0 ? 'client_secret_basic' : 'none';
+  return storedSecrets.hasValue(client, 'client_secret') ? 'client_secret_basic' : 'none';
 }
 
 // A client that registered keys (jwks or jwks_uri) and named no method may
@@ -137,10 +138,12 @@ function authenticateCodeGrantClient(input) {
     if (!presentedSecret) {
       return refuse('Client secret is required for this client');
     }
-    if (typeof client.client_secret !== 'string' || client.client_secret.length === 0) {
+    // The record holds the secret's hash, or the secret itself on a record
+    // written before hashing (server/lib/storedSecrets.js).
+    if (!storedSecrets.hasValue(client, 'client_secret')) {
       return refuse('This client has no secret on record');
     }
-    if (!safeEqual(presentedSecret, client.client_secret)) {
+    if (!storedSecrets.matches(client, 'client_secret', presentedSecret).match) {
       return refuse('Client secret is not valid');
     }
     return { ok: true, via: 'client_secret' };

@@ -9,6 +9,7 @@ import { Random } from 'meteor/random';
 import { WebApp } from 'meteor/webapp';
 import { get } from 'lodash';
 import basicAuthSecrets from './lib/basicAuthSecrets.js';
+import storedSecrets from './lib/storedSecrets.js';
 import clientAccessRules from './lib/clientAccessRules.js';
 import { OAuthClients } from '/imports/collections/OAuthClients';
 
@@ -100,7 +101,7 @@ export async function parseHttpAuthorization(req){
       // and secret alone prove nothing (server/lib/clientAccessRules.js).
       if(authParts[0] && presentedSecret){
         const clientRegistration = await OAuthClients.findOneAsync({client_id: authParts[0]});
-        if(clientRegistration && basicAuthSecrets.storedSecretMatches(presentedSecret, get(clientRegistration, 'client_secret'))){
+        if(clientRegistration && storedSecrets.matches(clientRegistration, 'client_secret', presentedSecret).match){
           const clientRole = clientAccessRules.basicAuthClientRole(clientRegistration);
           if(CONSENT_ENGINE_CLIENT_ROLES.includes(clientRole)){
             isAuthorized = true;

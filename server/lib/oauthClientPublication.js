@@ -17,8 +17,12 @@ const LAUNCHER_FIELDS = ['client_id', 'client_name', 'description', 'launch_type
 // Never sent to a browser, whatever the role.
 const SECRET_FIELDS = [
   'client_secret',
+  'client_secret_hash',
   'access_token',
+  'access_token_hash',
   'refresh_token',
+  'refresh_token_hash',
+  'authorization_code_hash',
   'id_token',
   'authorization_code',
   'registration_access_token',

@@ -833,6 +833,9 @@ jobs:
           name: Publication scoping rules (security sweep C-2)
           command: npm run test:publication-rules
       - run:
+          name: Stored OAuth secrets and tokens (security sweep H-1)
+          command: npm run test:stored-secrets
+      - run:
           name: Write-sanitization / meta.security governance (CR-4)
           command: npm run test:write-sanitization
       - run:

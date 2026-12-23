@@ -9,6 +9,7 @@ import { Accounts } from 'meteor/accounts-base';
 import { get } from 'lodash';
 import base64url from 'base64-url';
 import basicAuthSecrets from './basicAuthSecrets.js';
+import storedSecrets from './storedSecrets.js';
 import clientAccessRules from './clientAccessRules.js';
 import writeAuthorization from './writeAuthorization.js';
 import { RateLimiter } from 'limiter';
@@ -253,7 +254,7 @@ async function parseUserAuthorization(req){
         let clientRegistration = await OAuthClients.findOneAsync({client_id: authParts[0]})
         log.debug('Basic Auth OAuth client lookup', { client_id: authParts[0], found: !!clientRegistration });
         if(clientRegistration && presentedSecret){
-          if(basicAuthSecrets.storedSecretMatches(presentedSecret, get(clientRegistration, 'client_secret'))){
+          if(storedSecrets.matches(clientRegistration, 'client_secret', presentedSecret).match){
             const clientRole = clientAccessRules.basicAuthClientRole(clientRegistration);
             if(clientRole){
               authorizationContext = {
@@ -292,7 +293,7 @@ async function parseUserAuthorization(req){
     const bearerToken = authHeader.substring(7);
     log.debug('Bearer token detected', { prefix: bearerToken.substring(0, 8) });
 
-    const oauthClient = await OAuthClients.findOneAsync({ access_token: bearerToken });
+    const oauthClient = await storedSecrets.findRecordHolding(OAuthClients, 'access_token', bearerToken);
 
     if (oauthClient) {
       log.debug('Bearer token found for client', { client_id: oauthClient.client_id });

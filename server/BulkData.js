@@ -29,6 +29,7 @@ import moment from 'moment';
 // Import EHI export authorization check from shared auth module
 import { isEhiExportAuthorized } from './lib/FhirAuth.js';
 import clientAccessRules from './lib/clientAccessRules.js';
+import storedSecrets from './lib/storedSecrets.js';
 
 // Link-aware READ fan-out (design v2 PR8). Same compliance gate as
 // $everything: only an INTERACTIVE logged-in Meteor user with the
@@ -197,7 +198,7 @@ async function parseUserAuthorization(req) {
 
     try {
       // Look up the access token in OAuthClients collection (same as FhirEndpoints.js)
-      const oauthClient = await OAuthClients.findOneAsync({ access_token: bearerToken });
+      const oauthClient = await storedSecrets.findRecordHolding(OAuthClients, 'access_token', bearerToken);
 
       if (oauthClient) {
         log.debug('Bearer token found for client:', oauthClient.client_id);
