@@ -13,6 +13,7 @@
 
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
+import { methodAccess } from '../methodAccess.js';
 
 // PACIO sample data depot. Was loaded via Assets.getTextAsync(...examples.ndjson)
 // in the Atmosphere package; NPM workflow packages have no Assets API, so the
