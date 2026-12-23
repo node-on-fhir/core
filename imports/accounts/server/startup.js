@@ -13,6 +13,7 @@ import { OAuthIntegration } from './oauth-integration';
 import { AuthMiddleware } from './middleware';
 import './methods'; // Import account methods
 import { ensureOperatorAccount } from './operatorAccount.js';
+import './backupCodeLogin.js'; // sign-in with a two-factor backup code
 
 // Import test methods in non-production environments
 if (!Meteor.isProduction && get(Meteor, 'settings.public.environment') !== 'production') {
@@ -253,62 +254,8 @@ function setupAccountsMethods() {
       return { success: true, remaining: storedCodes.length };
     },
 
-    // Use a backup code to bypass 2FA during login
-    'accounts.useBackupCodeForLogin': async function(usernameOrEmail, password, backupCode) {
-      check(usernameOrEmail, String);
-      check(password, String);
-      check(backupCode, String);
-
-      // Find the user
-      let user = await Accounts.findUserByUsername(usernameOrEmail);
-      if (!user) {
-        user = await Accounts.findUserByEmail(usernameOrEmail);
-      }
-      if (!user) {
-        throw new Meteor.Error('user-not-found', 'User not found');
-      }
-
-      // Verify the backup code
-      const storedCodes = get(user, 'services.twoFactorAuthentication.backupCodes', []);
-      const hash = crypto.createHash('sha256').update(backupCode).digest('hex');
-      const codeIndex = storedCodes.indexOf(hash);
-
-      if (codeIndex === -1) {
-        throw new Meteor.Error('invalid-backup-code', 'Invalid backup code');
-      }
-
-      // Remove used code (single-use)
-      storedCodes.splice(codeIndex, 1);
-
-      // Temporarily disable 2FA so the next login attempt succeeds, then re-enable it
-      const originalSecret = get(user, 'services.twoFactorAuthentication.secret');
-      const originalType = get(user, 'services.twoFactorAuthentication.type');
-
-      await Meteor.users.updateAsync(user._id, {
-        $set: {
-          'services.twoFactorAuthentication.backupCodes': storedCodes
-        },
-        $unset: {
-          'services.twoFactorAuthentication.secret': 1,
-          'services.twoFactorAuthentication.type': 1
-        }
-      });
-
-      // Re-enable 2FA immediately after clearing
-      // The caller will call Meteor.loginWithPassword() right after this
-      // We use Meteor.defer to restore 2FA after the login completes
-      Meteor.defer(async function() {
-        await Meteor.users.updateAsync(user._id, {
-          $set: {
-            'services.twoFactorAuthentication.secret': originalSecret,
-            'services.twoFactorAuthentication.type': originalType
-          }
-        });
-      });
-
-      console.log('[accounts.useBackupCodeForLogin] Backup code used for user:', user._id, 'Remaining:', storedCodes.length);
-      return { success: true, remaining: storedCodes.length };
-    },
+    // (accounts.useBackupCodeForLogin is gone: signing in with a backup code is
+    // the login handler in ./backupCodeLogin.js, which checks the password.)
 
     // Removed - already defined in methods.js
     // 'accounts.sendVerificationEmail': function() { ... },
