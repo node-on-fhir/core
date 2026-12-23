@@ -21,7 +21,11 @@
 // whose labels keep sensitive locations out of sight; its unlimited flag is
 // true when the new ceiling is "no ceiling". Every settings pack that is
 // applied is warned, with how many grants it added (and, for a replace, how
-// many it removed). A core pack that yields no grants is warned.
+// many it removed), and so is the owning package's pack. A pack after core
+// that adds a new [role, resource, action] (a new action on a pair core
+// already grants changes no ceiling) is listed in summary.addedActions and
+// warned; a replace pack is not listed there (see apply). A core pack that
+// yields no grants is warned.
 //
 // summary.errors lists what the spec calls an error rather than a warning (a
 // zIndex tie between packages); each is also in warnings.
@@ -90,12 +94,27 @@ function ceilingsOf(grants) {
   return ceilings;
 }
 
+// Every [role, resource, action] tuple the grants allow, keyed by an encoded
+// tuple so no character in a role name can be mistaken for a separator.
+function actionsOf(grants) {
+  const tuples = new Map();
+  grants.forEach(function(grant) {
+    (grant.action || []).forEach(function(action) {
+      const key = JSON.stringify([grant.role, grant.resource, action]);
+      if (!tuples.has(key)) {
+        tuples.set(key, { role: grant.role, resource: grant.resource, action: action });
+      }
+    });
+  });
+  return tuples;
+}
+
 function resolvePacks(input) {
   const warnings = [];
   const summary = {
     packs: [], owner: 'core', mode: 'extend', locked: false, consents: 0, grants: 0, roles: [],
     settingsPacksApplied: [], ignoredSettingsPacks: [], ignoredPackagePacks: [], malformedPackagePacks: 0,
-    replacedBy: null, widened: [], errors: []
+    replacedBy: null, widened: [], addedActions: [], errors: []
   };
   let grants = [];
 
@@ -116,6 +135,7 @@ function resolvePacks(input) {
   // Applies a pack; returns { added, removed } grant counts.
   function apply(pack, label, fromCore) {
     const before = ceilingsOf(grants);
+    const actionsBefore = actionsOf(grants);
     const converted = grantsOf(pack, label);
     const counts = { added: converted.length, removed: 0 };
     if (!fromCore && pack.mode === 'replace') {
@@ -147,6 +167,23 @@ function resolvePacks(input) {
           ' (confidentiality ceiling ' + fromText + ' -> ' + (unlimited ? 'no ceiling' : to) + ')');
       }
     });
+    // A new action on a pair already granted leaves every ceiling where it
+    // was, so widened cannot see it: list each new [role, resource, action].
+    // A replace pack starts from an empty list, so everything it grants would
+    // be "new" and the list would repeat widened; its "replaced every pack
+    // before it" warning and widened already cover it, so it is not listed.
+    if (pack.mode !== 'replace') {
+      actionsOf(grants).forEach(function(entry, key) {
+        if (actionsBefore.has(key)) {
+          return;
+        }
+        const directory = DIRECTORY_RESOURCES.includes(entry.resource);
+        summary.addedActions.push({ role: entry.role, resource: entry.resource, action: entry.action, directory: directory, by: label });
+        warnings.push(directory
+          ? 'Pack "' + label + '" lets role "' + entry.role + '" ' + entry.action + ' ' + entry.resource + ' (a directory resource)'
+          : 'Pack "' + label + '" adds action "' + entry.action + '" for role "' + entry.role + '" on ' + entry.resource);
+      });
+    }
     return counts;
   }
 
@@ -200,7 +237,10 @@ function resolvePacks(input) {
     });
   }
   if (owner) {
-    apply(owner, owner.name, false);
+    const counts = apply(owner, owner.name, false);
+    // A package pack is never applied without a line in the log.
+    warnings.push('Package ' + owner.package + ' supplies access-policy pack "' + owner.name + '" (' +
+      (owner.mode === 'replace' ? 'replaces core: ' + grantCount(grants.length) + ' in force' : 'adds ' + grantCount(counts.added)) + ')');
     summary.owner = owner.package;
     summary.mode = owner.mode;
     summary.locked = owner.locked === true;

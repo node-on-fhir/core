@@ -236,3 +236,20 @@ test('(e) an empty label container or an empty securityLevel coding is a problem
   const absent = Object.assign({}, providerPatient, { securityLabel: undefined });
   assert.equal(consentToGrant(consent(absent)).grant.maxConfidentiality, null);
 });
+
+// ---- Final fix round 2 ----
+
+test('a code-only role coding beside a displayed one is ignored when comparing', function() {
+  const codeOnly = { coding: [{ code: 'PROV' }, { code: 'PROV', display: 'healthcare provider' }] };
+  assert.equal(consentToGrant(withNested({ actor: [{ role: codeOnly }] })).grant.role, 'healthcare provider');
+});
+
+test('two role codings stating different displays are still a problem, beside a code-only one', function() {
+  const differing = { coding: [{ code: 'PROV' }, { display: 'healthcare provider' }, { display: 'citizen' }] };
+  assertProblem(consentToGrant(withNested({ actor: [{ role: differing }] })), /role/);
+});
+
+test('role codings with no display at all name no role', function() {
+  const none = { coding: [{ code: 'PROV' }, { code: 'PAT' }] };
+  assertProblem(consentToGrant(withNested({ actor: [{ role: none }] })), /role/);
+});

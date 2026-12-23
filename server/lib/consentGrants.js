@@ -21,7 +21,8 @@
 //     because this shape cannot express it and dropping it would widen access;
 //   - a modifierExtension on the Consent, the top-level provision or the
 //     nested provision is refused (FHIR: reject modifiers not understood);
-//   - several role codings must agree on the role's display;
+//   - several role codings must agree on the role's display (a code-only
+//     coding states no display and is not compared; at least one must);
 //   - a label container that is not an array, or a coding that is not an
 //     object, is unreadable, never "no limit"; a container that is present
 //     but empty (securityLabel: [], securityLevel: [], or a securityLevel
@@ -177,9 +178,11 @@ function consentToGrant(consent) {
 
   const roleCodings = nested.actor && nested.actor[0] && nested.actor[0].role && Array.isArray(nested.actor[0].role.coding)
     ? nested.actor[0].role.coding : [];
+  // A coding with no display (code only) states no role and is left out of
+  // the comparison; at least one coding must state one.
   const roleDisplays = roleCodings.map(function(coding) {
     return isObject(coding) && typeof coding.display === 'string' ? coding.display.trim() : '';
-  });
+  }).filter(function(display) { return display.length > 0; });
   const role = roleDisplays.length > 0 ? roleDisplays[0] : '';
   if (role.length === 0) {
     return problem(id, 'the nested provision names no role (actor[0].role.coding[0].display)');

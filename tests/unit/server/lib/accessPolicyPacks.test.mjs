@@ -340,3 +340,68 @@ test('a zIndex tie is an error as well as a warning', function() {
 test('core alone has no errors', function() {
   assert.deepEqual(resolvePacks({ core: core, packagePacks: [], settingsPacks: [] }).summary.errors, []);
 });
+
+// ---- Final fix round 2: a pack that adds an action must be reported ----
+
+test('a package pack adding a new action on a pair core grants is reported in addedActions', function() {
+  const resolved = resolvePacks({ core: core, settingsPacks: [], packagePacks: [
+    { name: 'clinic-correct', package: '@x/clinic', zIndex: 50, mode: 'extend', locked: false,
+      consents: [consent('cc-1', 'healthcare provider', 'Patient', 'N', ['correct'])] }
+  ] });
+  assert.deepEqual(resolved.summary.addedActions, [{ role: 'healthcare provider', resource: 'Patient', action: 'correct', directory: false, by: 'clinic-correct' }]);
+  assert.deepEqual(resolved.summary.widened, []);
+  assert.ok(resolved.warnings.some(function(text) { return /correct/.test(text) && /Patient/.test(text); }));
+});
+
+test('a settings pack adding an action on a directory resource is reported as directory', function() {
+  const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [
+    { name: 'edit-places', mode: 'extend', consents: [consent('ep-1', 'citizen', 'Location', 'U', ['correct'])] }
+  ] });
+  assert.deepEqual(resolved.summary.addedActions, [{ role: 'citizen', resource: 'Location', action: 'correct', directory: true, by: 'edit-places' }]);
+  assert.deepEqual(resolved.summary.widened, []);
+  const text = warned(resolved, /directory/).filter(function(line) { return /correct/.test(line) && /citizen/.test(line); });
+  assert.equal(text.length, 1);
+  assert.match(text[0], /Location/);
+});
+
+test('a pack that only repeats an existing tuple adds no actions', function() {
+  const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [
+    { name: 'again', mode: 'extend', consents: [consent('ag-1', 'citizen', 'Location', 'U', ['access'])] }
+  ] });
+  assert.deepEqual(resolved.summary.addedActions, []);
+});
+
+test('a role name containing | and " is reported whole in addedActions', function() {
+  const role = 'a|b"c';
+  const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [
+    { name: 'odd', mode: 'extend', consents: [consent('odd-1', role, 'Patient', 'N', ['access'])] }
+  ] });
+  assert.deepEqual(resolved.summary.addedActions, [{ role: role, resource: 'Patient', action: 'access', directory: false, by: 'odd' }]);
+});
+
+test('an owning package pack with no new actions is still warned with its grant count', function() {
+  const resolved = resolvePacks({ core: core, settingsPacks: [], packagePacks: [
+    { name: 'same', package: '@x/same', zIndex: 5, mode: 'extend', locked: false,
+      consents: [consent('same-1', 'citizen', 'Location', 'U')] }
+  ] });
+  assert.deepEqual(resolved.summary.addedActions, []);
+  const text = warned(resolved, /Package @x\/same supplies access-policy pack "same"/);
+  assert.equal(text.length, 1);
+  assert.match(text[0], /adds 1 grant\b/);
+});
+
+test('a replacing package pack is warned with the grants in force, and its actions are not listed one by one', function() {
+  const resolved = resolvePacks({ core: core, settingsPacks: [], packagePacks: [
+    { name: 'desktop', package: '@x/desktop', zIndex: 100, mode: 'replace', locked: true, consents: [consent('desktop-1', 'SYSTEM', 'Patient', 'V')] }
+  ] });
+  assert.deepEqual(resolved.summary.addedActions, []);
+  const text = warned(resolved, /Package @x\/desktop supplies access-policy pack "desktop"/);
+  assert.equal(text.length, 1);
+  assert.match(text[0], /replaces core: 1 grant in force/);
+});
+
+test('core alone adds no actions and warns nothing', function() {
+  const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [] });
+  assert.deepEqual(resolved.summary.addedActions, []);
+  assert.deepEqual(resolved.warnings, []);
+});
