@@ -264,6 +264,15 @@ export function QuestionnaireForm(props) {
     );
   }
 
+  // Submit gate. A questionnaire that marks items `required` is submittable
+  // once every enabled required item is answered (optional items stay
+  // optional). One that marks nothing required keeps the legacy rule: every
+  // enabled question answered.
+  const canSubmit = !showValidation
+    || completionStatus.percentage === 100
+    || (completionStatus.requiredTotal > 0
+      && completionStatus.requiredAnswered === completionStatus.requiredTotal);
+
   // Get flattened items for navigation
   const flattenedItems = useMemo(function() {
     return QuestionnaireUtils.getFlattenedItems(questionnaire);
@@ -416,7 +425,7 @@ export function QuestionnaireForm(props) {
                       isSaving={isSaving}
                       lastSaved={lastSaved}
                       showLastSaved={false}
-                      canSubmit={completionStatus.percentage === 100 || !showValidation}
+                      canSubmit={canSubmit}
                       isDark={isDark}
                       cardTextColor={CONSOLE_COLORS.cardTextColor}
                       borderColor={CONSOLE_COLORS.borderColor}

@@ -1,6 +1,7 @@
 // /Volumes/SonicMagic/Code/honeycomb-public-release/packages/structured-data-capture/lib/QuestionnaireUtils.js
 
 import { get, set, cloneDeep, isArray } from 'lodash';
+import { isItemEnabled as evaluateEnableWhen } from './enableWhen.js';
 
 export const QuestionnaireUtils = {
   /**
@@ -65,46 +66,9 @@ export const QuestionnaireUtils = {
    * @returns {Boolean} Whether item should be enabled
    */
   isItemEnabled: function(item, questionnaireResponse) {
-    const enableWhen = get(item, 'enableWhen', []);
-    if (enableWhen.length === 0) return true;
-    
-    const enableBehavior = get(item, 'enableBehavior', 'all');
-    
-    const results = enableWhen.map(function(condition) {
-      const targetItem = QuestionnaireUtils.findResponseItemByLinkId(
-        questionnaireResponse, 
-        get(condition, 'question')
-      );
-      
-      if (!targetItem) return false;
-      
-      const operator = get(condition, 'operator');
-      const expectedAnswer = get(condition, 'answer');
-      const actualAnswer = get(targetItem, 'answer[0]');
-      
-      switch (operator) {
-        case 'exists':
-          return get(expectedAnswer, 'valueBoolean') ? 
-            (actualAnswer !== undefined) : 
-            (actualAnswer === undefined);
-        case '=':
-          return QuestionnaireUtils.answersEqual(actualAnswer, expectedAnswer);
-        case '!=':
-          return !QuestionnaireUtils.answersEqual(actualAnswer, expectedAnswer);
-        case '>':
-        case '<':
-        case '>=':
-        case '<=':
-          return QuestionnaireUtils.compareNumericAnswers(actualAnswer, expectedAnswer, operator);
-        default:
-          console.warn('Unknown enableWhen operator:', operator);
-          return false;
-      }
-    });
-    
-    return enableBehavior === 'all' ? 
-      results.every(r => r) : 
-      results.some(r => r);
+    // Delegates to the shared evaluator, which reads R4 answer[x]
+    // (answerCoding, answerBoolean, ...) as well as the legacy nested `answer`.
+    return evaluateEnableWhen(item, questionnaireResponse);
   },
 
   /**
@@ -271,6 +235,8 @@ export const QuestionnaireUtils = {
   calculateCompletionStatus: function(questionnaire, questionnaireResponse) {
     let totalQuestions = 0;
     let answeredQuestions = 0;
+    let requiredQuestions = 0;
+    let requiredAnswered = 0;
     
     QuestionnaireUtils.walkQuestionnaireTree(get(questionnaire, 'item', []), function(item) {
       const type = get(item, 'type');
@@ -283,8 +249,15 @@ export const QuestionnaireUtils = {
           totalQuestions++;
           
           const responseItem = QuestionnaireUtils.findResponseItemByLinkId(questionnaireResponse, linkId);
-          if (responseItem && get(responseItem, 'answer.length') > 0) {
+          const isAnswered = Boolean(responseItem && get(responseItem, 'answer.length') > 0);
+          if (isAnswered) {
             answeredQuestions++;
+          }
+          if (required) {
+            requiredQuestions++;
+            if (isAnswered) {
+              requiredAnswered++;
+            }
           }
         }
       }
@@ -293,6 +266,8 @@ export const QuestionnaireUtils = {
     return {
       total: totalQuestions,
       answered: answeredQuestions,
+      requiredTotal: requiredQuestions,
+      requiredAnswered: requiredAnswered,
       percentage: totalQuestions > 0 ? Math.round((answeredQuestions / totalQuestions) * 100) : 0
     };
   }
