@@ -6,6 +6,8 @@ import { ValueSets } from '../imports/lib/schemas/SimpleSchemas/ValueSets';
 import { CodeSystems } from '../imports/lib/schemas/SimpleSchemas/CodeSystems';
 
 import { initializeAccessControl } from './lib/FhirAuth.js';
+import consentAccessRules from '/server/lib/consentAccessRules.js';
+import { resolvePublicationCaller } from '/server/publications/publicationAccess.js';
 
 // Imported directly (not via the Meteor.ServerMethods global) because this
 // module is loaded from server/main.js BEFORE server/rpc/rpcSetup.js runs.
@@ -134,6 +136,24 @@ Meteor.startup(async function(){
 // state. The startup seeding path above calls the plain functions directly
 // and is unaffected.
 
+
+// Who may write a consent (security sweep 2026-12-22, H-9): an administrator
+// any; a clinician any patient's; anyone else only consents about their own
+// patients (server/lib/consentAccessRules.js). Throws when refused.
+async function consentCaller(userId) {
+  const caller = await resolvePublicationCaller(userId);
+  if (!caller) {
+    throw new Meteor.Error('not-authorized', 'You must be signed in.');
+  }
+  return caller;
+}
+function assertAllowed(decision, action) {
+  if (!decision.allowed) {
+    log.warn('Consent write refused', { action: action, reason: decision.reason });
+    throw new Meteor.Error('not-authorized', decision.reason);
+  }
+}
+
 ServerMethods.define('consents.save', {
   description: 'Insert a FHIR Consent resource into the Consents collection',
   aliases: ['saveConsent'],
@@ -142,13 +162,17 @@ ServerMethods.define('consents.save', {
   // which the DDP shim hands through as the params object itself.
   schemaObject: { type: 'object' }
 }, async function(params, context){
-  const updatedConsent = params;
+  const updatedConsent = Object.assign({}, params);
+  // The Mongo _id is always the server's choice.
+  delete updatedConsent._id;
   context.log.info('consents.save', { data: { id: get(updatedConsent, 'id') } });
-  if(updatedConsent && Object.keys(updatedConsent).length > 0){
+  if(Object.keys(updatedConsent).length > 0){
+    assertAllowed(consentAccessRules.mayWriteConsent(updatedConsent, await consentCaller(context.userId)), 'save');
     // Meteor v3: async insert (the legacy sync Consents.insert no longer
     // exists on the server)
     return await Consents.insertAsync(updatedConsent);
   }
+  context.log.warn('consents.save called with an empty consent; nothing saved');
 });
 
 ServerMethods.define('consents.revoke', {
@@ -164,10 +188,16 @@ ServerMethods.define('consents.revoke', {
 }, async function(params, context){
   context.log.info('consents.revoke', { data: { consentId: params.consentId } });
   if(params.consentId){
+    const storedConsent = await Consents.findOneAsync({ _id: params.consentId });
+    if (!storedConsent) {
+      throw new Meteor.Error('not-found', 'Consent not found');
+    }
+    assertAllowed(consentAccessRules.mayWriteConsent(storedConsent, await consentCaller(context.userId)), 'revoke');
     // Meteor v3: async remove (the legacy sync Consents.remove no longer
     // exists on the server)
     return await Consents.removeAsync({_id: params.consentId});
   }
+  context.log.warn('consents.revoke called without a consent id; nothing removed');
 });
 
 ServerMethods.define('consentEngine.initInfrastructure', {
