@@ -11,12 +11,17 @@
 // unit-tested); these method bodies stay thin over that core: resolve docs,
 // authorize, apply via updateAsync $push/$pull.
 //
-// Authorization (design v2 §G) — caller must be authenticated AND one of:
-//   (a) clinician role (healthcare practitioner / provider), OR
-//   (b) at least one of the two patients ∈ caller's resolvePatientSet
-//       memberPatientIds (you may link a record you can already reach), OR
+// Authorization (server/lib/patientLinkRules.js) — caller must be authenticated
+// AND one of:
+//   (a) clinician or administrator role, OR
+//   (b) BOTH patients reachable by the caller: in the caller's
+//       resolvePatientSet memberPatientIds, or created for the caller (by hand
+//       or by one of the caller's import runs), OR
 //   (c) settings.private.accessControl.localFamilyMode === true — the explicit,
 //       settings-gated "super-family / personal instance" escape.
+// (b) used to need only ONE of the two: an account could link its own record to
+// any other patient's, which pulled that record into its set and so into every
+// patient-scoped read (security sweep 2026-12-22, C-2).
 
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
@@ -25,6 +30,8 @@ import { resolvePatientSet } from '/imports/lib/resolvePatientSet.js';
 import patientSetCore from '/imports/lib/patientSetCore.js';
 import patientLinkCore from '/imports/lib/patientLinkCore.js';
 import { FhirUtilities } from '/imports/lib/FhirUtilities.js';
+import patientLinkRules from '/server/lib/patientLinkRules.js';
+import { patientIdsCreatedFor } from '/imports/api/patients/patientOwnership.js';
 
 const { isClinicianRole } = patientSetCore;
 const { buildReciprocalEntries, removeLinkEntries, referenceShapesForTarget } = patientLinkCore;
@@ -56,33 +63,47 @@ async function lookupPatientDoc(Patients, id) {
 // Authorize a link/unlink between two docs for the calling user. Returns
 // { authorized, reason }. Enforces design v2 §G matrix.
 async function authorizeLinkOperation(userId, docA, docB, context) {
-  if (isLocalFamilyMode()) {
-    context.log.debug('patientLinks: authorized via localFamilyMode');
-    return { authorized: true, reason: 'localFamilyMode' };
+  const reachable = await reachablePatientIds(userId);
+  const decision = patientLinkRules.mayLinkPatientRecords({
+    localFamilyMode: isLocalFamilyMode(),
+    roles: reachable.roles,
+    reachableA: docIsReachable(docA, reachable),
+    reachableB: docIsReachable(docB, reachable)
+  });
+  if (decision.allowed) {
+    context.log.debug('patientLinks: authorized', { via: decision.via });
+    return { authorized: true, reason: decision.via };
   }
-
-  const set = await resolvePatientSet(userId);
-
-  if (isClinicianRole(set.role)) {
-    context.log.debug('patientLinks: authorized via clinician role', { role: set.role });
-    return { authorized: true, reason: 'clinician' };
-  }
-
-  // Permitted when at least one of the two patients is reachable in the caller's
-  // set. Compare against every id/reference shape of each doc so a member listed
-  // by _id or FHIR id both match.
-  const memberIds = Array.isArray(set.memberPatientIds) ? set.memberPatientIds : [];
-  const memberSet = {};
-  for (let i = 0; i < memberIds.length; i++) {
-    memberSet[String(memberIds[i])] = true;
-  }
-
-  if (docIsInSet(docA, memberSet) || docIsInSet(docB, memberSet)) {
-    context.log.debug('patientLinks: authorized via patient-set membership');
-    return { authorized: true, reason: 'member' };
-  }
-
+  context.log.warn('patientLinks: refused', { userId: userId });
   return { authorized: false, reason: 'not-in-set' };
+}
+
+// The Patient ids the caller can reach for linking: the caller's patient set
+// plus records created for the caller that are not linked into it yet. Also
+// returns the caller's roles, read from the user document.
+async function reachablePatientIds(userId) {
+  const user = await Meteor.users.findOneAsync({ _id: userId }, { fields: { roles: 1 } });
+  const set = await resolvePatientSet(userId);
+  const memberSet = {};
+  (Array.isArray(set.memberPatientIds) ? set.memberPatientIds : []).forEach(function(id) {
+    memberSet[String(id)] = true;
+  });
+  // Mongo _ids only: a record counts as created for the caller by its _id,
+  // never by its FHIR id (imports/api/patients/patientOwnership.js).
+  const createdMongoIds = await patientIdsCreatedFor(userId);
+  return {
+    roles: get(user, 'roles', []),
+    memberSet: memberSet,
+    createdMongoIds: createdMongoIds,
+    memberPatientIds: set.memberPatientIds || []
+  };
+}
+
+function docIsReachable(doc, reachable) {
+  if (docIsInSet(doc, reachable.memberSet)) {
+    return true;
+  }
+  return Boolean(doc) && doc._id !== undefined && doc._id !== null && reachable.createdMongoIds.includes(String(doc._id));
 }
 
 // True if either the doc's _id or FHIR id is present in the member-id set.
@@ -100,8 +121,8 @@ function docIsInSet(doc, memberSet) {
 }
 
 const NOT_AUTHORIZED_MESSAGE =
-  'You may only link Patient records you can already reach through your own patient set, ' +
-  'or enable Meteor.settings.private.accessControl.localFamilyMode for local super-family access.';
+  'You may only link two Patient records that are both already yours (in your patient set, or created for you by an import). ' +
+  'A clinician or administrator can link other records, or enable Meteor.settings.private.accessControl.localFamilyMode for local super-family access.';
 
 Meteor.ServerMethods.define('patients.link', {
   description: 'Write reciprocal Patient.link entries between two Patient records (idempotent)',
@@ -428,22 +449,42 @@ Meteor.ServerMethods.define('patientLinks.searchCandidates', {
   const limit = Math.min(Math.max(parseInt(get(params, 'limit', 10), 10) || 10, 1), 25);
 
   // Build the exclusion set from the caller's existing linked set.
-  const set = await resolvePatientSet(context.userId);
+  const reachable = await reachablePatientIds(context.userId);
   const excluded = {};
-  const callerMemberIds = Array.isArray(set.memberPatientIds) ? set.memberPatientIds : [];
+  const callerMemberIds = Array.isArray(reachable.memberPatientIds) ? reachable.memberPatientIds : [];
   for (let i = 0; i < callerMemberIds.length; i++) {
     excluded[String(callerMemberIds[i])] = true;
+  }
+
+  // Security sweep 2026-12-22 (H-8): a clinician or administrator (or anyone
+  // in localFamilyMode) searches every Patient record. Anyone else searches
+  // only records created for them that are not in their set yet: those are
+  // the only records they may link, and a wider search would let any account
+  // list other patients' names, birth dates and ids.
+  const searchesWholeRoster = patientLinkRules.maySearchPatientRoster({
+    localFamilyMode: isLocalFamilyMode(),
+    roles: reachable.roles
+  }).allowed;
+  const ownCandidateIds = searchesWholeRoster ? null : reachable.createdMongoIds.filter(function(id) {
+    return excluded[id] !== true;
+  });
+  if (ownCandidateIds !== null && ownCandidateIds.length === 0) {
+    context.log.debug('patientLinks.searchCandidates: no records created for this account to offer');
+    return [];
   }
 
   // Case-insensitive name search across the FHIR name sub-fields.
   const escaped = searchText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const regex = { $regex: escaped, $options: 'i' };
-  const query = {
+  const nameQuery = {
     $or: [
       { 'name.text': regex },
       { 'name.family': regex },
       { 'name.given': regex }
     ]
+  };
+  const query = ownCandidateIds === null ? nameQuery : {
+    $and: [nameQuery, { _id: { $in: ownCandidateIds } }]
   };
 
   // Fetch a few extra to absorb post-filter exclusions.

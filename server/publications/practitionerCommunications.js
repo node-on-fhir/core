@@ -10,34 +10,45 @@ import { Communications } from '../../imports/lib/schemas/SimpleSchemas/Communic
 import { Tasks } from '../../imports/lib/schemas/SimpleSchemas/Tasks';
 import { Practitioners } from '../../imports/lib/schemas/SimpleSchemas/Practitioners';
 import { PractitionerRoles } from '../../imports/lib/schemas/SimpleSchemas/PractitionerRoles';
+import { resolvePublicationCaller, patientScopedSelector, communicationScopedSelector, findOptions } from './publicationAccess.js';
+
+// Security sweep 2026-12-22 (C-2): the three *.byPractitioner publications
+// took a practitioner id from the client and sent that practitioner's records
+// to anyone signed in. The practitioner is now the caller's own linked one,
+// unless the caller is a clinician or administrator (who may name another),
+// and what is sent is further held to the records the caller may see.
+// Returns the practitioner id to publish for, or null for "publish nothing".
+function practitionerFor(caller, requestedPractitionerId) {
+  if (!caller) {
+    return null;
+  }
+  if (requestedPractitionerId && requestedPractitionerId !== caller.practitionerId) {
+    return caller.fullAccess ? requestedPractitionerId : null;
+  }
+  return caller.practitionerId || null;
+}
 
 /**
  * Publish practitioner-specific service requests
  */
 Meteor.publish('serviceRequests.byPractitioner', async function(practitionerId) {
   check(practitionerId, Match.Maybe(String));
-  
-  if (!this.userId) {
-    return this.ready();
-  }
-  
-  // Use the user's practitionerId if not specified
-  const user = await Meteor.users.findOneAsync(this.userId);
-  const targetPractitionerId = practitionerId || get(user, 'practitionerId');
-  
+
+  const caller = await resolvePublicationCaller(this.userId);
+  const targetPractitionerId = practitionerFor(caller, practitionerId);
   if (!targetPractitionerId) {
     return this.ready();
   }
-  
-  // Find service requests where the practitioner is involved
-  return ServiceRequests.find({
+
+  // Find service requests where the practitioner is the requester or performer
+  return ServiceRequests.find(patientScopedSelector(caller, null, {
     $or: [
       { 'requester.reference': `Practitioner/${targetPractitionerId}` },
       { 'performer.reference': `Practitioner/${targetPractitionerId}` },
       { 'performer.0.reference': `Practitioner/${targetPractitionerId}` },
       { 'supportingInfo.reference': `Practitioner/${targetPractitionerId}` }
     ]
-  });
+  }), findOptions());
 });
 
 /**
@@ -45,26 +56,20 @@ Meteor.publish('serviceRequests.byPractitioner', async function(practitionerId) 
  */
 Meteor.publish('communications.byPractitioner', async function(practitionerId) {
   check(practitionerId, Match.Maybe(String));
-  
-  if (!this.userId) {
-    return this.ready();
-  }
-  
-  // Use the user's practitionerId if not specified
-  const user = await Meteor.users.findOneAsync(this.userId);
-  const targetPractitionerId = practitionerId || get(user, 'practitionerId');
-  
+
+  const caller = await resolvePublicationCaller(this.userId);
+  const targetPractitionerId = practitionerFor(caller, practitionerId);
   if (!targetPractitionerId) {
     return this.ready();
   }
-  
+
   // Find communications where the practitioner is sender or recipient
-  return Communications.find({
+  return Communications.find(communicationScopedSelector(caller, {
     $or: [
       { 'sender.reference': `Practitioner/${targetPractitionerId}` },
       { 'recipient.0.reference': `Practitioner/${targetPractitionerId}` }
     ]
-  });
+  }), findOptions());
 });
 
 /**
@@ -72,28 +77,22 @@ Meteor.publish('communications.byPractitioner', async function(practitionerId) {
  */
 Meteor.publish('tasks.byPractitioner', async function(practitionerId) {
   check(practitionerId, Match.Maybe(String));
-  
-  if (!this.userId) {
-    return this.ready();
-  }
-  
-  // Use the user's practitionerId if not specified
-  const user = await Meteor.users.findOneAsync(this.userId);
-  const targetPractitionerId = practitionerId || get(user, 'practitionerId');
-  
+
+  const caller = await resolvePublicationCaller(this.userId);
+  const targetPractitionerId = practitionerFor(caller, practitionerId);
   if (!targetPractitionerId) {
     return this.ready();
   }
-  
+
   // Find tasks where the practitioner is owner, requester, or performer
-  return Tasks.find({
+  return Tasks.find(patientScopedSelector(caller, null, {
     $or: [
       { 'owner.reference': `Practitioner/${targetPractitionerId}` },
       { 'requester.reference': `Practitioner/${targetPractitionerId}` },
       { 'performer.reference': `Practitioner/${targetPractitionerId}` },
       { 'performer.0.reference': `Practitioner/${targetPractitionerId}` }
     ]
-  });
+  }), findOptions());
 });
 
 /**
@@ -197,22 +196,16 @@ Meteor.publish('practitioners.inOrganization', async function(organizationId) {
 /**
  * Publish inter-practitioner communications
  */
-Meteor.publish('communications.interPractitioner', async function(limit = 50) {
-  check(limit, Number);
-  
-  if (!this.userId) {
-    return this.ready();
-  }
-  
-  const user = await Meteor.users.findOneAsync(this.userId);
-  const practitionerId = get(user, 'practitionerId');
-  
+Meteor.publish('communications.interPractitioner', async function(limit) {
+  const caller = await resolvePublicationCaller(this.userId);
+  const practitionerId = caller ? caller.practitionerId : null;
   if (!practitionerId) {
     return this.ready();
   }
-  
-  // Find communications between practitioners
-  return Communications.find({
+
+  // Find communications between practitioners that involve the caller's own
+  // linked practitioner, held to the messages the caller may see
+  return Communications.find(communicationScopedSelector(caller, {
     $and: [
       {
         $or: [
@@ -227,8 +220,5 @@ Meteor.publish('communications.interPractitioner', async function(limit = 50) {
         ]
       }
     ]
-  }, {
-    sort: { sent: -1 },
-    limit: limit
-  });
+  }), findOptions(limit, 50, { sent: -1 }));
 });

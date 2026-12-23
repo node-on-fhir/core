@@ -22,7 +22,7 @@ function stampImportRunTags(resource, options) {
 
 // Update the ImportRuns registry record with this call's results — counts
 // accumulate across chunked warehouse calls sharing one run id.
-async function recordImportRunResults(options, results) {
+async function recordImportRunResults(options, results, userId) {
   const importRunId = get(options, 'importRunId');
   const ImportRuns = get(global, 'Collections.ImportRuns');
   if (!importRunId || !ImportRuns) return;
@@ -38,6 +38,8 @@ async function recordImportRunResults(options, results) {
       $setOnInsert: {
         importType: get(options, 'importType', 'unknown'),
         origin: 'warehouse:direct',
+        // the signed-in caller, from the method context (never from options)
+        userId: userId || null,
         createdAt: new Date()
       }
     };
@@ -54,6 +56,10 @@ async function recordImportRunResults(options, results) {
     const createdPatientIds = get(results, 'createdPatientIds', []);
     if (Array.isArray(createdPatientIds) && createdPatientIds.length > 0) {
       modifier.$addToSet = { createdPatientIds: { $each: createdPatientIds } };
+    }
+    const createdPatientMongoIds = get(results, 'createdPatientMongoIds', []);
+    if (Array.isArray(createdPatientMongoIds) && createdPatientMongoIds.length > 0) {
+      modifier.$addToSet = Object.assign(modifier.$addToSet || {}, { createdPatientMongoIds: { $each: createdPatientMongoIds } });
     }
 
     await ImportRuns.upsertAsync({ _id: importRunId, status: { $ne: 'flushed' } }, modifier);
@@ -182,6 +188,13 @@ function noteCreatedPatient(results, resource) {
   const patientId = resource.id || resource._id;
   if (patientId && results.createdPatientIds.indexOf(patientId) === -1) {
     results.createdPatientIds.push(patientId);
+  }
+  // The Mongo _id as well, kept apart: it is the proof that this run's owner
+  // created THIS record (imports/api/patients/patientOwnership.js). A FHIR id
+  // comes from the uploaded file and can be chosen to match another record's.
+  if (!Array.isArray(results.createdPatientMongoIds)) results.createdPatientMongoIds = [];
+  if (resource._id && results.createdPatientMongoIds.indexOf(String(resource._id)) === -1) {
+    results.createdPatientMongoIds.push(String(resource._id));
   }
 }
 
@@ -497,12 +510,12 @@ Meteor.ServerMethods.define('dataImporter.insertBundleIntoWarehouse', {
         stampImportRunTags(get(entry, 'resource'), options);
       }
       const relayResults = await insertViaRelay(bundle, options, results);
-      await recordImportRunResults(options, relayResults);
+      await recordImportRunResults(options, relayResults, context.userId);
       return relayResults;
     } else {
       // Insert directly to local MongoDB
       const localResults = await insertToLocalDb(bundle, results, options);
-      await recordImportRunResults(options, localResults);
+      await recordImportRunResults(options, localResults, context.userId);
       return localResults;
     }
 });

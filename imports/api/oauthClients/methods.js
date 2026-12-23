@@ -15,6 +15,16 @@ import { Meteor } from 'meteor/meteor';
 
 import { OAuthClients } from '/imports/collections/OAuthClients';
 import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
+import clientAccessRules from '/server/lib/clientAccessRules.js';
+
+// A client's role is what it acts as when it authenticates with HTTP Basic
+// auth; only a verified client with a role is recognised there
+// (server/lib/clientAccessRules.js). The list is fixed.
+function requireAssignableRole(role) {
+  if (!clientAccessRules.isAssignableClientRole(role)) {
+    throw new Meteor.Error('validation-failed', 'role must be one of: ' + clientAccessRules.ASSIGNABLE_CLIENT_ROLES.join(', '));
+  }
+}
 
 async function requireClientAdministrator(context, methodName) {
   if (await userIsAdminOrSysadmin(context.userId)) {
@@ -25,25 +35,33 @@ async function requireClientAdministrator(context, methodName) {
 }
 
 Meteor.ServerMethods.define('oauthClients.validate', {
-  description: 'Mark a registered OAuth client record as verified',
+  description: 'Mark a registered OAuth client record as verified, optionally assigning its Basic-auth role',
   phi: false,
   positionalParams: ['oauthClientId'],
   schemaObject: {
     type: 'object',
-    properties: { oauthClientId: { type: 'string' } },
+    properties: {
+      oauthClientId: { type: 'string' },
+      role: { type: 'string' }
+    },
     required: ['oauthClientId']
   }
 }, async function(params, context){
   await requireClientAdministrator(context, 'oauthClients.validate');
+  const verification = { verified: true };
+  if (params.role !== undefined) {
+    requireAssignableRole(params.role);
+    verification.role = params.role;
+  }
   const existing = await OAuthClients.findOneAsync({ _id: params.oauthClientId });
   if (!existing) {
     throw new Meteor.Error('not-found', 'OAuth client not found.');
   }
 
-  context.log.info('Validating client', { _id: params.oauthClientId });
+  context.log.info('Validating client', { _id: params.oauthClientId, role: verification.role || null, by: context.userId });
   const result = await OAuthClients.updateAsync(
     { _id: params.oauthClientId },
-    { $set: { verified: true } }
+    { $set: verification }
   );
   return result;
 });
@@ -74,8 +92,11 @@ Meteor.ServerMethods.define('oauthClients.update', {
   const allowedFields = [
     'client_name', 'scope', 'redirect_uris', 'grant_types', 'response_types',
     'token_endpoint_auth_method', 'pkce_enabled', 'pkce_method',
-    'auth_request_method', 'launch_uri', 'jwks_uri', 'tos_uri'
+    'auth_request_method', 'launch_uri', 'jwks_uri', 'tos_uri', 'role'
   ];
+  if (Object.hasOwn(updateData, 'role')) {
+    requireAssignableRole(updateData.role);
+  }
 
   const updates = {};
   allowedFields.forEach(function(field) {

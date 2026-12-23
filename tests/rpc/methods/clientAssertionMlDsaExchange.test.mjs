@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { BASE_URL } from '../lib/rpcClient.mjs';
+import { administratorRegistrationHeaders } from '../lib/oauthClients.mjs';
 
 const require = createRequire(import.meta.url);
 const tokenSigner = require('../../../server/lib/TokenSigner.js');
@@ -35,9 +36,11 @@ test('a node authenticates to this server with an ML-DSA-87 client assertion', {
   const key = sendingNodeKey('ML-DSA-87');
 
   // The receiving node's operator registers the sending node's public key.
+  // Registered as an administrator: only a verified client may use the
+  // client_credentials grant (clientVerification.test.mjs covers the refusal).
   const registration = await fetch(BASE_URL + '/oauth/registration', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await administratorRegistrationHeaders(),
     body: JSON.stringify({
       client_name: 'rpc-test-ml-dsa-87-peer-node',
       grant_types: ['client_credentials'],

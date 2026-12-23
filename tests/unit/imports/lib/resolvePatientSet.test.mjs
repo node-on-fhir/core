@@ -331,3 +331,23 @@ test('addPatientFilterToQuery preserves currentQuery merge for empty/public', ()
   const q = FhirUtilities.addPatientFilterToQuery('123', {}, 'prac1');
   assert.deepEqual(q, {});
 });
+
+// ── profile.patientId is not a link (security sweep 2026-12-22, C-2) ───────
+// The profile field used to be writable from the browser, so an account that
+// only has profile.patientId has no patient set.
+test('profile.patientId alone gives a patient-role account no set', async () => {
+  const patients = makeFakePatients([{ _id: 'pat-victim', id: 'pat-victim', resourceType: 'Patient' }]);
+  const result = await resolvePatientSetCore({ roles: ['patient'], profile: { patientId: 'pat-victim' } }, patients);
+  assert.equal(result.source, 'empty');
+  assert.deepEqual(result.memberPatientIds, []);
+  assert.equal(result.primaryPatientId, null);
+});
+
+test('user.patientId is used and profile.patientId is ignored when both are present', async () => {
+  const patients = makeFakePatients([
+    { _id: 'pat-mine', id: 'pat-mine', resourceType: 'Patient' },
+    { _id: 'pat-victim', id: 'pat-victim', resourceType: 'Patient' }
+  ]);
+  const result = await resolvePatientSetCore({ roles: ['patient'], patientId: 'pat-mine', profile: { patientId: 'pat-victim' } }, patients);
+  assert.deepEqual(result.memberPatientIds, ['pat-mine']);
+});

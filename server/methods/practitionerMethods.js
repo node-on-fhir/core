@@ -8,6 +8,24 @@ import { PractitionerRoles } from '../../imports/lib/schemas/SimpleSchemas/Pract
 // Imported directly (not via the Meteor.ServerMethods global) so this module
 // works regardless of load order relative to server/rpc/rpcSetup.js.
 import ServerMethods from '/imports/lib/ServerMethods.js';
+import patientLinkRules from '/server/lib/patientLinkRules.js';
+
+// Security sweep 2026-12-22 (C-2): the practitioner-scoped reads trust the
+// account's practitionerId and practitioner flag, so only a clinician or
+// administrator account may set them (server/lib/patientLinkRules.js). These
+// methods used to let any signed-in account tie itself to any Practitioner.
+async function callerRoles(context) {
+  const user = await Meteor.users.findOneAsync({ _id: context.userId }, { fields: { roles: 1 } });
+  return get(user, 'roles', []);
+}
+
+async function requirePractitionerAuthority(context, methodName) {
+  const decision = patientLinkRules.mayActAsPractitioner({ roles: await callerRoles(context) });
+  if (!decision.allowed) {
+    context.log.warn('Practitioner link refused', { method: methodName, userId: context.userId });
+    throw new Meteor.Error('not-authorized', decision.reason);
+  }
+}
 
 /**
  * Link a practitioner ID to the current user's account
@@ -21,6 +39,7 @@ ServerMethods.define('users.linkPractitionerId', {
     required: ['practitionerId']
   }
 }, async function(params, context) {
+  await requirePractitionerAuthority(context, 'users.linkPractitionerId');
   const practitionerId = params.practitionerId;
 
   // Verify the practitioner exists
@@ -63,6 +82,7 @@ ServerMethods.define('users.linkPractitionerRoleId', {
     required: ['practitionerRoleId']
   }
 }, async function(params, context) {
+  await requirePractitionerAuthority(context, 'users.linkPractitionerRoleId');
   const practitionerRoleId = params.practitionerRoleId;
 
   // Verify the practitioner role exists
@@ -130,6 +150,13 @@ ServerMethods.define('users.getPractitionerResources', {
   }
 }, async function(params, context) {
   const targetUserId = params.userId || context.userId;
+
+  // Another account's practitioner records are for clinicians and
+  // administrators; anyone else may look up only their own.
+  if (targetUserId !== context.userId && !patientLinkRules.isClinicianOrAdministrator(await callerRoles(context))) {
+    context.log.warn('users.getPractitionerResources refused for another account', { userId: context.userId });
+    throw new Meteor.Error('not-authorized', 'You may only look up your own practitioner records');
+  }
 
   if (!targetUserId) {
     throw new Meteor.Error('not-authorized', 'User ID required');
@@ -239,6 +266,7 @@ ServerMethods.define('users.setAsPractitioner', {
     properties: { isPractitioner: { type: 'boolean' } }
   }
 }, async function(params, context) {
+  await requirePractitionerAuthority(context, 'users.setAsPractitioner');
   // Legacy default: calling with no argument means true
   const isPractitioner = (params.isPractitioner === undefined) ? true : params.isPractitioner;
 
@@ -263,6 +291,12 @@ ServerMethods.define('users.setAsPractitioner', {
 ServerMethods.define('debug.linkCurrentUserToCMO', {
   description: 'Link the current user to the configured (or default) Chief Medical Officer practitioner (debug)'
 }, async function(params, context) {
+  // A development aid: never in production, and only for an account that may
+  // be tied to a practitioner record at all.
+  if (Meteor.isProduction) {
+    throw new Meteor.Error('not-available', 'debug.linkCurrentUserToCMO is not available in production');
+  }
+  await requirePractitionerAuthority(context, 'debug.linkCurrentUserToCMO');
   const chiefMedicalOfficerId = get(Meteor.settings, 'private.pacio.chiefMedicalOfficer.reference', '').replace('Practitioner/', '');
 
   if (!chiefMedicalOfficerId) {

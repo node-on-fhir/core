@@ -6,6 +6,7 @@ const loginHelper = require('../../helpers/login-helper');
 
 describe('CareTeams CRUD Operations', function() {
   const timestamp = Date.now();
+  let testPatientId = null; // id of the patient this suite creates
   
   const testCareTeam = {
     patientName: 'John Doe',
@@ -66,20 +67,12 @@ describe('CareTeams CRUD Operations', function() {
           console.error('Failed to create test patient:', result.error);
           browser.assert.fail('Failed to create test patient: ' + result.error);
         } else {
+          testPatientId = result.result;
           console.log('Test patient created with ID:', result.result);
           browser.assert.ok(true, 'Successfully created test patient');
 
           // Set patient in Session
-          browser.execute(function(patientId) {
-            if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-              const patient = Patients.findOne({_id: patientId});
-              if (patient) {
-                Session.set('selectedPatientId', patientId);
-                Session.set('selectedPatient', patient);
-                console.log('Set selected patient in Session:', patientId);
-              }
-            }
-          }, [result.result]);
+          browser.executeAsync(testUtils.selectPatientInBrowser, [result.result]);
         }
       });
 
@@ -97,29 +90,16 @@ describe('CareTeams CRUD Operations', function() {
         done();
       }, [timestamp.toString()]);
 
-      // Set selected patient in Session
-      browser.execute(function(testIdentifier) {
-        if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-          const patient = Patients.findOne({
-            'identifier.value': testIdentifier
-          });
-          if (patient) {
-            Session.set('selectedPatientId', patient._id);
-            Session.set('selectedPatient', patient);
-            console.log('Set selected patient in Session:', patient._id, patient.name?.[0]?.text);
-            return { success: true, patientId: patient._id, patientName: patient.name?.[0]?.text };
-          } else {
-            console.error('Could not find test patient with identifier:', testIdentifier);
-            return { success: false, error: 'Patient not found' };
+      // Set selected patient in Session (inside perform, so the id is read
+      // after the create step above has stored it)
+      browser.perform(function() {
+        browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId], function(result) {
+          if (result.value && result.value.success) {
+            console.log('Successfully set selected patient:', result.value);
+          } else if (result.value) {
+            console.error('Failed to set selected patient:', result.value.error);
           }
-        }
-        return { success: false, error: 'Session or Patients not available' };
-      }, ['test-patient-' + timestamp], function(result) {
-        if (result.value && result.value.success) {
-          console.log('Successfully set selected patient:', result.value);
-        } else if (result.value) {
-          console.error('Failed to set selected patient:', result.value.error);
-        }
+        });
       });
     });
   });
@@ -148,20 +128,7 @@ describe('CareTeams CRUD Operations', function() {
       .pause(1000);  // Allow React to render
     
     // Re-establish patient context after navigation
-    browser.execute(function(testIdentifier) {
-      if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-        const patient = Patients.findOne({
-          'identifier.value': testIdentifier
-        });
-        if (patient) {
-          Session.set('selectedPatientId', patient._id);
-          Session.set('selectedPatient', patient);
-          console.log('Re-established patient context:', patient._id, patient.name?.[0]?.text);
-          return { success: true, patientId: patient._id };
-        }
-      }
-      return { success: false };
-    }, ['test-patient-' + timestamp], function(result) {
+    browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId], function(result) {
       console.log('Patient context re-establishment:', result.value);
       browser.assert.ok(result.value.success, 'Successfully re-established patient context');
     });
@@ -197,25 +164,7 @@ describe('CareTeams CRUD Operations', function() {
 
   it('03. Navigate to new care team form', browser => {
     // Re-establish patient context to ensure it's available for the form
-    browser.execute(function(testIdentifier) {
-      if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-        const patient = Patients.findOne({
-          'identifier.value': testIdentifier
-        });
-        if (patient) {
-          Session.set('selectedPatientId', patient._id);
-          Session.set('selectedPatient', patient);
-          console.log('Patient set for form:', patient._id, patient.name?.[0]?.text);
-          return {
-            success: true,
-            loggedIn: Meteor.userId() !== null,
-            selectedPatient: patient._id,
-            patientName: patient.name?.[0]?.text
-          };
-        }
-      }
-      return { success: false };
-    }, ['test-patient-' + timestamp], function(result) {
+    browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId], function(result) {
       console.log('Auth and patient status:', result.value);
       browser.assert.ok(result.value.success, 'Patient context is set');
     });

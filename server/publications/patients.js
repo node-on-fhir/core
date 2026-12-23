@@ -3,6 +3,8 @@
 import { Meteor } from 'meteor/meteor';
 import { Mongo } from 'meteor/mongo';
 import { check, Match } from 'meteor/check';
+import publicationRules from '/server/lib/publicationRules.js';
+import { resolvePublicationCaller, patientScopedSelector, findOptions, findOptionsFromClient, isProductionDeployment } from './publicationAccess.js';
 import { get } from 'lodash';
 import { Patients } from '/imports/lib/schemas/SimpleSchemas/Patients';
 
@@ -77,7 +79,7 @@ Meteor.publish('patients.search', async function(query = {}, options = {}) {
   // Check if user is authenticated
   if (!this.userId) {
     // In production, always require authentication
-    if (get(Meteor, 'settings.public.environment') === 'production') {
+    if (isProductionDeployment()) {
       log.info('Unauthorized access attempt to patients.search'); // phi-audit: ok
       return this.ready();
     }
@@ -98,19 +100,18 @@ Meteor.publish('patients.search', async function(query = {}, options = {}) {
   // Validate parameters
   check(query, Match.Maybe(Object));
   check(options, Match.Maybe(Object));
+  query = query || {};
 
-  // Default options - use configured subscriptionLimit
-  const defaultLimit = get(Meteor, 'settings.public.defaults.subscriptionLimit', 1000);
-  options = Object.assign({
-    limit: defaultLimit,
-    // Sort by meta.lastUpdated with _id fallback for records without meta.lastUpdated (e.g., Synthea imports)
-    sort: { 'meta.lastUpdated': -1, '_id': -1 }
-  }, options);
-
-  // Apply reasonable limits - cap at configured subscriptionLimit
-  if (options.limit > defaultLimit) {
-    options.limit = defaultLimit;
+  // Security sweep 2026-12-22 (C-2): the query comes from the search boxes in
+  // the browser, so only comparison operators are let through ($where and the
+  // like are refused), and the options are rebuilt here: a limit between 1 and
+  // the subscription limit (0 used to mean "no limit") and a plain sort.
+  if (!publicationRules.isSafeClientQuery(query)) {
+    log.warn('[patients.search] Refused a query with a disallowed operator or field name'); // phi-audit: ok
+    this.error(new Meteor.Error('invalid-query', 'That search cannot be run.'));
+    return;
   }
+  options = findOptionsFromClient(options, { 'meta.lastUpdated': -1, '_id': -1 });
 
   // Transform query to handle ObjectID and improve search
   if (query.$or && Array.isArray(query.$or)) {
@@ -243,55 +244,47 @@ Meteor.publish('patients.search', async function(query = {}, options = {}) {
 });
 
 // Simple publication for all patients (development only)
-Meteor.publish('patients.all', function() {
-  // This publication should only be available in development
-  const isProduction = get(Meteor, 'settings.public.environment') === 'production';
-  const isDevelopment = !isProduction && (
-    get(Meteor, 'settings.public.environment') === 'development' ||
-    process.env.NODE_ENV === 'development' ||
-    process.env.NODE_ENV === 'test'
-  );
-
-  if (isProduction) {
+Meteor.publish('patients.all', async function() {
+  // A development convenience: never in production (decided from Meteor,
+  // NODE_ENV and the settings together), and never for a signed-out caller.
+  if (isProductionDeployment()) {
     log.error('patients.all publication is not available in production'); // phi-audit: ok
     return this.ready();
   }
-
-  if (!isDevelopment) {
-    log.error('patients.all publication is only available in development'); // phi-audit: ok
+  const caller = await resolvePublicationCaller(this.userId);
+  if (!caller) {
+    log.info('Authentication required for patients.all'); // phi-audit: ok
     return this.ready();
   }
 
-  // In development, optionally require authentication
-  const requireAuth = get(Meteor, 'settings.public.modules.fhir.Patients.requireAuthInDev', false);
-  if (requireAuth && !this.userId) {
-    log.info('Authentication required for patients.all in development'); // phi-audit: ok
-    return this.ready();
-  }
-
-  log.debug('Publishing all patients for development'); // phi-audit: ok
-  return Patients.find({}, { limit: 1000, sort: { '_id': -1 } });
+  // Clinicians and administrators receive every patient; anyone else their own.
+  log.debug('Publishing patients.all', { fullAccess: caller.fullAccess }); // phi-audit: ok
+  return Patients.find(
+    patientScopedSelector(caller, null, {}, { patientCollection: true }),
+    findOptions(1000, 1000, { '_id': -1 })
+  );
 });
 
 // Publication for a single patient by ID
 Meteor.publish('patients.byId', async function(patientId) {
   check(patientId, String);
 
-  if (!this.userId) {
+  const caller = await resolvePublicationCaller(this.userId);
+  if (!caller) {
     log.info('Authentication required for patients.byId'); // phi-audit: ok
     return this.ready();
   }
 
-  // TODO: Check if user has access to this specific patient
-  const user = await Meteor.users.findOneAsync(this.userId);
-
-  // Patients can only see their own record
-  if (user && user.patientId && user.patientId !== patientId) {
-    log.info('User attempted to access another patient record'); // phi-audit: ok
+  // A patient account may see only the records in its own patient set; a
+  // clinician or administrator any. An account with no linked patient gets
+  // nothing (this used to publish any record to such an account).
+  const scope = publicationRules.patientScope(caller, patientId);
+  if (scope.none === true) {
+    log.info('patients.byId: record is outside the caller\'s patient set'); // phi-audit: ok
     return this.ready();
   }
 
-  log.debug('Publishing patient by ID:', { patientId });
+  log.debug('Publishing patient by ID'); // phi-audit: ok
 
   // Build query to handle different ID formats
   const conditions = [
@@ -299,12 +292,11 @@ Meteor.publish('patients.byId', async function(patientId) {
     { id: patientId }
   ];
 
-  // If patientId looks like an ObjectID, also search with ObjectID type
+  // If it looks like an ObjectID string, also try as ObjectID
   if (/^[a-f\d]{24}$/i.test(patientId)) {
     conditions.push({ _id: new Mongo.ObjectID(patientId) });
   }
 
-  // Try to find by _id or id field with different formats
   return Patients.find({
     $or: conditions
   }, { limit: 1 });
@@ -314,29 +306,29 @@ Meteor.publish('patients.byId', async function(patientId) {
 Meteor.publish('patients.forPractitioner', async function(practitionerId) {
   check(practitionerId, Match.Maybe(String));
 
-  if (!this.userId) {
+  const caller = await resolvePublicationCaller(this.userId);
+  if (!caller) {
     log.info('Authentication required for patients.forPractitioner'); // phi-audit: ok
     return this.ready();
   }
 
-  // If no practitionerId provided, use the current user's practitionerId
-  if (!practitionerId) {
-    const user = await Meteor.users.findOneAsync(this.userId);
-    practitionerId = user && user.practitionerId;
-
-    if (!practitionerId) {
-      log.info('User is not a practitioner');
-      return this.ready();
-    }
+  // The practitioner is the caller's own linked one; only a clinician or
+  // administrator may name another. (Any signed-in account used to be able
+  // to name any practitioner and receive that practitioner's patients.)
+  let targetPractitionerId = caller.practitionerId;
+  if (practitionerId && practitionerId !== caller.practitionerId) {
+    targetPractitionerId = caller.fullAccess ? practitionerId : null;
+  }
+  if (!targetPractitionerId) {
+    log.info('patients.forPractitioner: no practitioner the caller may ask for'); // phi-audit: ok
+    return this.ready();
   }
 
-  // TODO: Verify that the current user has access to this practitioner's patients
-
-  log.debug('Publishing patients for practitioner:', { practitionerId });
-
-  // Find patients where this practitioner is the general practitioner
+  // Find patients where this practitioner is the general practitioner. The
+  // practitioner is the caller's own (an account is linked to a practitioner
+  // only by a clinician or administrator) or one a full-access caller named.
   return Patients.find({
-    'generalPractitioner.reference': `Practitioner/${practitionerId}`
+    'generalPractitioner.reference': `Practitioner/${targetPractitionerId}`
   }, {
     limit: 500,
     sort: { 'name.0.family': 1, 'name.0.given.0': 1 }

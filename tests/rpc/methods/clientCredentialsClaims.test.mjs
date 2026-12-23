@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { BASE_URL } from '../lib/rpcClient.mjs';
+import { administratorRegistrationHeaders } from '../lib/oauthClients.mjs';
 
 const jwt = createRequire(import.meta.url)('jsonwebtoken');
 const ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
@@ -22,9 +23,11 @@ test('client_credentials assertion claims', async function(t) {
 
   const key = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const kid = 'rpc-test-key-' + randomUUID();
+  // Registered as an administrator: only a verified client may use the
+  // client_credentials grant (clientVerification.test.mjs covers the refusal).
   const registration = await fetch(BASE_URL + '/oauth/registration', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await administratorRegistrationHeaders(),
     body: JSON.stringify({
       client_name: 'rpc-test-backend-services-client',
       grant_types: ['client_credentials'],

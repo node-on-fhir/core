@@ -1,124 +1,90 @@
-// /Volumes/SonicMagic/Code/honeycomb-public-release/server/publications/serviceRequests.js
+// server/publications/serviceRequests.js
+//
+// ServiceRequest publications. Each one sends a patient account only the
+// requests about its own patient set; clinicians and administrators receive
+// any patient's (server/publications/publicationAccess.js). They used to send
+// any request to anyone signed in (security sweep 2026-12-22, C-2).
 
 import { Meteor } from 'meteor/meteor';
 import { check, Match } from 'meteor/check';
 import { ServiceRequests } from '../../imports/lib/schemas/SimpleSchemas/ServiceRequests';
+import { resolvePublicationCaller, patientScopedSelector, findOptions } from './publicationAccess.js';
 
-// Basic publication for all service requests (with limit)
-Meteor.publish('serviceRequests', function(limit = 100) {
-  check(limit, Match.Optional(Number));
-  
-  if (!this.userId) {
+const log = (Meteor.Logger ? Meteor.Logger.for('serviceRequests') : console);
+const NEWEST_FIRST = { authoredOn: -1 };
+
+// The service requests the caller may see (with limit)
+Meteor.publish('serviceRequests', async function(limit) {
+  const caller = await resolvePublicationCaller(this.userId);
+  if (!caller) {
     return this.ready();
   }
-  
-  return ServiceRequests.find({}, {
-    limit: limit,
-    sort: { authoredOn: -1 }
-  });
+  return ServiceRequests.find(patientScopedSelector(caller), findOptions(limit, 100, NEWEST_FIRST));
 });
 
-// Publish active interventions (non-approval ServiceRequests)
-Meteor.publish('serviceRequests.activeInterventions', async function(practitionerId, limit = 20) {
+// Active interventions (non-approval ServiceRequests) the caller may see
+Meteor.publish('serviceRequests.activeInterventions', async function(practitionerId, limit) {
   check(practitionerId, Match.Maybe(String));
-  check(limit, Number);
-  
-  if (!this.userId) {
+  const caller = await resolvePublicationCaller(this.userId);
+  if (!caller) {
     return this.ready();
   }
-  
-  console.log('Publishing active interventions for user:', this.userId);
-  
-  // Query for active intervention ServiceRequests
   // These are the initial intervention requests, NOT approval requests
-  const query = {
+  const filter = {
     status: { $in: ['active', 'on-hold'] },
-    $and: [
-      {
-        $or: [
-          { 'category.0.coding.0.code': { $ne: 'intervention-approval' } },
-          { 'category': { $exists: false } }
-        ]
-      }
+    $or: [
+      { 'category.0.coding.0.code': { $ne: 'intervention-approval' } },
+      { 'category': { $exists: false } }
     ]
   };
-  
-  // For now, show all active interventions regardless of practitioner
-  // This allows users to see interventions they created
-  console.log('Publishing all active interventions');
-  
-  return ServiceRequests.find(query, {
-    sort: { authoredOn: -1 },
-    limit: limit
-  });
+  log.debug('Publishing active interventions', { fullAccess: caller.fullAccess });
+  return ServiceRequests.find(patientScopedSelector(caller, null, filter), findOptions(limit, 20, NEWEST_FIRST));
 });
 
-// Publish service requests by patient
-Meteor.publish('serviceRequests.byPatient', function(patientId, limit = 100) {
-  check(patientId, String);
-  check(limit, Match.Optional(Number));
-  
-  if (!this.userId) {
+// The service requests of one patient, when the caller may see that patient
+Meteor.publish('serviceRequests.byPatient', async function(patientId, limit) {
+  const caller = await resolvePublicationCaller(this.userId);
+  if (!caller || typeof patientId !== 'string' || patientId.length === 0) {
     return this.ready();
   }
-  
-  return ServiceRequests.find({
-    'subject.reference': `Patient/${patientId}`
-  }, {
-    limit: limit,
-    sort: { authoredOn: -1 }
-  });
+  return ServiceRequests.find(patientScopedSelector(caller, patientId), findOptions(limit, 100, NEWEST_FIRST));
 });
 
-// Publish service requests by status
-Meteor.publish('serviceRequests.byStatus', function(status, limit = 100) {
+// Service requests by status, among those the caller may see
+Meteor.publish('serviceRequests.byStatus', async function(status, limit) {
   check(status, String);
-  check(limit, Match.Optional(Number));
-  
-  if (!this.userId) {
+  const caller = await resolvePublicationCaller(this.userId);
+  if (!caller) {
     return this.ready();
   }
-  
-  return ServiceRequests.find({
-    status: status
-  }, {
-    limit: limit,
-    sort: { authoredOn: -1 }
-  });
+  return ServiceRequests.find(patientScopedSelector(caller, null, { status: status }), findOptions(limit, 100, NEWEST_FIRST));
 });
 
-// Publish a single service request by ID
-Meteor.publish('serviceRequest', function(serviceRequestId) {
+// A single service request by ID, when the caller may see it
+Meteor.publish('serviceRequest', async function(serviceRequestId) {
   check(serviceRequestId, String);
-  
-  if (!this.userId) {
+  const caller = await resolvePublicationCaller(this.userId);
+  if (!caller) {
     return this.ready();
   }
-  
-  return ServiceRequests.find({ _id: serviceRequestId });
+  return ServiceRequests.find(patientScopedSelector(caller, null, { _id: serviceRequestId }), findOptions(1, 1));
 });
 
-// Publish intervention approval requests for a specific approver
-Meteor.publish('serviceRequests.approvalRequests', function(approverId, limit = 100) {
+// Intervention approval requests, optionally for one approver, among those
+// the caller may see
+Meteor.publish('serviceRequests.approvalRequests', async function(approverId, limit) {
   check(approverId, Match.Maybe(String));
-  check(limit, Match.Optional(Number));
-  
-  if (!this.userId) {
+  const caller = await resolvePublicationCaller(this.userId);
+  if (!caller) {
     return this.ready();
   }
-  
-  const query = {
+  const filter = {
     'category.0.coding.0.code': 'intervention-approval',
     status: { $in: ['active', 'on-hold'] }
   };
-  
   // If approver ID provided, filter by performer (the approver)
   if (approverId) {
-    query['performer.reference'] = `Practitioner/${approverId}`;
+    filter['performer.reference'] = `Practitioner/${approverId}`;
   }
-  
-  return ServiceRequests.find(query, {
-    limit: limit,
-    sort: { authoredOn: -1 }
-  });
+  return ServiceRequests.find(patientScopedSelector(caller, null, filter), findOptions(limit, 100, NEWEST_FIRST));
 });

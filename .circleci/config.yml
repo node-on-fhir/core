@@ -818,6 +818,21 @@ jobs:
           name: Patient-compartment authorization (CR-3)
           command: npm run test:patient-compartment
       - run:
+          name: Communication read/write rules (security sweep C-1)
+          command: npm run test:communication-access
+      - run:
+          name: Unverified OAuth client rules (security sweep C-4)
+          command: npm run test:client-access
+      - run:
+          name: FHIR write authorization (security sweep C-3)
+          command: npm run test:write-authorization
+      - run:
+          name: Account-to-patient linking rules (security sweep C-2)
+          command: npm run test:patient-link-rules
+      - run:
+          name: Publication scoping rules (security sweep C-2)
+          command: npm run test:publication-rules
+      - run:
           name: Write-sanitization / meta.security governance (CR-4)
           command: npm run test:write-sanitization
       - run:

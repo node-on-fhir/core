@@ -16,8 +16,20 @@ import { Patients } from '../../lib/schemas/SimpleSchemas/Patients';
 import { Practitioners } from '../../lib/schemas/SimpleSchemas/Practitioners';
 import { Procedures } from '../../lib/schemas/SimpleSchemas/Procedures';
 import { FhirUtilities } from '../../lib/FhirUtilities';
+import patientLinkRules from '/server/lib/patientLinkRules.js';
+import { patientWasCreatedFor, patientLinkedToAnotherAccount } from '/imports/api/patients/patientOwnership.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('AccountsMethods') : console);
+
+// Security sweep 2026-12-22 (C-2): Meteor lets a signed-in browser write the
+// `profile` field of its own user document unless told otherwise, and
+// profile.patientId / profile.isPractitioner were read as access decisions.
+// The account document is written only by server methods from here on.
+Meteor.users.deny({
+  insert: function() { return true; },
+  update: function() { return true; },
+  remove: function() { return true; }
+});
 
 Meteor.methods({
   // Removed custom accounts.createUser and accounts.login methods
@@ -371,6 +383,30 @@ Meteor.methods({
     // Ensure user is logged in
     if (!this.userId) {
       throw new Meteor.Error(401, 'User must be logged in');
+    }
+
+    // Security sweep 2026-12-22 (C-2 / H-2): every patient-scoped read trusts
+    // this field, so an account may point itself only at a record that was
+    // created for it (server/lib/patientLinkRules.js). It used to accept any id.
+    // _id first, FHIR id as a separate fallback — never $or (id-lookup rule).
+    let patientRecord = await Patients.findOneAsync({ _id: patientId });
+    if (!patientRecord) {
+      patientRecord = await Patients.findOneAsync({ id: patientId });
+    }
+    if (!patientRecord) {
+      log.warn('[users.linkPatient] No such patient record', { userId: this.userId });
+      throw new Meteor.Error('not-found', 'Patient record not found');
+    }
+    const caller = await Meteor.users.findOneAsync({ _id: this.userId }, { fields: { roles: 1 } });
+    const linkDecision = patientLinkRules.mayLinkAccountToPatient({
+      localFamilyMode: get(Meteor, 'settings.private.accessControl.localFamilyMode', false) === true,
+      roles: get(caller, 'roles', []),
+      createdForCaller: await patientWasCreatedFor(this.userId, patientRecord),
+      linkedToAnotherAccount: await patientLinkedToAnotherAccount(this.userId, patientRecord)
+    });
+    if (!linkDecision.allowed) {
+      log.warn('[users.linkPatient] Refused', { userId: this.userId, reason: linkDecision.reason });
+      throw new Meteor.Error('not-authorized', linkDecision.reason);
     }
 
     try {

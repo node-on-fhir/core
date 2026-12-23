@@ -21,6 +21,8 @@ const { get } = require('lodash');
 //                         sandbox (unauthenticated FHIR API by design). An open
 //                         sandbox is a supported, first-class mode — not an
 //                         accident — so when declared, production boots normally.
+//   devAutoLogin        — DEV_AUTO_LOGIN === 'true' in the environment. Never
+//                         allowed in production, sandbox or not.
 // Returns { secure, violations: string[], sandboxMode }.
 //   - dev (isProduction false): always secure — the flags are allowed locally.
 //   - production, no disable flags: secure.
@@ -28,11 +30,22 @@ const { get } = require('lodash');
 //     (an intended open sandbox; caller logs an informational notice).
 //   - production, disable flags, NOT declared: INSECURE — the accident case;
 //     the caller refuses to boot.
-function checkProductionAuthConfig({ settings, isProduction, sandboxAcknowledged = false } = {}) {
+//   - production with DEV_AUTO_LOGIN: INSECURE whatever else is set.
+// "disable flags" covers disableOauth, disableAccessControl,
+// enableJwtBackendServices and enableBasicAuth.
+function checkProductionAuthConfig({ settings, isProduction, sandboxAcknowledged = false, devAutoLogin = false } = {}) {
   const violations = [];
 
   if (!isProduction) {
     return { secure: true, violations: violations, sandboxMode: false };
+  }
+
+  // Security sweep 2026-12-22 (C-4): DEV_AUTO_LOGIN creates and signs in a
+  // development account. It has no place in production under any posture, so
+  // declaring an open sandbox does not excuse it.
+  if (devAutoLogin === true) {
+    violations.push('DEV_AUTO_LOGIN is true');
+    return { secure: false, violations: violations, sandboxMode: false };
   }
 
   if (get(settings, 'private.fhir.disableOauth') === true) {
@@ -48,6 +61,12 @@ function checkProductionAuthConfig({ settings, isProduction, sandboxAcknowledged
   // as disableOauth, so production treats it the same way.
   if (get(settings, 'private.accessControl.enableJwtBackendServices') === true) {
     violations.push('settings.private.accessControl.enableJwtBackendServices is true');
+  }
+
+  // Security sweep 2026-12-22 (C-4): resource-server Basic auth lets a client
+  // id and secret stand in for a user. Production must opt into it knowingly.
+  if (get(settings, 'private.accessControl.enableBasicAuth') === true) {
+    violations.push('settings.private.accessControl.enableBasicAuth is true');
   }
 
   if (violations.length === 0) {

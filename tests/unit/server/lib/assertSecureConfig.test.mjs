@@ -89,3 +89,44 @@ test('the sandbox declaration is a no-op when config is already secure', () => {
   assert.equal(r.secure, true);
   assert.equal(r.sandboxMode, false);
 });
+
+// --- security sweep 2026-12-22 (C-4): Basic auth and DEV_AUTO_LOGIN -----------
+
+test('production with enableBasicAuth:true is INSECURE unless an open sandbox is declared', () => {
+  const settings = { private: { accessControl: { enableBasicAuth: true } } };
+  const refused = checkProductionAuthConfig({ settings, isProduction: true });
+  assert.equal(refused.secure, false);
+  assert.ok(refused.violations.some((v) => v.includes('enableBasicAuth')));
+
+  const sandbox = checkProductionAuthConfig({ settings, isProduction: true, sandboxAcknowledged: true });
+  assert.equal(sandbox.secure, true);
+  assert.equal(sandbox.sandboxMode, true);
+});
+
+test('enableBasicAuth false or absent in production is secure', () => {
+  for (const accessControl of [{ enableBasicAuth: false }, {}, undefined]) {
+    const r = checkProductionAuthConfig({ settings: { private: { accessControl } }, isProduction: true });
+    assert.equal(r.secure, true);
+    assert.equal(r.violations.length, 0);
+  }
+});
+
+test('production with DEV_AUTO_LOGIN is INSECURE, and an open sandbox does not excuse it', () => {
+  const plain = checkProductionAuthConfig({ settings: { private: {} }, isProduction: true, devAutoLogin: true });
+  assert.equal(plain.secure, false);
+  assert.ok(plain.violations.some((v) => v.includes('DEV_AUTO_LOGIN')));
+
+  const sandbox = checkProductionAuthConfig({
+    settings: { private: { fhir: { disableOauth: true, openSandbox: true } } },
+    isProduction: true, sandboxAcknowledged: true, devAutoLogin: true
+  });
+  assert.equal(sandbox.secure, false);
+  assert.equal(sandbox.sandboxMode, false);
+});
+
+test('development may use enableBasicAuth and DEV_AUTO_LOGIN', () => {
+  const settings = { private: { accessControl: { enableBasicAuth: true } } };
+  const r = checkProductionAuthConfig({ settings, isProduction: false, devAutoLogin: true });
+  assert.equal(r.secure, true);
+  assert.equal(r.violations.length, 0);
+});

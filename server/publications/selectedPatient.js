@@ -12,6 +12,7 @@
 import { Meteor } from 'meteor/meteor';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import { get } from 'lodash';
+import { resolvePublicationCaller, findOptionsFromClient } from './publicationAccess.js';
 
 import { FhirUtilities } from '/imports/lib/FhirUtilities';
 import { resolvePatientSet } from '/imports/lib/resolvePatientSet.js';
@@ -249,9 +250,13 @@ async function resolvePatientSetForUser(userId, clientPatientId) {
   // Same precedence as patients.js and FhirAuth.js (getAuthorizedRole).
   const authorizedRole = getAuthorizedRole(get(user, 'roles', []));
 
-  // Clinician (practitioner / provider): trust the client-supplied id exactly
-  // as today — do NOT run them through set membership.
-  if (authorizedRole !== 'patient') {
+  // A caller with full access (an administrator, or a clinician while
+  // practitionerFullAccess is on) may look at any patient, so the
+  // client-supplied id is used as given. Everyone else, a clinician with
+  // practitionerFullAccess off included, is held to their own patient set
+  // below (security sweep 2026-12-22, C-2).
+  const caller = await resolvePublicationCaller(userId);
+  if (caller && caller.fullAccess) {
     if (clientPatientId) {
       return {
         focusPatientId: clientPatientId,
@@ -365,13 +370,27 @@ Object.keys(collectionsMap).forEach(function(collectionName) {
           return this.ready();
         }
 
-        // Sanitize options
-        options = options || {};
-        options.limit = Math.min(options.limit || subscriptionLimit, subscriptionLimit);
-
-        if (!options.sort) {
-          options.sort = { '_id': -1 };
+        // The patient id must be a plain string (or absent): an operator
+        // object here would otherwise end up inside the query.
+        if (clientPatientId !== undefined && clientPatientId !== null && typeof clientPatientId !== 'string') {
+          log.warn('Refused a non-string patient id', { collectionName });
+          return this.ready();
         }
+
+        // The audit trail goes to administrators only, whichever patient is
+        // selected.
+        if (collectionName === 'AuditEvents') {
+          const auditCaller = await resolvePublicationCaller(this.userId);
+          if (!auditCaller || !auditCaller.isAdministrator) {
+            log.debug('AuditEvents are published to administrators only');
+            return this.ready();
+          }
+        }
+
+        // Rebuild the options from what the client sent: a limit between 1
+        // and the subscription limit (0 used to mean "no limit") and a plain
+        // sort. Field projections and anything else are not passed through.
+        options = findOptionsFromClient(options, { '_id': -1 });
 
         // Resolve the link-aware patient SET (role-based). Patient-role users
         // get a fan-out across ALL their linked set members; clinicians get the
@@ -446,7 +465,26 @@ ServerMethods.define('debug.checkPatientPublication', {
 
   const hasInternalCollection = !!collection._collection;
   const resolvedPatientId = await resolvePatientId(context.userId, params.clientPatientId);
-  const query = resolvedPatientId ? buildPatientQuery(collectionName, resolvedPatientId) : {};
+  // With no patient the caller may look at, report that and stop: an empty
+  // query here used to count the whole collection and return a sample of it.
+  if (!resolvedPatientId) {
+    return {
+      collectionName: collectionName,
+      hasInternalCollection: hasInternalCollection,
+      resolvedPatientId: null,
+      query: null,
+      matchCount: 0,
+      sampleId: null,
+      sampleSubjectRef: null
+    };
+  }
+  if (collectionName === 'AuditEvents') {
+    const auditCaller = await resolvePublicationCaller(context.userId);
+    if (!auditCaller || !auditCaller.isAdministrator) {
+      throw new Meteor.Error('not-authorized', 'AuditEvents are available to administrators only');
+    }
+  }
+  const query = buildPatientQuery(collectionName, resolvedPatientId);
   const count = await collection.find(query).countAsync();
   const sample = await collection.findOneAsync(query);
 

@@ -125,6 +125,15 @@ Meteor.ServerMethods.define('importRuns.start', {
   const runData = get(params, 'runData') || {};
   const importRunId = get(runData, 'importRunId') || Random.id();
 
+  // A run record says who an import's new Patient records were created for
+  // (imports/api/patients/patientOwnership.js), so a caller may not take over
+  // a run that belongs to someone else by starting one with its id.
+  const existingRun = await ImportRuns.findOneAsync({ _id: importRunId }, { fields: { userId: 1 } });
+  if (existingRun && get(existingRun, 'userId') && get(existingRun, 'userId') !== context.userId) {
+    context.log.warn('importRuns.start refused: the run id belongs to another account', { importRunId: importRunId });
+    throw new Meteor.Error('not-authorized', 'That import run belongs to another account.');
+  }
+
   const doc = {
     _id: importRunId,
     status: 'active',

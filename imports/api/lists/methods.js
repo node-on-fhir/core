@@ -46,7 +46,8 @@ async function resolveListScope(userId) {
   }
   return {
     elevated: false,
-    patientId: get(user, 'patientId') || get(user, 'profile.patientId') || null
+    // user.patientId only: profile.patientId was browser-writable (C-2)
+    patientId: get(user, 'patientId') || null
   };
 }
 

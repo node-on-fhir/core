@@ -143,7 +143,10 @@ export const SecurityValidators = {
   isPatientUser: async function(userId, patientId) {
     if (Meteor.isServer) {
       const user = await Meteor.users.findOneAsync(userId);
-      return get(user, 'profile.patientId') === patientId;
+      // user.patientId, which only server methods write. profile.patientId
+      // was writable from the browser, so it is not an access decision.
+      const linkedPatientId = get(user, 'patientId');
+      return typeof linkedPatientId === 'string' && linkedPatientId.length > 0 && linkedPatientId === patientId;
     }
     return false;
   },

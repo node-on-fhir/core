@@ -9,6 +9,8 @@ import { Accounts } from 'meteor/accounts-base';
 import { get } from 'lodash';
 import base64url from 'base64-url';
 import basicAuthSecrets from './basicAuthSecrets.js';
+import clientAccessRules from './clientAccessRules.js';
+import writeAuthorization from './writeAuthorization.js';
 import { RateLimiter } from 'limiter';
 import { AccessControl } from './CaslAccessControl.js';
 
@@ -194,7 +196,15 @@ async function parseUserAuthorization(req){
   let authorizationContextToExport = false;
 
   // BASIC AUTH
-  if(get(Meteor, 'settings.private.accessControl.enableBasicAuth') || process.env.DEV_AUTO_LOGIN === "true"){
+  // settings.private.accessControl.enableBasicAuth opens the system-secret and
+  // OAuth-client branches. DEV_AUTO_LOGIN opens only the dev-user branch, and
+  // never in production (server/lib/clientAccessRules.js).
+  const basicAuth = clientAccessRules.basicAuthBranches({
+    enableBasicAuth: get(Meteor, 'settings.private.accessControl.enableBasicAuth'),
+    devAutoLogin: process.env.DEV_AUTO_LOGIN === "true",
+    isProduction: Meteor.isProduction
+  });
+  if(basicAuth.any){
     if(get(req, "headers.authorization")){
       let encodedAuth = get(req, "headers.authorization");
       let decodedAuth = base64url.decode(encodedAuth.replace("Basic ", ""))
@@ -204,7 +214,7 @@ async function parseUserAuthorization(req){
       log.debug('Basic Auth detected', { username: authParts[0] });
 
       // First check if it's a dev auto-login user
-      if(process.env.DEV_AUTO_LOGIN === "true" &&
+      if(basicAuth.devUser &&
          authParts[0] === process.env.DEV_AUTO_USERNAME &&
          basicAuthSecrets.storedSecretMatches(presentedSecret, process.env.DEV_AUTO_PASSWORD)) {
         log.debug('Dev auto-login credentials matched via Basic Auth');
@@ -216,7 +226,8 @@ async function parseUserAuthorization(req){
             role: getAuthorizedRole(get(user, 'roles', [])),
             userId: user._id,
             patientId: get(user, 'patientId'),
-            practitionerId: get(user, 'practitionerId')
+            practitionerId: get(user, 'practitionerId'),
+            isAdmin: writeAuthorization.isAdministratorRoles(get(user, 'roles', []))
           };
           log.debug('Basic Auth successful for dev user', { username: authParts[0] });
         }
@@ -225,7 +236,7 @@ async function parseUserAuthorization(req){
       // no built-in secret: the system account works only when an operator
       // has configured settings.private.accessControl.systemSecret
       // (server/lib/basicAuthSecrets.js).
-      else if(authParts[0] === "system" && basicAuthSecrets.systemSecretMatches(presentedSecret, get(Meteor, 'settings.private.accessControl.systemSecret'))) {
+      else if(basicAuth.system && authParts[0] === "system" && basicAuthSecrets.systemSecretMatches(presentedSecret, get(Meteor, 'settings.private.accessControl.systemSecret'))) {
         authorizationContext = {
           role: "SYSTEM",
           userId: "system",
@@ -234,20 +245,29 @@ async function parseUserAuthorization(req){
         log.debug('System role authenticated via Basic Auth with direct credentials');
         log.warn('Basic Auth for system accounts is deprecated. Migrate to JWT/JWK authentication.');
       }
-      // Then check OAuth clients
-      else if(authParts[0] && OAuthClients){
+      // Then check OAuth clients. A client is recognised only when an
+      // administrator has verified it AND assigned it a role: registration is
+      // open to anyone, so a registered id and secret alone prove nothing
+      // (security sweep 2026-12-22, C-4). There is no default role.
+      else if(basicAuth.client && authParts[0] && OAuthClients){
         let clientRegistration = await OAuthClients.findOneAsync({client_id: authParts[0]})
         log.debug('Basic Auth OAuth client lookup', { client_id: authParts[0], found: !!clientRegistration });
         if(clientRegistration && presentedSecret){
           if(basicAuthSecrets.storedSecretMatches(presentedSecret, get(clientRegistration, 'client_secret'))){
-            const clientRole = get(clientRegistration, 'role', 'healthcare provider');
-            authorizationContext = {
-              role: clientRole === 'system' ? 'SYSTEM' : clientRole,
-              userId: authParts[0],
-              isOAuthClient: true,
-              clientId: authParts[0]
-            };
-            log.debug('Basic Auth OAuth client granted access', { role: clientRole });
+            const clientRole = clientAccessRules.basicAuthClientRole(clientRegistration);
+            if(clientRole){
+              authorizationContext = {
+                role: clientRole,
+                userId: authParts[0],
+                isOAuthClient: true,
+                clientId: authParts[0]
+              };
+              log.debug('Basic Auth OAuth client granted access', { role: clientRole });
+            } else {
+              log.warn('Basic Auth refused: the client is not verified or has no assigned role', { client_id: authParts[0], verified: get(clientRegistration, 'verified') === true, hasRole: typeof get(clientRegistration, 'role') === 'string' });
+            }
+          } else {
+            log.debug('Basic Auth OAuth client secret did not match', { client_id: authParts[0] });
           }
         }
       } else {
@@ -299,7 +319,8 @@ async function parseUserAuthorization(req){
             userId: oauthClient.user_id || oauthClient.client_id,
             patientId: oauthClient.patient_id || '',
             clientId: oauthClient.client_id,
-            scope: oauthClient.requested_scope || oauthClient.scope || '',
+            // system/ scopes survive only on a client_credentials token
+            scope: clientAccessRules.tokenScope(oauthClient),
             isOAuthToken: true
           };
           log.debug('Bearer token authenticated. Role: patient, Patient ID:', { patientId: authorizationContext.patientId });
@@ -325,7 +346,11 @@ async function parseUserAuthorization(req){
             role: authorizedRole,
             userId: user._id,
             patientId: get(user, 'patientId', ''),
-            practitionerId: get(user, 'practitionerId', '')
+            practitionerId: get(user, 'practitionerId', ''),
+            // An administrator signed in with a Meteor login is not held to a
+            // patient compartment when writing (server/lib/writeAuthorization.js).
+            // getAuthorizedRole() has no admin role, so the flag carries it.
+            isAdmin: writeAuthorization.isAdministratorRoles(get(user, 'roles', []))
           };
         } else {
           log.debug('Bearer token is not a valid Meteor login token either');
@@ -376,7 +401,8 @@ async function parseUserAuthorization(req){
         role: authorizedRole,
         userId: user._id,
         patientId: get(user, 'patientId', ''),
-        practitionerId: get(user, 'practitionerId', '')
+        practitionerId: get(user, 'practitionerId', ''),
+        isAdmin: writeAuthorization.isAdministratorRoles(get(user, 'roles', []))
       };
     } else {
       log.debug('Session token not found or expired');

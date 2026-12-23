@@ -3,6 +3,7 @@
 import { Meteor } from 'meteor/meteor';
 import { Mongo } from 'meteor/mongo';
 import { get } from 'lodash';
+import publicationRules from '/server/lib/publicationRules.js';
 import LoggerModule from '/imports/lib/Logger.js';
 
 // Helper function to build improved regex queries for patient search
@@ -244,8 +245,18 @@ const PATIENT_SCOPED_RESOURCES = new Set([
   'Tasks'
 ]);
 
-// Check if we're in production
-const isProduction = get(Meteor, 'settings.public.environment') === 'production';
+// Check if we're in production. Any one of Meteor.isProduction, NODE_ENV and
+// settings.public.environment says so: reading the setting alone treated a
+// production deployment whose profile leaves it out as development, which
+// left these raw-query publications on (security sweep 2026-12-22, C-2).
+const isProduction = publicationRules.isProductionDeployment({
+  meteorIsProduction: Meteor.isProduction,
+  nodeEnv: process.env.NODE_ENV,
+  settingsEnvironment: get(Meteor, 'settings.public.environment')
+});
+// A deployment that has declared itself an open sandbox (the declaration the
+// boot guard in server/main.js asks for) may still turn autopublish on.
+const openSandbox = get(Meteor, 'settings.private.fhir.openSandbox') === true || process.env.OPEN_SANDBOX === 'true';
 const isDevelopment = !isProduction && (get(Meteor, 'settings.public.environment') === 'development' || process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !get(Meteor, 'settings.public.environment'));
 
 log.info('Environment check', {
@@ -260,8 +271,16 @@ log.info('Environment check', {
 const autopublishEnabled = get(Meteor, 'settings.private.fhir.autopublishSubscriptions', false) && isDevelopment;
 
 // Also check for environment variable override for testing
+// Neither the setting nor ENABLE_AUTOPUBLISH turns these on in production
+// unless an open sandbox is declared (publicationRules.autopublishEnabled).
 const forceAutopublish = process.env.ENABLE_AUTOPUBLISH === 'true';
-const finalAutopublishEnabled = autopublishEnabled || forceAutopublish;
+const finalAutopublishEnabled = publicationRules.autopublishEnabled({
+  settingsFlag: get(Meteor, 'settings.private.fhir.autopublishSubscriptions', false) === true,
+  environmentFlag: forceAutopublish,
+  isProduction: isProduction,
+  isDevelopment: isDevelopment,
+  openSandbox: openSandbox
+});
 
 log.info('Autopublish configuration', { autopublishEnabled, forceAutopublish, finalAutopublishEnabled });
 
@@ -295,6 +314,13 @@ if (finalAutopublishEnabled) {
           // Default empty query and options
           query = query || {};
           options = options || {};
+
+          // The query comes from the browser: only comparison operators are
+          // let through ($where and the like are refused).
+          if (!publicationRules.isSafeClientQuery(query)) {
+            log.warn('Refused a query with a disallowed operator or field name', { collection: collectionName });
+            return this.ready();
+          }
           
           // Handle ObjectID conversion in queries
           if (query.$or && Array.isArray(query.$or)) {
@@ -395,7 +421,9 @@ if (finalAutopublishEnabled) {
             // Regular queries need limits for performance
             // In development, we can be more permissive
             // Cap at configured limit (default 1000) for performance
-            options.limit = options.limit || configuredLimit;
+            // (anything that is not a positive whole number, 0 and negative
+            // limits included, becomes the configured limit)
+            options.limit = publicationRules.clampLimit(options.limit, configuredLimit, configuredLimit);
             // Ensure user can't request more than configured maximum
             if (options.limit > configuredLimit) {
               options.limit = configuredLimit;
@@ -473,6 +501,16 @@ if (finalAutopublishEnabled) {
   // Also create a simple "all" publication for each collection for development
   Object.keys(collectionsMap).forEach(function(collectionName) {
     const collection = collectionsMap[collectionName];
+
+    // No blanket ".all" publication for patient records or the audit trail.
+    // 'patients.all' is registered by server/publications/patients.js, which
+    // holds a patient account to its own records; Meteor keeps the first
+    // publication registered under a name, so registering one here would
+    // shadow it and send every patient to anyone signed in.
+    if (collectionName === 'Patients' || collectionName === 'AuditEvents') {
+      log.debug('No ".all" autopublish publication for this collection', { collection: collectionName });
+      return;
+    }
 
     if (collection && typeof collection.find === 'function') {
       const publicationName = `${collectionName.toLowerCase()}.all`;

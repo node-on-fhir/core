@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { BASE_URL } from '../lib/rpcClient.mjs';
+import { administratorRegistrationHeaders } from '../lib/oauthClients.mjs';
 
 const require = createRequire(import.meta.url);
 const tokenSigner = require('../../../server/lib/TokenSigner.js');
@@ -28,9 +29,11 @@ test('client_credentials with an ML-DSA client key', { skip: hasMlDsa() ? false 
   const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const rsaJwk = Object.assign(rsa.publicKey.export({ format: 'jwk' }), { kid: 'rpc-test-rsa-' + crypto.randomUUID(), alg: 'RS384', use: 'sig' });
 
+  // Registered as an administrator: only a verified client may use the
+  // client_credentials grant (clientVerification.test.mjs covers the refusal).
   const registration = await fetch(BASE_URL + '/oauth/registration', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await administratorRegistrationHeaders(),
     body: JSON.stringify({
       client_name: 'rpc-test-ml-dsa-backend-client',
       grant_types: ['client_credentials'],

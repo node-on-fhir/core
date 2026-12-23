@@ -30,6 +30,7 @@ import './JsonRpcEndpoint.js';
 // Live-verification fixtures (self-gated to dev/TEST_RUN)
 import './rpcTestFixtures.js';
 import './imageGenerationTestFixtures.js';
+import './accessControlTestFixtures.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('rpcSetup') : console);
 log.info('ServerMethods registry initialized', { discover: 'rpc.discover' });
