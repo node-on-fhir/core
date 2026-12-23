@@ -30,6 +30,7 @@ import { get } from 'lodash';
 import moment from 'moment';
 
 import { ADMINISTRATIVE_GENDER, BIRTH_SEX_OPTIONS, KARYOTYPE_OPTIONS } from '/imports/lib/PatientSexGender';
+import PatientPhotoSection from './PatientPhotoSection.jsx';
 
 var genderOptions = ADMINISTRATIVE_GENDER;
 
@@ -166,6 +167,9 @@ function PatientFormView({ resource, isEditing, onChange, isEmbedded, onAddTelec
   return (
     <LocalizationProvider dateAdapter={AdapterMoment}>
       <Stack spacing={3}>
+        {/* Photo Section: writes at once through its own methods (not part of Save); not shown embedded */}
+        {!isEmbedded && <PatientPhotoSection patient={patient} isEditing={isEditing} />}
+
         {/* Name Section */}
         <Box>
           <Typography variant="h6" gutterBottom>Name</Typography>

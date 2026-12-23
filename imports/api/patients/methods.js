@@ -10,6 +10,8 @@ import { recordPatientCreator } from './patientOwnership.js';
 import patientLinkRules from '/server/lib/patientLinkRules.js';
 import portraitHistoryModule from '../../../server/lib/portraitHistory.js';
 const { buildPortraitDocumentReference } = portraitHistoryModule;
+import patientPhotoListModule from '../../../server/lib/patientPhotoList.js';
+const { buildPhotoList } = patientPhotoListModule;
 
 const log = (Meteor.Logger ? Meteor.Logger.for('PatientsMethods') : console);
 
@@ -316,9 +318,11 @@ Meteor.ServerMethods.define('patients.updatePhoto', {
     throw new Meteor.Error('photo-too-large', 'Photo must be 5 MB or smaller');
   }
 
-  const cleanPhoto = [{ contentType: get(attachment, 'contentType', 'image/jpeg') }];
-  if (get(attachment, 'url')) { cleanPhoto[0].url = attachment.url; }
-  if (get(attachment, 'data')) { cleanPhoto[0].data = attachment.data; }
+  const current = { contentType: get(attachment, 'contentType', 'image/jpeg') };
+  if (get(attachment, 'url')) { current.url = attachment.url; }
+  if (get(attachment, 'data')) { current.data = attachment.data; }
+  // photo[0] is the current photo; the urls of earlier photos follow it (server/lib/patientPhotoList.js)
+  const cleanPhoto = buildPhotoList(current, patient.photo);
 
   log.phi('[patients.updatePhoto] Setting photo', { patientId: patient._id }, { action: 'update' });
   const updated = await Patients.updateAsync({ _id: patient._id }, { $set: { photo: cleanPhoto } });
