@@ -93,6 +93,7 @@ let fhirPath = get(Meteor, 'settings.private.fhir.fhirPath');
 import { InboundRequests } from '/imports/lib/schemas/SimpleSchemas/InboundRequests';
 import inboundRequestRedaction from '/server/lib/inboundRequestRedaction.js';
 import tokenClientAuthentication from '/server/lib/tokenClientAuthentication.js';
+import { SecurityAudit } from '/server/SecurityAudit.js';
 import authorizationCodeRules from '/server/lib/authorizationCodeRules.js';
 import clientAssertionClaims from '/server/lib/clientAssertionClaims.js';
 import patientAuthorizationRules from '/server/lib/patientAuthorizationRules.js';
@@ -724,6 +725,7 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
                   verifiedJwt.software_statement = get(req, 'body.software_statement');
 
                   log.info('201 Success - Client registered', { clientId });
+                  await SecurityAudit.record({ event: 'client-registered', success: true, clientId: clientId, req: req, description: 'Registered with a software statement' });
                   if (!res.headersSent){
                     res.status(201).json({ verified: true, ...verifiedJwt }).end();
                   }
@@ -802,6 +804,7 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
         response.client_secret = client_secret;
       }
 
+      await SecurityAudit.record({ event: 'client-registered', success: true, clientId: get(response, 'client_id'), req: req });
       if (!res.headersSent){
         res.status(201).json(response).end();
       }
@@ -1185,6 +1188,8 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
           Object.fromEntries(authorizationCodeRules.REVOCATION_FIELDS.map(function(field) { return [field, '']; })))
         );
         
+        await SecurityAudit.record({ event: 'token-issued', success: true, clientId: registeredClient.client_id || registeredClient._id, grant: 'client_credentials', req: req });
+
         // Return OAuth2 token response
         res.json({
           "access_token": access_token,
@@ -1259,6 +1264,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     });
     if (!refreshClientAuthentication.ok) {
       log.error('Refresh refused: client authentication failed', { client_id: clientWithRefreshToken.client_id, reason: refreshClientAuthentication.description });
+      await SecurityAudit.record({ event: 'token-refused', success: false, clientId: clientWithRefreshToken.client_id, grant: 'refresh_token', req: req, description: 'Client authentication failed' });
       res.setHeader('Cache-Control', 'no-store');
       res.status(refreshClientAuthentication.status).json({
         "error": refreshClientAuthentication.error,
@@ -1276,6 +1282,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
       });
       if (!refreshAssertionCheck.verified) {
         log.error('Refresh refused: client assertion rejected', { client_id: clientWithRefreshToken.client_id, reason: refreshAssertionCheck.reason });
+        await SecurityAudit.record({ event: 'token-refused', success: false, clientId: clientWithRefreshToken.client_id, grant: 'refresh_token', req: req, description: 'Client assertion rejected' });
         res.setHeader('Cache-Control', 'no-store');
         res.status(401).json({
           "error": "invalid_client",
@@ -1295,6 +1302,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     });
     if (!refreshCheck.ok) {
       log.error('Refresh token refused', { client_id: clientWithRefreshToken.client_id, reason: refreshCheck.description });
+      await SecurityAudit.record({ event: 'token-refused', success: false, clientId: clientWithRefreshToken.client_id, grant: 'refresh_token', req: req, description: refreshCheck.description });
       res.status(refreshCheck.status).json({
         "error": refreshCheck.error,
         "error_description": refreshCheck.description
@@ -1347,6 +1355,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
     );
     if (refreshedRecords !== 1) {
       log.error('Refresh refused: the refresh token was already used', { client_id: clientWithRefreshToken.client_id });
+      await SecurityAudit.record({ event: 'token-refused', success: false, clientId: clientWithRefreshToken.client_id, grant: 'refresh_token', req: req, description: 'Refresh token already used' });
       res.setHeader('Cache-Control', 'no-store');
       res.status(400).json({
         "error": "invalid_grant",
@@ -1354,6 +1363,11 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
       });
       return;
     }
+
+    await SecurityAudit.record({
+      event: 'token-refreshed', success: true, clientId: clientWithRefreshToken.client_id, userId: clientWithRefreshToken.user_id,
+      patientId: clientWithRefreshToken.patient_id, grant: 'refresh_token', req: req
+    });
 
     // Build token response
     let tokenResponse = {
@@ -1430,6 +1444,7 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
 
     if (!clientAuthentication.ok) {
       log.error('Client authentication failed', { authorizedClientId: authorizedClient._id, reason: clientAuthentication.description });
+      await SecurityAudit.record({ event: 'token-refused', success: false, clientId: authorizedClient.client_id || authorizedClient._id, grant: 'authorization_code', req: req, description: 'Client authentication failed' });
       if (!res.headersSent) {
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Cache-Control', 'no-store');
@@ -1586,6 +1601,10 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
         return false;
       }
       issuedTokensPersisted = true;
+      await SecurityAudit.record({
+        event: 'token-issued', success: true, clientId: updatedAuthorizedClient.client_id || updatedAuthorizedClient._id,
+        userId: updatedAuthorizedClient.user_id, patientId: updatedAuthorizedClient.patient_id, grant: 'authorization_code', req: req
+      });
       return true;
     };
 
@@ -2053,6 +2072,7 @@ WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
 
   // Token is active - build introspection response per RFC 7662
   log.debug('Token introspection - token is active');
+  await SecurityAudit.record({ event: 'token-introspected', success: true, clientId: client.client_id || client._id, patientId: client.patient_id, req: req });
 
   const tokenTimeout = get(Meteor, 'settings.private.fhir.tokenTimeout', 86400);
   const issuedAt = client.access_token_created_at ? Math.floor(new Date(client.access_token_created_at).getTime() / 1000) : null;
@@ -2168,6 +2188,7 @@ WebApp.handlers.post("/authorizations/revoke", async (req, res) => {
       }
     );
     log.info('Token revoked', { clientRecordId: client._id });
+    await SecurityAudit.record({ event: 'token-revoked', success: true, clientId: client.client_id || client._id, patientId: client.patient_id, req: req, description: 'Revoked by the token holder' });
   } else {
     // RFC 7009 §2.2: an unknown token is not an error — respond 200 so the
     // endpoint can't be used to probe for valid tokens.
@@ -2656,6 +2677,10 @@ ServerMethods.define('oauth.revokePatientAuthorization', {
     );
 
     log.debug('OAuth.revokePatientAuthorization - Revoked auth:', { authorizationId, patientId });
+    await SecurityAudit.record({
+      event: 'token-revoked', success: true, clientId: get(authorization, 'client_id') || authorizationId, userId: context.userId,
+      patientId: patientId, address: context.ip, description: 'Revoked by the patient'
+    });
 
     return { success: true, revoked_at: new Date() };
 });

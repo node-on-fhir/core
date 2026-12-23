@@ -127,7 +127,114 @@ function securityAuditEnabled(settings) {
   return false;
 }
 
+// The security events the server records about itself (M-3).
+const SECURITY_EVENTS = {
+  'client-registered': 'OAuth client registered',
+  'token-issued': 'Access token issued',
+  'token-refreshed': 'Access token refreshed',
+  'token-refused': 'Token request refused',
+  'token-revoked': 'Token revoked',
+  'token-introspected': 'Token introspected',
+  'request-authenticated': 'Request authenticated',
+  'request-authentication-failed': 'Request authentication failed'
+};
+const SECURITY_EVENT_SYSTEM = 'urn:honeycomb:security-event';
+
+function shortText(value, max) {
+  return typeof value === 'string' && value.length > 0 ? value.slice(0, max) : null;
+}
+
+// The FHIR AuditEvent for one security event, or null for an unknown event.
+// input: { event, success, clientId, userId, patientId, address, description,
+//          grant, credential, now }
+// Never pass a token, code or secret: nothing here reads one, and the
+// description is the caller's own fixed text.
+function buildSecurityAuditEvent(input) {
+  const event = input && input.event;
+  if (!Object.prototype.hasOwnProperty.call(SECURITY_EVENTS, event)) {
+    return null;
+  }
+  const clientId = shortText(input.clientId, 200);
+  const userId = shortText(input.userId, 200);
+  const patientId = shortText(input.patientId, 200);
+  const address = shortText(input.address, 100);
+  const recorded = (input.now instanceof Date ? input.now : new Date()).toISOString();
+
+  const agent = { requestor: true };
+  if (userId) {
+    agent.who = { reference: 'User/' + userId, display: userId };
+  } else if (clientId) {
+    agent.who = { identifier: { system: 'urn:ietf:params:oauth:client-id', value: clientId }, display: clientId };
+  } else {
+    agent.who = { display: 'Anonymous' };
+  }
+  if (address) {
+    agent.network = { address: address, type: '2' };
+  }
+
+  const subtype = [{ system: SECURITY_EVENT_SYSTEM, code: event, display: SECURITY_EVENTS[event] }];
+  const grant = shortText(input.grant, 60);
+  if (grant) {
+    subtype.push({ system: 'urn:ietf:params:oauth:grant-type', code: grant });
+  }
+  const credential = shortText(input.credential, 40);
+  if (credential) {
+    subtype.push({ system: SECURITY_EVENT_SYSTEM + ':credential', code: credential });
+  }
+
+  const auditEvent = {
+    resourceType: 'AuditEvent',
+    type: { system: 'http://dicom.nema.org/resources/ontology/DCM', code: '110114', display: 'User Authentication' },
+    subtype: subtype,
+    action: 'E',
+    recorded: recorded,
+    outcome: input.success === true ? '0' : '4',
+    agent: [agent],
+    source: {
+      observer: { display: 'Honeycomb FHIR Server' },
+      type: [{ system: 'http://terminology.hl7.org/CodeSystem/security-source-type', code: '4', display: 'Application Server' }]
+    }
+  };
+  const description = shortText(input.description, 500);
+  if (description) {
+    auditEvent.outcomeDesc = description;
+  }
+
+  const entity = [];
+  if (clientId) {
+    entity.push({
+      what: { identifier: { system: 'urn:ietf:params:oauth:client-id', value: clientId } },
+      type: { system: 'http://terminology.hl7.org/CodeSystem/audit-entity-type', code: '2', display: 'System Object' }
+    });
+  }
+  if (patientId) {
+    entity.push({
+      what: { reference: 'Patient/' + patientId },
+      type: { system: 'http://terminology.hl7.org/CodeSystem/audit-entity-type', code: '1', display: 'Person' }
+    });
+  }
+  if (entity.length > 0) {
+    auditEvent.entity = entity;
+  }
+  return auditEvent;
+}
+
+// Whether a successful request authentication is recorded. Every FHIR request
+// with a credential produces one, so a deployment can keep the failures and
+// drop these: settings.private.modules.AuditEvents.recordAuthenticationSuccess = false.
+function recordsAuthenticationSuccess(settings) {
+  if (!securityAuditEnabled(settings)) {
+    return false;
+  }
+  const value = settings.private.modules.AuditEvents;
+  return !(value && typeof value === 'object' && value.recordAuthenticationSuccess === false);
+}
+
 module.exports = {
+  SECURITY_EVENTS,
+  SECURITY_EVENT_SYSTEM,
+  buildSecurityAuditEvent,
+  recordsAuthenticationSuccess,
   ALLOWED_EXTRA_FIELDS,
   OUTCOME_CODES,
   MAX_EXTRA_BYTES,

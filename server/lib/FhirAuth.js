@@ -22,6 +22,7 @@ import { SafeNoAuth } from '../SafeNoAuth';
 
 import LoggerModule from '/imports/lib/Logger.js';
 const log = LoggerModule.Logger.for('FhirAuth');
+import { SecurityAudit } from '/server/SecurityAudit.js';
 
 // =============================================================================
 // Rate Limiter
@@ -415,6 +416,31 @@ async function parseUserAuthorization(req){
         log.debug('Debug: user hashed token count', { tokenCount: get(anyUserWithTokens, 'services.resume.loginTokens', []).length });
       }
     }
+  }
+
+  // Every credential presented to the FHIR API is recorded, accepted or not
+  // (security sweep 2026-12-22, M-3). A request with no credential is not an
+  // authentication and is not recorded here. Off unless
+  // settings.private.modules.AuditEvents is set.
+  const presentedCredential = authHeader.startsWith('Bearer ') ? 'bearer'
+    : (authHeader.startsWith('Basic ') ? 'basic' : (sessionToken ? 'session' : null));
+  if (presentedCredential) {
+    if (authorizationContext) {
+      await SecurityAudit.record({
+        event: 'request-authenticated', success: true, credential: presentedCredential, req: req,
+        clientId: get(authorizationContext, 'clientId'),
+        userId: get(authorizationContext, 'isOAuthToken') ? null : get(authorizationContext, 'userId'),
+        patientId: get(authorizationContext, 'patientId'),
+        description: 'Authenticated as ' + get(authorizationContext, 'role', 'unknown')
+      });
+    } else {
+      await SecurityAudit.record({
+        event: 'request-authentication-failed', success: false, credential: presentedCredential, req: req,
+        description: 'The ' + presentedCredential + ' credential was not accepted'
+      });
+    }
+  } else {
+    log.trace('No credential presented; nothing to record');
   }
 
   if (get(Meteor, 'settings.private.fhir.disableOauth') === true) {

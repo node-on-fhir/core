@@ -220,7 +220,8 @@
   },
   "private": {
     "modules": {
-      "PatientDirectory": true
+      "PatientDirectory": true,
+      "AuditEvents": true
     },
     "pacio": {
       "autoPublish": false
