@@ -16,7 +16,8 @@ import { get } from 'lodash';
 import { fetch } from 'meteor/fetch';
 
 import { getVsacApiKey, resolveMeasureId } from './fqm-engine';
-import { importMeasureBundleInternal } from './measure-bundle-methods';
+import { importMeasureBundleInternal, upsertBundleResource } from './measure-bundle-methods';
+import { methodAccess } from './methodAccess.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('vsac-methods') : console);
 
@@ -108,13 +109,10 @@ async function expandAndStoreValueSet(oid, apiKey, bundleMeasureId) {
     return { oid: oid, ok: false, error: 'ValueSets collection not registered' };
   }
 
-  const doc = Object.assign({}, valueSet);
-  doc._id = get(valueSet, 'id', oid);
-  if (bundleMeasureId) {
-    doc._bundleMeasureId = bundleMeasureId;
-  }
-
-  await ValueSets.updateAsync({ _id: doc._id }, { $set: doc }, { upsert: true });
+  // Same import rules as a bundle: valid id, no operator keys, never
+  // overwrite a record of another kind.
+  const toStore = Object.assign({}, valueSet, { id: get(valueSet, 'id', oid) });
+  await upsertBundleResource(ValueSets, toStore, bundleMeasureId ? { _bundleMeasureId: bundleMeasureId } : {});
 
   const codeCount = get(valueSet, 'expansion.contains', []).length;
   return { oid: oid, ok: true, name: get(valueSet, 'name'), codeCount: codeCount };
@@ -185,14 +183,28 @@ async function importBundlesFromZip(zipBuffer) {
 // PHI. checkVsacSetting stays public (tri-state settings-gate check, called on
 // mount before the user does anything — settings-gated-features pattern); the
 // key is never returned to the client.
+//
+// Access (CareCommons security assessment 2026-12-23): the VSAC/UMLS key here
+// is ONE server-wide key (a single ServerConfiguration document,
+// configType 'vsac', falling back to settings / env) that every measure
+// calculation and value-set fetch on this server uses. It is not a per-user
+// key. So saving, clearing, testing and spending it are administrator
+// operations (allow: 'admin'), and changes to it are audited.
 
 Meteor.ServerMethods.define('qualityMeasures.checkVsacSetting', {
   description: 'Report whether a VSAC/UMLS API key is configured (key never returned)',
   // Public by design: the /server-configuration panel calls this on mount to
-  // decide whether to enable the terminology controls.
-  requireAuth: false
+  // decide whether to enable the terminology controls. Anyone learns only
+  // whether a key exists; where it comes from and its last four characters
+  // are shown to administrators only.
+  requireAuth: false,
+  allow: 'public'
 }, async function(params, context){
   const resolved = await getVsacApiKey();
+  const caller = context.userId ? await methodAccess().resolveCaller(context) : null;
+  if (!get(caller, 'isAdministrator')) {
+    return { configured: !!resolved.apiKey, source: null, keySuffix: '' };
+  }
   return {
     configured: !!resolved.apiKey,
     source: resolved.source,
@@ -202,6 +214,7 @@ Meteor.ServerMethods.define('qualityMeasures.checkVsacSetting', {
 
 Meteor.ServerMethods.define('qualityMeasures.saveVsacApiKey', {
   description: 'Store a VSAC/UMLS API key in ServerConfiguration (BYOK)',
+  allow: 'admin',
   positionalParams: ['apiKey'],
   schemaObject: {
     type: 'object',
@@ -232,11 +245,18 @@ Meteor.ServerMethods.define('qualityMeasures.saveVsacApiKey', {
   );
 
   log.info('vsac-methods VSAC API key saved to ServerConfiguration');
+  await methodAccess().audit(context, {
+    method: 'qualityMeasures.saveVsacApiKey',
+    action: 'update',
+    resourceType: 'ServerConfiguration',
+    description: 'Server-wide VSAC/UMLS terminology API key replaced'
+  });
   return { configured: true, source: 'database', keySuffix: apiKey.trim().slice(-4) };
 });
 
 Meteor.ServerMethods.define('qualityMeasures.clearVsacApiKey', {
-  description: 'Remove the stored VSAC/UMLS API key from ServerConfiguration'
+  description: 'Remove the stored VSAC/UMLS API key from ServerConfiguration',
+  allow: 'admin'
 }, async function(params, context){
   const ServerConfiguration = get(global, 'Collections.ServerConfiguration');
   if (!ServerConfiguration) {
@@ -245,6 +265,12 @@ Meteor.ServerMethods.define('qualityMeasures.clearVsacApiKey', {
 
   await ServerConfiguration.removeAsync({ configType: 'vsac' });
   log.info('vsac-methods VSAC API key cleared from ServerConfiguration');
+  await methodAccess().audit(context, {
+    method: 'qualityMeasures.clearVsacApiKey',
+    action: 'delete',
+    resourceType: 'ServerConfiguration',
+    description: 'Server-wide VSAC/UMLS terminology API key removed'
+  });
 
   // Settings/env keys may still resolve — report the post-clear state
   const resolved = await getVsacApiKey();
@@ -260,7 +286,9 @@ Meteor.ServerMethods.define('qualityMeasures.clearVsacApiKey', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('qualityMeasures.testVsacConnection', {
-  description: 'Test connectivity to the VSAC FHIR API using the configured key'
+  description: 'Test connectivity to the VSAC FHIR API using the configured key',
+  // Spends the server's key.
+  allow: 'admin'
 }, async function(params, context){
   const resolved = await requireVsacApiKey();
 
@@ -298,6 +326,8 @@ Meteor.ServerMethods.define('qualityMeasures.testVsacConnection', {
 // tagged with _bundleMeasureId so assembleMeasureBundle picks them up.
 Meteor.ServerMethods.define('qualityMeasures.fetchValueSetsFromVsac', {
   description: 'Expand and store VSAC value sets for one or all imported measures',
+  // Spends the server's key and rewrites the shared ValueSets collection.
+  allow: 'admin',
   positionalParams: ['measureId'],
   schemaObject: {
     type: 'object',
@@ -365,6 +395,8 @@ Meteor.ServerMethods.define('qualityMeasures.fetchValueSetsFromVsac', {
 
 Meteor.ServerMethods.define('qualityMeasures.fetchMeasurePackages', {
   description: 'Best-effort download and import of eCQI public measure packages by CMS id',
+  // Makes the server download and import measure definitions for everyone.
+  allow: 'admin',
   positionalParams: ['cmsIds'],
   schemaObject: {
     type: 'object',
@@ -373,6 +405,17 @@ Meteor.ServerMethods.define('qualityMeasures.fetchMeasurePackages', {
   }
 }, async function(params, context){
   const cmsIds = get(params, 'cmsIds');
+
+  // Each id becomes part of a download URL on the eCQI site: letters, digits
+  // and a version suffix only, and a bounded batch.
+  if (!Array.isArray(cmsIds) || cmsIds.length === 0 || cmsIds.length > 25) {
+    throw new Meteor.Error('invalid-params', 'cmsIds must list between 1 and 25 measure ids.');
+  }
+  cmsIds.forEach(function(cmsId) {
+    if (typeof cmsId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(cmsId)) {
+      throw new Meteor.Error('invalid-params', 'cmsIds may contain only measure ids such as "CMS122v12".');
+    }
+  });
 
   const results = [];
 
@@ -420,6 +463,15 @@ Meteor.ServerMethods.define('qualityMeasures.fetchMeasurePackages', {
       log.info('vsac-methods Measure-package fetch', { cmsId: cmsId, ok: attempt.ok });
       results.push(attempt);
     }
+
+    await methodAccess().audit(context, {
+      method: 'qualityMeasures.fetchMeasurePackages',
+      action: 'update',
+      resourceType: 'Measure',
+      count: results.filter(function(row) { return row.ok; }).length,
+      destination: 'https://ecqi.healthit.gov',
+      description: 'eCQI measure packages downloaded and imported'
+    });
 
     return { results: results };
 });

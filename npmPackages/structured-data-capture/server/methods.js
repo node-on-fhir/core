@@ -8,6 +8,7 @@ import { get } from 'lodash';
 import { ValidationUtils } from '../lib/ValidationUtils';
 import { ResponseUtils } from '../lib/ResponseUtils';
 import { PrefillUtils } from '../lib/PrefillUtils.js';
+import { methodAccess, barePatientId } from './methodAccess.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('structured-data-capture') : console);
 
@@ -31,13 +32,21 @@ const responseStorage = new Map();
 // exportResponse which were guard-less (list self-scopes by userId, export
 // checks per-record ownership) → left at default true (behavior change noted:
 // previously callable pre-auth).
+//
+// Access (CareCommons security assessment 2026-12-23): every method declares
+// `allow`. The response store is per-author (each method checks the response's
+// author against the caller), and a signed-in caller is always recorded as the
+// author of what they create. sdc.prefillFromIps reads a patient's saved IPS,
+// so it is bound to the caller with requirePatientAccess and audited.
 Meteor.ServerMethods.define('sdc.createResponse', {
   description: 'Initialize and store a QuestionnaireResponse (supports anonymous survey submission)',
   aliases: ['QuestionnaireResponse.create'],
   phi: true,
   // Public by design: supports the allowAnonymous option for public surveys;
-  // the conditional auth check is preserved in the body below.
+  // the conditional auth check is preserved in the body below. Reads nothing:
+  // it stores what the caller sent and returns an id.
   requireAuth: false,
+  allow: 'public',
   positionalParams: ['questionnaire', 'options'],
   schemaObject: {
     type: 'object',
@@ -54,11 +63,13 @@ Meteor.ServerMethods.define('sdc.createResponse', {
     }
 
     // Create new response
+    // A signed-in caller is always the author: the author reference is what
+    // update / submit / delete / export check ownership against, so it is
+    // never taken from the client for a signed-in session. An anonymous
+    // response can never name a real account as its author.
     const response = ResponseUtils.initializeResponse(questionnaire, {
       ...options,
-      author: options.author || {
-        reference: `Practitioner/${context.userId}`
-      }
+      author: { reference: context.userId ? `Practitioner/${context.userId}` : 'Practitioner/anonymous' }
     });
 
     // Store in memory (in production, this would use the database)
@@ -76,6 +87,8 @@ Meteor.ServerMethods.define('sdc.updateResponse', {
   description: 'Update an owned QuestionnaireResponse in the SDC store',
   aliases: ['QuestionnaireResponse.update'],
   phi: true,
+  // Own responses only: the body checks the response's author against the caller.
+  allow: 'authenticated',
   positionalParams: ['responseId', 'updates'],
   schemaObject: {
     type: 'object',
@@ -102,8 +115,8 @@ Meteor.ServerMethods.define('sdc.updateResponse', {
     updates.meta = updates.meta || {};
     updates.meta.lastUpdated = new Date().toISOString();
     
-    // Update response
-    const updatedResponse = { ...existingResponse, ...updates };
+    // Update response. Ownership and identity are not updatable.
+    const updatedResponse = { ...existingResponse, ...updates, id: existingResponse.id, author: existingResponse.author };
     responseStorage.set(responseId, updatedResponse);
 
     return 1; // Return 1 to indicate success
@@ -113,6 +126,8 @@ Meteor.ServerMethods.define('sdc.submitResponse', {
   description: 'Validate and mark an owned QuestionnaireResponse as completed',
   aliases: ['QuestionnaireResponse.submit'],
   phi: true,
+  // Own responses only: the body checks the response's author against the caller.
+  allow: 'authenticated',
   positionalParams: ['responseId', 'questionnaire'],
   schemaObject: {
     type: 'object',
@@ -169,6 +184,8 @@ Meteor.ServerMethods.define('sdc.listResponses', {
   description: 'List the current user QuestionnaireResponses from the SDC store with optional filters',
   aliases: ['QuestionnaireResponse.list'],
   phi: true,
+  // Own responses only: the body checks the response's author against the caller.
+  allow: 'authenticated',
   // Was guard-less pre-migration; requireAuth now applies (default true). The
   // result self-scopes to context.userId when present.
   positionalParams: ['filters'],
@@ -233,7 +250,7 @@ Meteor.ServerMethods.define('sdc.listResponses', {
         return true;
       })
       .sort((a, b) => new Date(b.authored) - new Date(a.authored))
-      .slice(0, filters.limit || 100);
+      .slice(0, Math.min(Number.isInteger(filters.limit) && filters.limit > 0 ? filters.limit : 100, 100));
 
     return responses;
 });
@@ -242,6 +259,8 @@ Meteor.ServerMethods.define('sdc.deleteResponse', {
   description: 'Soft-delete an owned QuestionnaireResponse (status entered-in-error)',
   aliases: ['QuestionnaireResponse.delete'],
   phi: true,
+  // Own responses only: the body checks the response's author against the caller.
+  allow: 'authenticated',
   positionalParams: ['responseId'],
   schemaObject: {
     type: 'object',
@@ -278,6 +297,8 @@ Meteor.ServerMethods.define('sdc.exportResponse', {
   description: 'Export an owned QuestionnaireResponse as json or csv (pdf not yet implemented)',
   aliases: ['QuestionnaireResponse.export'],
   phi: true,
+  // Own responses only: the body checks the response's author against the caller.
+  allow: 'authenticated',
   // Was guard-less pre-migration; requireAuth now applies (default true).
   // Per-record ownership is still enforced in the body.
   positionalParams: ['responseId', 'format'],
@@ -335,7 +356,9 @@ Meteor.ServerMethods.define('sdc.exportResponse', {
 // =============================================================================
 
 Meteor.ServerMethods.define('sdc.checkPrefillAvailability', {
-  description: 'Report whether AI intake prefill is available (llm.chat registered by @orbital/mcp)'
+  description: 'Report whether AI intake prefill is available (llm.chat registered by @orbital/mcp)',
+  // A yes/no about server configuration; no patient data.
+  allow: 'authenticated'
 }, async function(params, context) {
   const available = !!Meteor.ServerMethods.get('llm.chat');
   if (!available) {
@@ -347,6 +370,9 @@ Meteor.ServerMethods.define('sdc.checkPrefillAvailability', {
 Meteor.ServerMethods.define('sdc.prefillFromIps', {
   description: 'Prefill a Questionnaire from the patient IPS rendered narrative via the BYOLLMK LLM (requires @orbital/mcp)',
   phi: true,
+  // A patient may prefill from their OWN summary; a clinician from a patient
+  // they can reach. Bound to the caller below, and audited.
+  allow: 'authenticated',
   schemaObject: {
     type: 'object',
     properties: {
@@ -358,7 +384,9 @@ Meteor.ServerMethods.define('sdc.prefillFromIps', {
   }
 }, async function(params, context) {
   const questionnaire = get(params, 'questionnaire');
-  const patientId = get(params, 'patientId');
+  const access = methodAccess();
+  const patientId = barePatientId(get(params, 'patientId'));
+  await access.requirePatientAccess(context, patientId);
 
   if (!Meteor.ServerMethods.get('llm.chat')) {
     throw new Meteor.Error('feature-disabled',
@@ -380,10 +408,10 @@ Meteor.ServerMethods.define('sdc.prefillFromIps', {
       if (narrativeText) {
         narrativeSource = 'composition';
       } else {
-        log.debug('sdc.prefillFromIps: latest Composition has no narrative section', { patientId: patientId });
+        log.debug('sdc.prefillFromIps: latest Composition has no narrative section');
       }
     } else {
-      log.debug('sdc.prefillFromIps: no saved Composition for patient', { patientId: patientId });
+      log.debug('sdc.prefillFromIps: no saved Composition for patient');
     }
   } else {
     log.warn('sdc.prefillFromIps: Compositions collection not registered');
@@ -396,6 +424,16 @@ Meteor.ServerMethods.define('sdc.prefillFromIps', {
     throw new Meteor.Error('no-ips-narrative',
       'No IPS narrative found for this patient. Generate and save one on the International Patient Summary page first.');
   }
+
+  // The narrative (patient health information) goes to the language model
+  // llm.chat is configured with: record who sent whose summary.
+  await access.audit(context, {
+    method: 'sdc.prefillFromIps',
+    action: 'execute',
+    patientId: patientId,
+    resourceType: 'Composition',
+    description: 'Patient summary narrative (' + narrativeSource + ') read and sent to the configured language model to prefill a questionnaire'
+  });
 
   const message = PrefillUtils.buildPrefillPrompt(questionnaire, narrativeText);
   const chat = await Meteor.ServerMethods.invoke('llm.chat',
