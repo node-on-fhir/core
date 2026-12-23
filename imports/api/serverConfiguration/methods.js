@@ -484,6 +484,10 @@ Meteor.ServerMethods.define('serverConfiguration.fetchRemoteUdapMetadata', {
 // private keys) so the client can reactively resolve demographic-display overrides.
 if(Meteor.isServer){
   Meteor.publish('medicalPolicies', function(){
+    // Signed-in users only (security sweep 2026-12-22, L-5). Its one subscriber is the patient header.
+    if (!this.userId) {
+      return this.ready();
+    }
     return ServerConfiguration.find({ configType: 'medicalPolicies' });
   });
 }
