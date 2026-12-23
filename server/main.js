@@ -44,6 +44,7 @@ global.Collections = {};
 // import './FhirSchemaImporter.js';
 
 import './Cron.js';
+import './AccessPolicy.js';
 import './ConsentEngineMethods.js';
 import './SearchParameterMethods.js';
 import './SyntheaMethods.js';

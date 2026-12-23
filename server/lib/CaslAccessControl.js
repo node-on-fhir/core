@@ -12,16 +12,23 @@
 //   - valid role / no matching rule -> { granted:false, attributes:[] } (no throw)
 //   - .sync() returns a plain object; the async form (no .sync()) returns a Promise
 //
-// It INTENTIONALLY diverges from role-acl in one way: confidentiality conditions
-// are actually enforced (role-acl ignored fluent .when()). A record's meta.security
-// label is compared ordinally against the role's clearance. This is the deliberate
-// "make enforcement real" change from the approved plan; it only affects requests
-// against labeled records and is covered by the decision-matrix test.
+// It INTENTIONALLY diverges from role-acl in two ways, both of which can only
+// narrow access:
+//   - confidentiality conditions are actually enforced (role-acl ignored fluent
+//     .when()). A record's meta.security label is compared ordinally against the
+//     role's clearance. This is the deliberate "make enforcement real" change from
+//     the approved plan; it only affects requests against labeled records and is
+//     covered by the decision-matrix test.
+//   - per-grant ceilings: a grant's maxConfidentiality (from an access-policy pack
+//     Consent's label) caps what that grant admits; a record must be admitted by
+//     some single grant that names it (axis 3 in _evaluate).
 
 import {
   aclRecordToPermissionRule,
   compilePermissionRules,
   clearanceForRole,
+  CONFIDENTIALITY_RANK,
+  conditionAdmits,
   rankOfLabel,
   labelFromContext,
   splitActions
@@ -169,7 +176,39 @@ export class AccessControl {
     // Axis 2: confidentiality clearance (ordinal). Unlabeled -> 'normal' by default.
     const clearanceOk = rankOfLabel(label) <= clearanceForRole(role);
 
-    const granted = rbacGranted && clearanceOk;
+    // Axis 3: some single grant admits the record. It must name the resource,
+    // the role and one of the asked-for actions, have its condition (if any)
+    // met by this record, and carry a ceiling (if any) at or above the record's
+    // label. The ceiling thus belongs to the grant that admits the record: a
+    // grant that does not apply cannot lift another grant's ceiling. A grant
+    // with no ceiling admits on its own terms (grants are a union of permits).
+    // A ceiling not on the scale admits nothing. With no ceilings and no
+    // conditions this equals the RBAC answer, so it can only narrow.
+    const recordRank = rankOfLabel(label);
+    let someRuleAdmits = false;
+    for (const rule of this._rules) {
+      // CASL's 'manage' / 'all' wildcards are deliberately not supported here:
+      // names and actions match literally, so such a grant admits nothing.
+      if (rule.type && rule.type !== 'permit') continue;
+      const names = (rule.data || []).map((data) => data.resourceType);
+      if (!names.includes(resource)) continue;
+      const covers = (rule.activity || []).some((activity) => {
+        const forRole = (activity.actor || []).some((actor) => actor.role === role);
+        const granted = (activity.action && activity.action.length) ? activity.action : ['access'];
+        const forAction = granted.some((name) => actions.includes(name));
+        return forRole && forAction;
+      });
+      if (!covers) continue;
+      if (!conditionAdmits(rule._condition, subject.confidentiality)) continue;
+      if (rule._maxConfidentiality != null) {
+        if (!Object.prototype.hasOwnProperty.call(CONFIDENTIALITY_RANK, rule._maxConfidentiality)) continue;
+        if (recordRank > CONFIDENTIALITY_RANK[rule._maxConfidentiality]) continue;
+      }
+      someRuleAdmits = true;
+      break;
+    }
+
+    const granted = rbacGranted && clearanceOk && someRuleAdmits;
     return { granted, attributes: granted ? ['*'] : [] };
   }
 }

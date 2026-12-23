@@ -1,8 +1,6 @@
 
-import { Consents } from '../imports/lib/schemas/SimpleSchemas/Consents';
-import { FhirUtilities } from '../imports/lib/FhirUtilities';
-
 import { AccessControl } from './lib/CaslAccessControl.js';
+import { accessControlList as accessControlListInForce } from './lib/FhirAuth.js';
 
 import { Meteor } from 'meteor/meteor';
 import { Random } from 'meteor/random';
@@ -147,10 +145,8 @@ if(process.env.DEBUG){
     process.env.DEBUG_ACCOUNTS && console.log('isAuthorized', isAuthorized)
 
     if(isAuthorized){
-      let accessControlList = [];
-      Consents.find({'category.coding.code': 'IDSCL'}).forEach(function(consentRecord){
-        accessControlList.push(FhirUtilities.consentIntoAccessControl(consentRecord));
-      })
+      // The list in force, built from the access-policy packs.
+      let accessControlList = accessControlListInForce.slice();
   
       const acl = new AccessControl(accessControlList);
   
@@ -178,10 +174,8 @@ if(process.env.DEBUG){
     res.setHeader('Content-type', 'application/json');
     res.setHeader("Access-Control-Allow-Origin", "*");
   
-    let accessControlList = [];
-    Consents.find({'category.coding.code': 'IDSCL'}).forEach(function(consentRecord){
-      accessControlList.push(FhirUtilities.consentIntoAccessControl(consentRecord));
-    })
+    // The list in force, built from the access-policy packs.
+    let accessControlList = accessControlListInForce.slice();
   
     console.log('accessControlList.length', accessControlList.length)
     console.log('accessControlList', accessControlList)

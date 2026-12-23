@@ -61,3 +61,10 @@ test('an update is checked before and after', function() {
   assert.equal(rules.mayUpdateConsent(mine, { 'patient.reference': 'Patient/p2' }, patient).allowed, false, 'dotted key');
   assert.equal(rules.mayUpdateConsent(mine, { $rename: { patient: 'x' } }, patient).allowed, false, 'operator key');
 });
+
+test('every default-pack consent is administrator-only, not just the original eight', function() {
+  assert.equal(rules.mayWriteConsent({ resourceType: 'Consent', id: 'AccessPolicy-patient-Observation' }, clinician).allowed, false);
+  assert.equal(rules.mayWriteConsent({ resourceType: 'Consent', id: 'AccessPolicy-citizen-Location', patient: { reference: 'Patient/p1' } }, patient).allowed, false);
+  assert.equal(rules.mayWriteConsent({ resourceType: 'Consent', id: 'AccessPolicy-citizen-Location' }, admin).allowed, true);
+  assert.equal(rules.mayWriteConsent({ resourceType: 'Consent', id: 'ConsentCitizenPublic' }, clinician).allowed, false);
+});

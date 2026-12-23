@@ -5,7 +5,7 @@ import { Consents } from '../imports/lib/schemas/SimpleSchemas/Consents';
 import { ValueSets } from '../imports/lib/schemas/SimpleSchemas/ValueSets';
 import { CodeSystems } from '../imports/lib/schemas/SimpleSchemas/CodeSystems';
 
-import { initializeAccessControl } from './lib/FhirAuth.js';
+import defaultAccessPolicyConsents from '/server/lib/defaultAccessPolicyConsents.json';
 import consentAccessRules from '/server/lib/consentAccessRules.js';
 import { resolvePublicationCaller } from '/server/publications/publicationAccess.js';
 
@@ -55,37 +55,15 @@ async function initConsentEngineCodeSystems(){
 }
 
 async function initConsentEngineAccessControlList(){
-  log.info('Init access control list....');
+  log.info('Seeding the default access-policy consents....');
 
-  let ConsentAnonOrg = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentAnonOrg.json'));
-  let ConsentAnonPatient = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentAnonPatient.json'));
-  let ConsentAnonPractitioner = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentAnonPractitioner.json'));
-  let ConsentClinicianOrg = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentClinicianOrg.json'));
-  let ConsentClinicianPatient = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentClinicianPatient.json'));
-  let ConsentPatientOwner = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentPatientOwner.json'));
-  let ConsentSystemPatient = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentSystemPatient.json'));
-  let ConsentCitizenPublic = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentCitizenPublic.json'));
-
-  let consentsArray = [
-      ConsentAnonOrg,
-      ConsentAnonPatient,
-      ConsentAnonPractitioner,
-      ConsentClinicianOrg,
-      ConsentClinicianPatient,
-      ConsentPatientOwner,
-      ConsentSystemPatient,
-      ConsentCitizenPublic
-  ];
-
-  for (const consent of consentsArray) {
-      if(get(consent, 'resourceType') === "Consent"){
-        await Consents.upsertAsync({id: get(consent, 'id')}, {$set: consent}, {filter: false, validate: false})
-      }
+  // The default pack's records are kept in the Consents collection so the
+  // consent pages can show them. The access list itself is built from the
+  // pack (server/AccessPolicy.js), never from what is in the collection.
+  for (const consent of defaultAccessPolicyConsents) {
+    await Consents.upsertAsync({id: get(consent, 'id')}, {$set: consent}, {filter: false, validate: false});
   }
-
-  // Re-initialize ACL now that consent records are in the database
-  log.info('Consent records loaded, re-initializing access control...');
-  initializeAccessControl();
+  log.info('Default access-policy consents seeded', { count: defaultAccessPolicyConsents.length });
 }
 
 async function initConsentEngineValueSets(){
@@ -121,11 +99,16 @@ async function initConsentInfrastructure(){
   // await initConsentEngineValueSets();
 }
 
+// The one startup seeding pass: code systems, then the default pack's records.
 Meteor.startup(async function(){
-  if(process.env.INITIALIZE_CONSENT_ENGINE){
-      await initConsentInfrastructure();
+  try {
+    await initConsentInfrastructure();
+  } catch (error) {
+    // The access list does not depend on this (it is built from the pack);
+    // only the consent pages lose their seeded records.
+    log.error('Could not seed the consent engine records', { message: get(error, 'message') });
   }
-})
+});
 
 // ---------------------------------------------------------------------------
 // ServerMethods registry
@@ -200,6 +183,13 @@ ServerMethods.define('consents.revoke', {
   context.log.warn('consents.revoke called without a consent id; nothing removed');
 });
 
+// These four reseed reference data (code systems, value sets, the default
+// access-policy consents). They need sign-in only, as before: the certification
+// procedure runs initConsentInfrastructure as the provider account
+// (certification/tdd/base_ehr/170.315.g.7.test.js). They are idempotent, and
+// none of them rebuilds the access list, which is built from the pack in
+// force (server/AccessPolicy.js) and not from what is in the collection.
+
 ServerMethods.define('consentEngine.initInfrastructure', {
   description: 'Seed the consent engine code systems and access control list defaults',
   aliases: ['initConsentInfrastructure']
@@ -215,7 +205,7 @@ ServerMethods.define('consentEngine.initCodeSystems', {
 });
 
 ServerMethods.define('consentEngine.initAccessControlList', {
-  description: 'Load the default access control Consent records and re-initialize the ACL',
+  description: 'Seed the default access-policy Consent records into the Consents collection (the access list is built from the pack, not the collection)',
   aliases: ['initConsentEngineAccessControlList']
 }, async function(params, context){
   return await initConsentEngineAccessControlList();
@@ -228,6 +218,3 @@ ServerMethods.define('consentEngine.initValueSets', {
   return await initConsentEngineValueSets();
 });
 
-Meteor.startup(async function(){
-  await initConsentEngineCodeSystems();
-})

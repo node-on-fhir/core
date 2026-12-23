@@ -4030,24 +4030,22 @@ function GettingStartedPage(props){
                   control={
                     <Switch
                       checked={
-                        get(settings, 'private.env.INITIALIZE_CONSENT_ENGINE') === 'Enabled' &&
                         get(settings, 'private.env.INITIALIZE_SEARCH_PARAMETERS') === 'Enabled'
                       }
                       onChange={(e) => {
                         const newValue = e.target.checked ? 'Enabled' : 'No Value';
                         
-                        // Update both settings in a single state update
+                        // Update the setting in a single state update
                         const newSettings = JSON.parse(JSON.stringify(settings));
                         
                         // Ensure the path exists
                         if (!newSettings.private) newSettings.private = {};
                         if (!newSettings.private.env) newSettings.private.env = {};
                         
-                        // Set both values
-                        newSettings.private.env.INITIALIZE_CONSENT_ENGINE = newValue;
+                        // The access policy loads on every start; only search parameters need this
                         newSettings.private.env.INITIALIZE_SEARCH_PARAMETERS = newValue;
                         
-                        console.log('[Initialize Server Toggle] Updating both to:', newValue);
+                        console.log('[Initialize Server Toggle] Updating INITIALIZE_SEARCH_PARAMETERS to:', newValue);
                         setSettings(newSettings);
                       }}
                     />
@@ -4055,7 +4053,7 @@ function GettingStartedPage(props){
                   label="Initialize Server on Startup"
                 />
                 <FormHelperText>
-                  Initializes consent infrastructure and search parameters when the server starts
+                  Initializes search parameters when the server starts (the access policy always loads)
                 </FormHelperText>
               </Grid>
               <Grid item xs={12}>
@@ -5181,20 +5179,6 @@ function GettingStartedPage(props){
                     value={get(settings, 'private.env.ENABLE_IPFS', 'No Value')}
                     onChange={(e) => updateSetting('private.env.ENABLE_IPFS', e.target.value)}
                     label="ENABLE_IPFS"
-                  >
-                    <MenuItem value="No Value">No Value</MenuItem>
-                    <MenuItem value="Enabled">Enabled</MenuItem>
-                    <MenuItem value="Disabled">Disabled</MenuItem>
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={12} md={4}>
-                <FormControl fullWidth size="small">
-                  <InputLabel>INITIALIZE_CONSENT_ENGINE</InputLabel>
-                  <Select
-                    value={get(settings, 'private.env.INITIALIZE_CONSENT_ENGINE', 'No Value')}
-                    onChange={(e) => updateSetting('private.env.INITIALIZE_CONSENT_ENGINE', e.target.value)}
-                    label="INITIALIZE_CONSENT_ENGINE"
                   >
                     <MenuItem value="No Value">No Value</MenuItem>
                     <MenuItem value="Enabled">Enabled</MenuItem>

@@ -1,0 +1,597 @@
+{
+  "roles": {
+    "SYSTEM": {
+      "AllergyIntolerance": [
+        "access"
+      ],
+      "Binary": [
+        "access"
+      ],
+      "Bundle": [
+        "access"
+      ],
+      "CarePlan": [
+        "access"
+      ],
+      "CareTeam": [
+        "access"
+      ],
+      "CodeSystem": [
+        "access"
+      ],
+      "Communication": [
+        "access"
+      ],
+      "CommunicationRequest": [
+        "access"
+      ],
+      "Composition": [
+        "access"
+      ],
+      "Condition": [
+        "access"
+      ],
+      "Consent": [
+        "access"
+      ],
+      "Coverage": [
+        "access"
+      ],
+      "Device": [
+        "access"
+      ],
+      "DiagnosticReport": [
+        "access"
+      ],
+      "DocumentReference": [
+        "access"
+      ],
+      "Encounter": [
+        "access"
+      ],
+      "Endpoint": [
+        "access"
+      ],
+      "Goal": [
+        "access"
+      ],
+      "Group": [
+        "access"
+      ],
+      "HealthcareService": [
+        "access"
+      ],
+      "ImagingStudy": [
+        "access"
+      ],
+      "Immunization": [
+        "access"
+      ],
+      "InsurancePlan": [
+        "access"
+      ],
+      "List": [
+        "access"
+      ],
+      "Location": [
+        "access"
+      ],
+      "Measure": [
+        "access"
+      ],
+      "MeasureReport": [
+        "access"
+      ],
+      "Media": [
+        "access"
+      ],
+      "Medication": [
+        "access"
+      ],
+      "MedicationDispense": [
+        "access"
+      ],
+      "MedicationRequest": [
+        "access"
+      ],
+      "MedicationStatement": [
+        "access"
+      ],
+      "NutritionOrder": [
+        "access"
+      ],
+      "Observation": [
+        "access"
+      ],
+      "Organization": [
+        "access"
+      ],
+      "OrganizationAffiliation": [
+        "access"
+      ],
+      "Patient": [
+        "access"
+      ],
+      "Practitioner": [
+        "access"
+      ],
+      "PractitionerRole": [
+        "access"
+      ],
+      "Procedure": [
+        "access"
+      ],
+      "Provenance": [
+        "access"
+      ],
+      "Questionnaire": [
+        "access"
+      ],
+      "QuestionnaireResponse": [
+        "access"
+      ],
+      "RelatedPerson": [
+        "access"
+      ],
+      "RiskAssessment": [
+        "access"
+      ],
+      "SearchParameter": [
+        "access"
+      ],
+      "ServiceRequest": [
+        "access"
+      ],
+      "Specimen": [
+        "access"
+      ],
+      "StructureDefinition": [
+        "access"
+      ],
+      "Subscription": [
+        "access"
+      ],
+      "Task": [
+        "access"
+      ],
+      "ValueSet": [
+        "access"
+      ],
+      "VerificationResult": [
+        "access"
+      ]
+    },
+    "citizen": {
+      "Endpoint": [
+        "access"
+      ],
+      "HealthcareService": [
+        "access"
+      ],
+      "Location": [
+        "access"
+      ],
+      "Organization": [
+        "access"
+      ],
+      "Practitioner": [
+        "access"
+      ],
+      "PractitionerRole": [
+        "access"
+      ]
+    },
+    "healthcare practitioner": {
+      "AllergyIntolerance": [
+        "access"
+      ],
+      "Binary": [
+        "access"
+      ],
+      "Bundle": [
+        "access"
+      ],
+      "CarePlan": [
+        "access"
+      ],
+      "CareTeam": [
+        "access"
+      ],
+      "CodeSystem": [
+        "access"
+      ],
+      "Communication": [
+        "access"
+      ],
+      "CommunicationRequest": [
+        "access"
+      ],
+      "Composition": [
+        "access"
+      ],
+      "Condition": [
+        "access"
+      ],
+      "Consent": [
+        "access"
+      ],
+      "Coverage": [
+        "access"
+      ],
+      "Device": [
+        "access"
+      ],
+      "DiagnosticReport": [
+        "access"
+      ],
+      "DocumentReference": [
+        "access"
+      ],
+      "Encounter": [
+        "access"
+      ],
+      "Endpoint": [
+        "access"
+      ],
+      "Goal": [
+        "access"
+      ],
+      "Group": [
+        "access"
+      ],
+      "HealthcareService": [
+        "access"
+      ],
+      "ImagingStudy": [
+        "access"
+      ],
+      "Immunization": [
+        "access"
+      ],
+      "InsurancePlan": [
+        "access"
+      ],
+      "List": [
+        "access"
+      ],
+      "Location": [
+        "access"
+      ],
+      "Measure": [
+        "access"
+      ],
+      "MeasureReport": [
+        "access"
+      ],
+      "Media": [
+        "access"
+      ],
+      "Medication": [
+        "access"
+      ],
+      "MedicationDispense": [
+        "access"
+      ],
+      "MedicationRequest": [
+        "access"
+      ],
+      "MedicationStatement": [
+        "access"
+      ],
+      "NutritionOrder": [
+        "access"
+      ],
+      "Observation": [
+        "access"
+      ],
+      "Organization": [
+        "access"
+      ],
+      "OrganizationAffiliation": [
+        "access"
+      ],
+      "Patient": [
+        "access"
+      ],
+      "Practitioner": [
+        "access"
+      ],
+      "PractitionerRole": [
+        "access"
+      ],
+      "Procedure": [
+        "access"
+      ],
+      "Provenance": [
+        "access"
+      ],
+      "Questionnaire": [
+        "access"
+      ],
+      "QuestionnaireResponse": [
+        "access"
+      ],
+      "RelatedPerson": [
+        "access"
+      ],
+      "RiskAssessment": [
+        "access"
+      ],
+      "SearchParameter": [
+        "access"
+      ],
+      "ServiceRequest": [
+        "access"
+      ],
+      "Specimen": [
+        "access"
+      ],
+      "StructureDefinition": [
+        "access"
+      ],
+      "Subscription": [
+        "access"
+      ],
+      "Task": [
+        "access"
+      ],
+      "ValueSet": [
+        "access"
+      ],
+      "VerificationResult": [
+        "access"
+      ]
+    },
+    "healthcare provider": {
+      "AllergyIntolerance": [
+        "access"
+      ],
+      "Binary": [
+        "access"
+      ],
+      "Bundle": [
+        "access"
+      ],
+      "CarePlan": [
+        "access"
+      ],
+      "CareTeam": [
+        "access"
+      ],
+      "CodeSystem": [
+        "access"
+      ],
+      "Communication": [
+        "access"
+      ],
+      "CommunicationRequest": [
+        "access"
+      ],
+      "Composition": [
+        "access"
+      ],
+      "Condition": [
+        "access"
+      ],
+      "Consent": [
+        "access"
+      ],
+      "Coverage": [
+        "access"
+      ],
+      "Device": [
+        "access"
+      ],
+      "DiagnosticReport": [
+        "access"
+      ],
+      "DocumentReference": [
+        "access"
+      ],
+      "Encounter": [
+        "access"
+      ],
+      "Endpoint": [
+        "access"
+      ],
+      "Goal": [
+        "access"
+      ],
+      "Group": [
+        "access"
+      ],
+      "HealthcareService": [
+        "access"
+      ],
+      "ImagingStudy": [
+        "access"
+      ],
+      "Immunization": [
+        "access"
+      ],
+      "InsurancePlan": [
+        "access"
+      ],
+      "List": [
+        "access"
+      ],
+      "Location": [
+        "access"
+      ],
+      "Measure": [
+        "access"
+      ],
+      "MeasureReport": [
+        "access"
+      ],
+      "Media": [
+        "access"
+      ],
+      "Medication": [
+        "access"
+      ],
+      "MedicationDispense": [
+        "access"
+      ],
+      "MedicationRequest": [
+        "access"
+      ],
+      "MedicationStatement": [
+        "access"
+      ],
+      "NutritionOrder": [
+        "access"
+      ],
+      "Observation": [
+        "access"
+      ],
+      "Organization": [
+        "access"
+      ],
+      "OrganizationAffiliation": [
+        "access"
+      ],
+      "Patient": [
+        "access"
+      ],
+      "Practitioner": [
+        "access"
+      ],
+      "PractitionerRole": [
+        "access"
+      ],
+      "Procedure": [
+        "access"
+      ],
+      "Provenance": [
+        "access"
+      ],
+      "Questionnaire": [
+        "access"
+      ],
+      "QuestionnaireResponse": [
+        "access"
+      ],
+      "RelatedPerson": [
+        "access"
+      ],
+      "RiskAssessment": [
+        "access"
+      ],
+      "SearchParameter": [
+        "access"
+      ],
+      "ServiceRequest": [
+        "access"
+      ],
+      "Specimen": [
+        "access"
+      ],
+      "StructureDefinition": [
+        "access"
+      ],
+      "Subscription": [
+        "access"
+      ],
+      "Task": [
+        "access"
+      ],
+      "ValueSet": [
+        "access"
+      ],
+      "VerificationResult": [
+        "access"
+      ]
+    },
+    "patient": {
+      "AllergyIntolerance": [
+        "access"
+      ],
+      "CarePlan": [
+        "access"
+      ],
+      "CareTeam": [
+        "access"
+      ],
+      "Condition": [
+        "access"
+      ],
+      "Coverage": [
+        "access"
+      ],
+      "Device": [
+        "access"
+      ],
+      "DiagnosticReport": [
+        "access"
+      ],
+      "DocumentReference": [
+        "access"
+      ],
+      "Encounter": [
+        "access"
+      ],
+      "Goal": [
+        "access"
+      ],
+      "ImagingStudy": [
+        "access"
+      ],
+      "Immunization": [
+        "access"
+      ],
+      "Location": [
+        "access"
+      ],
+      "Media": [
+        "access"
+      ],
+      "Medication": [
+        "access"
+      ],
+      "MedicationDispense": [
+        "access"
+      ],
+      "MedicationRequest": [
+        "access"
+      ],
+      "Observation": [
+        "access"
+      ],
+      "Organization": [
+        "access"
+      ],
+      "Patient": [
+        "access"
+      ],
+      "Practitioner": [
+        "access"
+      ],
+      "PractitionerRole": [
+        "access"
+      ],
+      "Procedure": [
+        "access"
+      ],
+      "Provenance": [
+        "access"
+      ],
+      "RelatedPerson": [
+        "access"
+      ],
+      "ServiceRequest": [
+        "access"
+      ],
+      "Specimen": [
+        "access"
+      ]
+    }
+  },
+  "clearance": {
+    "SYSTEM": 5,
+    "citizen": 0,
+    "healthcare practitioner": 4,
+    "healthcare provider": 4,
+    "patient": 3
+  }
+}
