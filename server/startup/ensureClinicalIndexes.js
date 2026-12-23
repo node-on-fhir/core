@@ -36,7 +36,12 @@ const OAUTH_CLIENT_INDEXES = [
   { collection: 'OAuthClients', keys: { client_id: 1 } },
   { collection: 'OAuthClients', keys: { access_token: 1 } },
   { collection: 'OAuthClients', keys: { refresh_token: 1 } },
-  { collection: 'OAuthClients', keys: { authorization_code: 1 } }
+  { collection: 'OAuthClients', keys: { authorization_code: 1 } },
+  // The hashed shape these are stored in now (server/lib/storedSecrets.js);
+  // the three above serve records not yet converted.
+  { collection: 'OAuthClients', keys: { access_token_hash: 1 } },
+  { collection: 'OAuthClients', keys: { refresh_token_hash: 1 } },
+  { collection: 'OAuthClients', keys: { authorization_code_hash: 1 } }
 ];
 
 Meteor.startup(async function() {
