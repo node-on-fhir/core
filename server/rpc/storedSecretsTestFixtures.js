@@ -132,6 +132,7 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       const needle = get(params, 'needle', '');
       return {
         enabled: auditEventRules.securityAuditEnabled(Meteor.settings),
+        recordsAuthenticationSuccess: auditEventRules.recordsAuthenticationSuccess(Meteor.settings),
         events: events.map(function(event) {
           return {
             code: get(event, 'subtype[0].code'),

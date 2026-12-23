@@ -7,7 +7,8 @@
 // is set, and not at all when it is not. Before the fix they went to the
 // application log only.
 // The test asks the server which way it is configured and asserts that case;
-// the CI settings file (settings.honeycomb.tdd.json) turns the trail on.
+// the CI settings file (settings.honeycomb.tdd.json) turns the trail on and
+// leaves out successful request authentications.
 // Uses rpcTest.storedSecrets (access-test- records only). The test client is
 // removed afterwards; its audit events stay, as audit events do.
 //
@@ -63,9 +64,14 @@ test('security audit events for the token lifecycle', async function(t) {
   }
 
   await t.test('trail on: each step is recorded, in order', function() {
-    for (const expected of ['token-refused', 'token-refreshed', 'request-authenticated', 'token-introspected', 'token-revoked']) {
+    for (const expected of ['token-refused', 'token-refreshed', 'token-introspected', 'token-revoked']) {
       assert.ok(codes.includes(expected), expected + ' is recorded; got ' + JSON.stringify(codes));
     }
+    // A successful request authentication is recorded unless the deployment
+    // leaves those out (recordAuthenticationSuccess: false, as the CI settings
+    // do: every FHIR request from every suite would otherwise write one).
+    assert.equal(codes.includes('request-authenticated'), trail.recordsAuthenticationSuccess,
+      'request-authenticated recorded: ' + codes.includes('request-authenticated') + ', configured: ' + trail.recordsAuthenticationSuccess);
     assert.ok(codes.indexOf('token-refused') < codes.indexOf('token-refreshed'));
     assert.ok(codes.indexOf('token-refreshed') < codes.indexOf('token-revoked'));
   });

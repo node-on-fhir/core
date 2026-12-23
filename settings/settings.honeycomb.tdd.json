@@ -221,7 +221,7 @@
   "private": {
     "modules": {
       "PatientDirectory": true,
-      "AuditEvents": true
+      "AuditEvents": { "enabled": true, "recordAuthenticationSuccess": false }
     },
     "pacio": {
       "autoPublish": false

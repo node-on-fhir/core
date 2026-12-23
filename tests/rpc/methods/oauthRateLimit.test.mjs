@@ -17,7 +17,16 @@ import { BASE_URL } from '../lib/rpcClient.mjs';
 
 const ATTEMPTS = 140;
 
-test('an OAuth endpoint answers 429 once an address has spent its budget', async function() {
+test('an OAuth endpoint answers 429 once an address has spent its budget', { timeout: 120000 }, async function() {
+  // A run shortly after another finds the budget already spent. Wait for it
+  // to come back (at most the one-minute interval) so the count starts clean.
+  const first = await fetch(BASE_URL + '/oauth/getIdentity');
+  await first.text();
+  if (first.status === 429) {
+    const waitSeconds = Number(first.headers.get('retry-after')) || 60;
+    await new Promise(function(resolve) { setTimeout(resolve, (waitSeconds + 1) * 1000); });
+  }
+
   const statuses = [];
   let retryAfter = null;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
