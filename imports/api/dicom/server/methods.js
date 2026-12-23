@@ -1202,6 +1202,7 @@ Meteor.ServerMethods.define('dicom.createKeyImage', {
  * Called when user unmarks an instance as a Key Image in the UI
  */
 Meteor.ServerMethods.define('dicom.removeKeyImage', {
+  allow: 'clinician',
   description: 'Remove a Key Image DocumentReference by id',
   phi: true,
   positionalParams: ['documentReferenceId'],
@@ -1242,6 +1243,7 @@ Meteor.ServerMethods.define('dicom.removeKeyImage', {
  * This is an admin operation - processes all files regardless of owner
  */
 Meteor.ServerMethods.define('dicom.regenerateAllImagingStudies', {
+  allow: 'admin',
   description: 'Regenerate ImagingStudy resources from all DICOM files stored in GridFS',
   phi: true
 }, async function(params, context){
@@ -1414,6 +1416,7 @@ Meteor.ServerMethods.define('dicom.checkExistingFiles', {
  * and also removes the linked ImagingStudy (if any)
  */
 Meteor.ServerMethods.define('dicom.deleteGridFSFile', {
+  allow: 'clinician',
   description: 'Delete a GridFS DICOM file and its linked ImagingStudy',
   phi: true,
   positionalParams: ['fileId'],
@@ -1465,6 +1468,7 @@ Meteor.ServerMethods.define('dicom.deleteGridFSFile', {
  * per-file error tolerance so one bad id doesn't abort the batch.
  */
 Meteor.ServerMethods.define('dicom.deleteGridFSFiles', {
+  allow: 'clinician',
   description: 'Bulk delete GridFS DICOM files and their linked ImagingStudies',
   phi: true,
   positionalParams: ['fileIds'],

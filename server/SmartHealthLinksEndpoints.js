@@ -142,6 +142,7 @@ function signHealthCard(fhirBundle) {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('smartHealth.createCard', {
+  allow: 'clinician',
   description: 'Generate a SMART Health Card (JWS + shc:/ QR chunks) with Post-Quantum QR capacity assessment.',
   phi: true,
   requireAuth: true,
@@ -161,6 +162,9 @@ Meteor.ServerMethods.define('smartHealth.createCard', {
   }
 }, async function(params, context) {
   const { patientId } = params.options;
+  // Bind the card's subject to the caller (clinician ceiling: own patients, or
+  // any patient under practitionerFullAccess). Closes mint-for-any-patient.
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
   context.log.info('smartHealth.createCard', { patientId: patientId });
 
   const { bundle } = await buildPatientSummaryBundle(patientId);
@@ -177,6 +181,7 @@ Meteor.ServerMethods.define('smartHealth.createCard', {
 });
 
 Meteor.ServerMethods.define('smartHealth.createLink', {
+  allow: 'clinician',
   description: 'Create a quantum-durable AES-256-GCM encrypted SMART Health Link (shlink:/) for a patient.',
   phi: true,
   requireAuth: true,
@@ -264,6 +269,7 @@ Meteor.ServerMethods.define('smartHealth.createLink', {
 });
 
 Meteor.ServerMethods.define('smartHealth.revokeLink', {
+  allow: 'clinician',
   description: 'Revoke an active SMART Health Link by ID.',
   phi: true,
   requireAuth: true,

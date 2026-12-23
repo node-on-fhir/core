@@ -469,6 +469,7 @@ export const ANONYMOUS_PATIENT_IDENTIFIER = {
 };
 
 Meteor.ServerMethods.define('patients.findOrCreateAnonymous', {
+  allow: 'clinician',
   description: 'Find or create the shared anonymous Patient used by de-identified imports',
   schemaObject: { type: 'object', properties: {} }
 }, async function(params, context) {
