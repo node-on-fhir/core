@@ -82,6 +82,7 @@
     "test:consent-access": "node --test tests/unit/server/lib/consentAccessRules.test.mjs",
     "test:share-rules": "node --test tests/unit/server/lib/shareRules.test.mjs",
     "test:stored-secrets": "node --test tests/unit/server/lib/storedSecrets.test.mjs",
+    "test:no-key-logging": "node --test tests/unit/server/lib/noKeyLogging.test.mjs",
     "test:audit-event-rules": "node --test tests/unit/server/lib/auditEventRules.test.mjs",
     "test:write-sanitization": "node --test tests/unit/server/lib/writeSanitization.test.mjs",
     "test:image-generation": "node --test tests/unit/server/lib/portraitPrompt.test.mjs tests/unit/server/lib/portraitHistory.test.mjs tests/unit/server/lib/patientPhotoList.test.mjs",

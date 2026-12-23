@@ -848,6 +848,9 @@ jobs:
           name: Stored OAuth secrets and tokens (security sweep H-1)
           command: npm run test:stored-secrets
       - run:
+          name: No console call prints a key or a signed token
+          command: npm run test:no-key-logging
+      - run:
           name: Audit event rules (security sweep M-6, M-3)
           command: npm run test:audit-event-rules
       - run:

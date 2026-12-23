@@ -55,7 +55,7 @@ export default function BackendAuthPage() {
           setKeyId(result.keyId);
         }
       } catch (err) {
-        console.error('[BackendAuthPage] rfc7523.checkPrivateKeyExists failed:', err);
+        console.error('[BackendAuthPage] Could not check whether a signing key is stored:', err);
       }
     }
     checkPrivateKey();
