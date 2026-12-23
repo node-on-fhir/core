@@ -1,7 +1,7 @@
 // npmPackages/provider-directory/scripts/buildDirectoryBundles.mjs
 //
-// One-off builder. Rebuilds the bundled terminology in ../data from the files
-// that stayed in deprecated/ when this package was migrated (2026-06-14).
+// One-off builder. Rebuilds the bundled terminology in ../data from the source
+// files in ../data/sources (moved there from deprecated/ on 2026-12-23).
 // Run from the repo root:
 //   node npmPackages/provider-directory/scripts/buildDirectoryBundles.mjs
 //
@@ -14,8 +14,8 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
 const dataDir = path.resolve(here, '../data');
-const deprecatedData = path.join(repoRoot, 'deprecated/provider-directory/data');
-const vhdirDir = path.join(deprecatedData, 'vhdir-definitions');
+const sourcesDir = path.join(dataDir, 'sources');
+const vhdirDir = path.join(sourcesDir, 'vhdir-definitions');
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -59,12 +59,12 @@ writeBundle('vhdir-searchparameters.json', collect('SearchParameter'));
 writeBundle('vhdir-structuredefinitions.json', collect('StructureDefinition'));
 
 const pickerSources = [
-  path.join(dataDir, 'sources/ValueSet-us-core-usps-state.json'),
-  path.join(deprecatedData, 'ValueSet-countries.json'),
-  path.join(deprecatedData, 'pdex-plannet-examples.json/ValueSet-IndividualAndGroupSpecialtiesVS.json'),
+  path.join(sourcesDir, 'ValueSet-us-core-usps-state.json'),
+  path.join(sourcesDir, 'ValueSet-countries.json'),
+  path.join(sourcesDir, 'ValueSet-IndividualAndGroupSpecialtiesVS.json'),
   path.join(repoRoot, 'private/CodeSystems/CodeSystem-resource-types.json'),
-  path.join(deprecatedData, 'CodeSystem-endpoint-connection-type.json'),
-  path.join(deprecatedData, 'CodeSystem-insurance-plan-type.json')
+  path.join(sourcesDir, 'CodeSystem-endpoint-connection-type.json'),
+  path.join(sourcesDir, 'CodeSystem-insurance-plan-type.json')
 ];
 writeBundle('directory-picker-sets.json', pickerSources.map(function(filePath) {
   return clean(readJson(filePath));
