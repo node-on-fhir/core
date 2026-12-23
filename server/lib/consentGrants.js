@@ -19,11 +19,18 @@
 //   - the nested provision carries nothing that would narrow it (period,
 //     dataPeriod, purpose, data, code, a further provision, a second actor),
 //     because this shape cannot express it and dropping it would widen access;
+//   - a modifierExtension on the Consent, the top-level provision or the
+//     nested provision is refused (FHIR: reject modifiers not understood);
+//   - several role codings must agree on the role's display;
 //   - a label container that is not an array, or a coding that is not an
-//     object, is unreadable, never "no limit";
+//     object, is unreadable, never "no limit"; a container that is present
+//     but empty (securityLabel: [], securityLevel: [], or a securityLevel
+//     entry with coding: []) states no label and is a problem too. Only an
+//     absent key means "no ceiling from the consent";
 //   - a coding's code decides: an unknown code is a problem even if its
 //     display is valid, and a code and display naming different levels is a
-//     problem; the display is used only when there is no code;
+//     problem; a code key that is present but not a non-empty string is a
+//     problem; the display is used only when there is no code key;
 //   - a stated action list must yield lowercase action codes; no action key
 //     at all means ['access'].
 //
@@ -35,8 +42,8 @@ const LABEL_BY_DISPLAY = Object.assign(Object.create(null), {
   'restricted': 'R', 'very restricted': 'V', 'very-restricted': 'V'
 });
 const ACTION_CODE_PATTERN = /^[a-z][a-z-]{0,31}$/;
-const NESTED_FORBIDDEN = ['period', 'dataPeriod', 'purpose', 'data', 'code', 'provision'];
-const TOP_FORBIDDEN = ['period', 'dataPeriod', 'purpose', 'data', 'code', 'actor', 'action', 'class', 'securityLabel'];
+const NESTED_FORBIDDEN = ['period', 'dataPeriod', 'purpose', 'data', 'code', 'provision', 'modifierExtension'];
+const TOP_FORBIDDEN = ['period', 'dataPeriod', 'purpose', 'data', 'code', 'actor', 'action', 'class', 'securityLabel', 'securityLevel', 'modifierExtension'];
 const RESOURCE_TYPE_PATTERN = /^[A-Z][A-Za-z]{1,63}$/;
 
 function problem(id, text) {
@@ -53,9 +60,13 @@ function levelOfDisplay(display) {
 }
 
 // 'N', 'normal', 'Normal' -> 'N'; anything unreadable or contradictory -> null.
-// A non-empty code decides; the display is a fallback only when there is no code.
+// A non-empty code decides; the display is a fallback only when there is no
+// code key at all.
 function labelCode(coding) {
   if (!isObject(coding)) {
+    return null;
+  }
+  if (coding.code !== undefined && (typeof coding.code !== 'string' || coding.code.trim().length === 0)) {
     return null;
   }
   const hasCode = typeof coding.code === 'string' && coding.code.trim().length > 0;
@@ -84,15 +95,24 @@ function labelCodings(nested) {
     if (!Array.isArray(nested.securityLabel)) {
       return { problem: 'securityLabel is not an array, so its confidentiality label cannot be read' };
     }
+    if (nested.securityLabel.length === 0) {
+      return { problem: 'securityLabel is present but empty, so it states no confidentiality label' };
+    }
     nested.securityLabel.forEach(function(coding) { codings.push(coding); });
   }
   if (nested.securityLevel !== undefined) {
     if (!Array.isArray(nested.securityLevel)) {
       return { problem: 'securityLevel is not an array, so its confidentiality label cannot be read' };
     }
+    if (nested.securityLevel.length === 0) {
+      return { problem: 'securityLevel is present but empty, so it states no confidentiality label' };
+    }
     for (const concept of nested.securityLevel) {
       if (!isObject(concept) || !Array.isArray(concept.coding)) {
         return { problem: 'a securityLevel entry has no readable coding array, so its confidentiality label cannot be read' };
+      }
+      if (concept.coding.length === 0) {
+        return { problem: 'a securityLevel entry has an empty coding array, so it states no confidentiality label' };
       }
       concept.coding.forEach(function(coding) { codings.push(coding); });
     }
@@ -113,6 +133,9 @@ function consentToGrant(consent) {
   }
   if (consent.status !== 'active') {
     return problem(id, 'the Consent is not active');
+  }
+  if (consent.modifierExtension !== undefined) {
+    return problem(id, 'the Consent carries a modifierExtension, which a pack Consent cannot express');
   }
   let top = consent.provision;
   if (Array.isArray(top)) {
@@ -152,11 +175,17 @@ function consentToGrant(consent) {
     return problem(id, 'a pack Consent names exactly one actor');
   }
 
-  const roleCoding = nested.actor && nested.actor[0] && nested.actor[0].role && Array.isArray(nested.actor[0].role.coding)
-    ? nested.actor[0].role.coding[0] : null;
-  const role = roleCoding && typeof roleCoding.display === 'string' ? roleCoding.display.trim() : '';
+  const roleCodings = nested.actor && nested.actor[0] && nested.actor[0].role && Array.isArray(nested.actor[0].role.coding)
+    ? nested.actor[0].role.coding : [];
+  const roleDisplays = roleCodings.map(function(coding) {
+    return isObject(coding) && typeof coding.display === 'string' ? coding.display.trim() : '';
+  });
+  const role = roleDisplays.length > 0 ? roleDisplays[0] : '';
   if (role.length === 0) {
     return problem(id, 'the nested provision names no role (actor[0].role.coding[0].display)');
+  }
+  if (roleDisplays.some(function(display) { return display !== role; })) {
+    return problem(id, 'the role codings name different roles (actor[0].role.coding[].display differ)');
   }
 
   const classes = Array.isArray(nested.class) ? nested.class : [];

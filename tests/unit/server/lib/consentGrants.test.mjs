@@ -126,7 +126,7 @@ test('a code decides; the display is no fallback for an unreadable code', functi
   assertProblem(consentToGrant(withLabel(null)), /label/);
 });
 
-test('malformed label containers are problems, empty arrays are no label', function() {
+test('malformed label containers are problems, and so are empty ones', function() {
   assertProblem(consentToGrant(withNested({ securityLabel: { code: 'R' } })), /label/);
   assertProblem(consentToGrant(withNested({ securityLabel: 'R' })), /label/);
   const level = function(securityLevel) {
@@ -138,8 +138,9 @@ test('malformed label containers are problems, empty arrays are no label', funct
   assertProblem(consentToGrant(level([{ coding: { code: 'R' } }])), /label/);
   assertProblem(consentToGrant(level([{}])), /label/);
   assertProblem(consentToGrant(level(['R'])), /label/);
-  assert.equal(consentToGrant(level([])).grant.maxConfidentiality, null);
-  assert.equal(consentToGrant(withNested({ securityLabel: [] })).grant.maxConfidentiality, null);
+  // Final fix round: a label container that is present must state a label.
+  assertProblem(consentToGrant(level([])), /label/);
+  assertProblem(consentToGrant(withNested({ securityLabel: [] })), /label/);
 });
 
 test('elements that narrow the nested provision are refused, naming the key', function() {
@@ -191,4 +192,47 @@ test('actions must be readable codes when stated', function() {
   const noAction = Object.assign({}, providerPatient);
   delete noAction.action;
   assert.deepEqual(consentToGrant(consent(noAction)).grant.action, ['access']);
+});
+
+// ---- Final fix round: refuse more of what cannot be read ----
+
+test('(a) the top-level deny base may not carry securityLevel', function() {
+  const c = consent(providerPatient);
+  c.provision.securityLevel = [{ coding: [{ code: 'N' }] }];
+  assertProblem(consentToGrant(c), /securityLevel/);
+});
+
+test('(b) a modifierExtension anywhere is refused', function() {
+  const ext = [{ url: 'http://example.org/x', valueBoolean: true }];
+  assertProblem(consentToGrant(consent(providerPatient, { modifierExtension: ext })), /modifierExtension/);
+  const top = consent(providerPatient);
+  top.provision.modifierExtension = ext;
+  assertProblem(consentToGrant(top), /modifierExtension/);
+  assertProblem(consentToGrant(withNested({ modifierExtension: ext })), /modifierExtension/);
+});
+
+test('(c) a code key that is present but not a non-empty string is a problem, not a display fallback', function() {
+  [null, 4, '', '   ', false].forEach(function(code) {
+    assertProblem(consentToGrant(withLabel({ code: code, display: 'normal' })), /label/);
+  });
+  assert.equal(consentToGrant(withLabel({ display: 'normal' })).grant.maxConfidentiality, 'N');
+});
+
+test('(d) role codings whose displays differ are a problem', function() {
+  const twoRoles = { coding: [{ display: 'healthcare provider' }, { display: 'citizen' }] };
+  assertProblem(consentToGrant(withNested({ actor: [{ role: twoRoles }] })), /role/);
+  const sameRole = { coding: [{ code: 'PROV', display: 'healthcare provider' }, { display: 'healthcare provider' }] };
+  assert.equal(consentToGrant(withNested({ actor: [{ role: sameRole }] })).grant.role, 'healthcare provider');
+});
+
+test('(e) an empty label container or an empty securityLevel coding is a problem; absent is no ceiling', function() {
+  assertProblem(consentToGrant(withNested({ securityLabel: [] })), /label/);
+  const nested = Object.assign({}, providerPatient, { securityLevel: [] });
+  delete nested.securityLabel;
+  assertProblem(consentToGrant(consent(nested)), /label/);
+  const emptyCoding = Object.assign({}, providerPatient, { securityLevel: [{ coding: [] }] });
+  delete emptyCoding.securityLabel;
+  assertProblem(consentToGrant(consent(emptyCoding)), /label/);
+  const absent = Object.assign({}, providerPatient, { securityLabel: undefined });
+  assert.equal(consentToGrant(consent(absent)).grant.maxConfidentiality, null);
 });
