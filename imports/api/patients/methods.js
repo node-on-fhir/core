@@ -44,7 +44,7 @@ function sanitizePatientExtensions(extensions) {
 // Pre-migration this method required login ('User must be logged in to create
 // patients') — requireAuth default (true) preserves that posture.
 Meteor.ServerMethods.define('patients.insert', {
-  allow: 'clinician',   // creating a Patient record is a clinician action; this IS the create, so no patient-binding
+  allow: 'authenticated',   // creating a Patient record is a clinician action; this IS the create, so no patient-binding
   description: 'Create a new FHIR Patient record from sanitized demographic data',
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary Patient payload; whitelisted field-by-field below

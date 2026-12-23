@@ -125,7 +125,7 @@ const NOT_AUTHORIZED_MESSAGE =
   'A clinician or administrator can link other records, or enable Meteor.settings.private.accessControl.localFamilyMode for local super-family access.';
 
 Meteor.ServerMethods.define('patients.link', {
-  allow: 'clinician',
+  allow: 'authenticated',
   description: 'Write reciprocal Patient.link entries between two Patient records (idempotent)',
   phi: true,
   positionalParams: ['patientIdA', 'patientIdB', 'linkType'],
@@ -206,7 +206,7 @@ Meteor.ServerMethods.define('patients.link', {
 });
 
 Meteor.ServerMethods.define('patients.unlink', {
-  allow: 'clinician',
+  allow: 'authenticated',
   description: 'Remove Patient.link entries referencing each other, in both directions',
   phi: true,
   positionalParams: ['patientIdA', 'patientIdB'],

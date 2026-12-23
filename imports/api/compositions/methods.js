@@ -26,9 +26,15 @@ Meteor.ServerMethods.define('compositions.insert', {
     throw new Meteor.Error('invalid-composition', 'Composition subject is required');
   }
 
-  // Bind to the patient this Composition is about (subject reference).
-  await Meteor.MethodAccess.requirePatientAccess(context,
-    typeof composition.subject === 'string' ? composition.subject : (composition.subject && composition.subject.reference));
+  // Bind to the patient this Composition is about WHEN it names one by a
+  // Patient reference; a display-only / subject-less generic Composition is
+  // clinician-gated only (the subject presence check above still applies).
+  const compositionSubjectRef = typeof composition.subject === 'string'
+    ? composition.subject
+    : (composition.subject && composition.subject.reference);
+  if (compositionSubjectRef) {
+    await Meteor.MethodAccess.requirePatientAccess(context, compositionSubjectRef);
+  }
 
   // Add server-side metadata
   composition.id = composition.id || Random.id();

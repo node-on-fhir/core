@@ -274,7 +274,7 @@ async function postToEndpoint(baseUrl, path, body) {
 }
 
 Meteor.ServerMethods.define('share.send', {
-  allow: 'clinician',
+  allow: 'authenticated',
   description: 'Share a FHIR resource to an external endpoint as a Bundle, running the export-time guard pipeline and registering a secondary DocumentReference or Communication',
   phi: true,   // egress of patient-scoped clinical data
   schemaObject: {

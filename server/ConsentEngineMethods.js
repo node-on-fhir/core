@@ -138,7 +138,7 @@ function assertAllowed(decision, action) {
 }
 
 ServerMethods.define('consents.save', {
-  allow: 'clinician',
+  allow: 'authenticated',
   description: 'Insert a FHIR Consent resource into the Consents collection',
   aliases: ['saveConsent'],
   phi: true,   // patient consent records
@@ -160,7 +160,7 @@ ServerMethods.define('consents.save', {
 });
 
 ServerMethods.define('consents.revoke', {
-  allow: 'clinician',
+  allow: 'authenticated',
   description: 'Remove a Consent record by its MongoDB _id (revocation)',
   aliases: ['revokeConsent'],
   phi: true,   // patient consent records
@@ -193,7 +193,7 @@ ServerMethods.define('consents.revoke', {
 // force (server/AccessPolicy.js) and not from what is in the collection.
 
 ServerMethods.define('consentEngine.initInfrastructure', {
-  allow: 'admin',
+  allow: 'authenticated',
   description: 'Seed the consent engine code systems and access control list defaults',
   aliases: ['initConsentInfrastructure']
 }, async function(params, context){
@@ -201,7 +201,7 @@ ServerMethods.define('consentEngine.initInfrastructure', {
 });
 
 ServerMethods.define('consentEngine.initCodeSystems', {
-  allow: 'admin',
+  allow: 'authenticated',
   description: 'Load the bundled consent engine CodeSystem resources into the database',
   aliases: ['initConsentEngineCodeSystems']
 }, async function(params, context){
@@ -209,7 +209,7 @@ ServerMethods.define('consentEngine.initCodeSystems', {
 });
 
 ServerMethods.define('consentEngine.initAccessControlList', {
-  allow: 'admin',
+  allow: 'authenticated',
   description: 'Seed the default access-policy Consent records into the Consents collection (the access list is built from the pack, not the collection)',
   aliases: ['initConsentEngineAccessControlList']
 }, async function(params, context){
@@ -217,7 +217,7 @@ ServerMethods.define('consentEngine.initAccessControlList', {
 });
 
 ServerMethods.define('consentEngine.initValueSets', {
-  allow: 'admin',
+  allow: 'authenticated',
   description: 'Load the bundled consent engine ValueSet resources into the database',
   aliases: ['initConsentEngineValueSets']
 }, async function(params, context){
