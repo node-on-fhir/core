@@ -17,7 +17,20 @@
 // Every departure from "core alone" is a warning for the boot log, and any
 // pack after core that raises a role's confidentiality ceiling on a directory
 // resource (or grants one where the role had none) is listed in
-// summary.widened: those labels keep sensitive locations out of sight.
+// summary.widened: those labels keep sensitive locations out of sight. An
+// entry's unlimited flag is true when the new ceiling is "no ceiling".
+//
+// Nothing fails quietly:
+//   - a package pack's locked, when given, must be true or false; anything
+//     else makes the pack malformed;
+//   - a malformed package pack could have owned or locked policy, so settings
+//     packs are then ignored (summary.ignoredSettingsPacks) and
+//     summary.malformedPackagePacks counts the dropped packs;
+//   - duplicate packs (same settings name, same package) keep the first and
+//     warn;
+//   - summary.mode is the package owner's mode ('extend' when core owns
+//     policy); summary.replacedBy names the last pack that replaced all before
+//     it, or null.
 //
 // CommonJS, no dependencies beyond consentGrants: used by Meteor and node --test.
 
@@ -47,6 +60,9 @@ function validatePack(pack, source) {
     if (!Number.isFinite(pack.zIndex)) {
       problems.push('a package pack needs a numeric zIndex');
     }
+    if (pack.locked !== undefined && typeof pack.locked !== 'boolean') {
+      problems.push('locked must be true or false');
+    }
   }
   return { ok: problems.length === 0, problems: problems };
 }
@@ -57,14 +73,15 @@ function rank(code) {
 
 // The highest ceiling each role holds on each directory resource.
 function directoryCeilings(grants) {
-  const ceilings = {};
+  // Keyed by an encoded [role, resource] pair; role and resource stay separate values.
+  const ceilings = new Map();
   grants.forEach(function(grant) {
     if (!DIRECTORY_RESOURCES.includes(grant.resource)) {
       return;
     }
-    const key = grant.role + '|' + grant.resource;
-    if (!Object.prototype.hasOwnProperty.call(ceilings, key) || rank(grant.maxConfidentiality) > rank(ceilings[key])) {
-      ceilings[key] = grant.maxConfidentiality;
+    const key = JSON.stringify([grant.role, grant.resource]);
+    if (!ceilings.has(key) || rank(grant.maxConfidentiality) > rank(ceilings.get(key).ceiling)) {
+      ceilings.set(key, { role: grant.role, resource: grant.resource, ceiling: grant.maxConfidentiality });
     }
   });
   return ceilings;
@@ -74,7 +91,8 @@ function resolvePacks(input) {
   const warnings = [];
   const summary = {
     packs: [], owner: 'core', mode: 'extend', locked: false, consents: 0, grants: 0, roles: [],
-    settingsPacksApplied: [], ignoredSettingsPacks: [], ignoredPackagePacks: [], widened: []
+    settingsPacksApplied: [], ignoredSettingsPacks: [], ignoredPackagePacks: [], malformedPackagePacks: 0,
+    replacedBy: null, widened: []
   };
   let grants = [];
 
@@ -99,6 +117,7 @@ function resolvePacks(input) {
       warnings.push('Pack "' + label + '" replaced every pack before it (' + summary.packs.join(', ') + ')');
       grants = converted;
       summary.packs = [label];
+      summary.replacedBy = label;
     } else {
       grants = grants.concat(converted);
       summary.packs.push(label);
@@ -107,13 +126,17 @@ function resolvePacks(input) {
       return;
     }
     const after = directoryCeilings(grants);
-    Object.keys(after).forEach(function(key) {
-      const had = Object.prototype.hasOwnProperty.call(before, key);
-      if (!had || rank(after[key]) > rank(before[key])) {
-        const parts = key.split('|');
-        summary.widened.push({ role: parts[0], resource: parts[1], from: had ? before[key] : null, to: after[key], by: label });
-        warnings.push('Pack "' + label + '" widens what role "' + parts[0] + '" may see of ' + parts[1] +
-          ' (confidentiality ceiling ' + (had ? before[key] : 'none') + ' -> ' + after[key] + ')');
+    after.forEach(function(entry, key) {
+      const prior = before.get(key);
+      const had = prior !== undefined;
+      if (!had || rank(entry.ceiling) > rank(prior.ceiling)) {
+        const unlimited = entry.ceiling === null || entry.ceiling === undefined;
+        const to = unlimited ? null : entry.ceiling;
+        const from = had ? prior.ceiling : null;
+        const fromText = !had ? 'none' : (from === null || from === undefined ? 'no ceiling' : from);
+        summary.widened.push({ role: entry.role, resource: entry.resource, from: from, to: to, unlimited: unlimited, by: label });
+        warnings.push('Pack "' + label + '" widens what role "' + entry.role + '" may see of ' + entry.resource +
+          ' (confidentiality ceiling ' + fromText + ' -> ' + (unlimited ? 'no ceiling' : to) + ')');
       }
     });
   }
@@ -129,10 +152,13 @@ function resolvePacks(input) {
   const packagePacks = [];
   ((input && input.packagePacks) || []).forEach(function(pack) {
     const check = validatePack(pack, 'package');
-    if (check.ok) {
-      packagePacks.push(pack);
-    } else {
+    if (!check.ok) {
+      summary.malformedPackagePacks += 1;
       warnings.push('A package pack was dropped: ' + check.problems.join('; '));
+    } else if (packagePacks.some(function(seen) { return seen.package === pack.package; })) {
+      warnings.push('Pack "' + pack.name + '" from package ' + pack.package + ' is a duplicate of an earlier pack from that package and was dropped');
+    } else {
+      packagePacks.push(pack);
     }
   });
   packagePacks.sort(function(left, right) {
@@ -159,10 +185,21 @@ function resolvePacks(input) {
     summary.locked = owner.locked === true;
   }
 
+  const seenSettings = new Set();
   ((input && input.settingsPacks) || []).forEach(function(pack) {
     const check = validatePack(pack, 'settings');
     if (!check.ok) {
       warnings.push('A settings pack was dropped: ' + check.problems.join('; '));
+      return;
+    }
+    if (seenSettings.has(pack.name)) {
+      warnings.push('Settings pack "' + pack.name + '" is a duplicate of an earlier settings pack and was dropped');
+      return;
+    }
+    seenSettings.add(pack.name);
+    if (summary.malformedPackagePacks > 0) {
+      summary.ignoredSettingsPacks.push(pack.name);
+      warnings.push('Settings pack "' + pack.name + '" was ignored: a package\'s pack could not be read, so it is not known whether that package locks the access policy');
       return;
     }
     if (summary.locked) {

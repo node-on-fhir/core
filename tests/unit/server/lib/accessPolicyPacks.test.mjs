@@ -145,7 +145,7 @@ test('widening a ceiling on a directory resource is reported', function() {
   const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [
     { name: 'open-up', mode: 'extend', consents: [consent('open-1', 'citizen', 'Location', 'R')] }
   ] });
-  assert.deepEqual(resolved.summary.widened, [{ role: 'citizen', resource: 'Location', from: 'U', to: 'R', by: 'open-up' }]);
+  assert.deepEqual(resolved.summary.widened, [{ role: 'citizen', resource: 'Location', from: 'U', to: 'R', unlimited: false, by: 'open-up' }]);
   assert.ok(resolved.warnings.some(function(text) { return /widens/.test(text) && /citizen/.test(text) && /Location/.test(text); }));
 });
 
@@ -153,11 +153,112 @@ test('granting a directory resource to a role that had none is reported as widen
   const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [
     { name: 'new-reach', mode: 'extend', consents: [consent('new-1', 'patient', 'Organization', 'N')] }
   ] });
-  assert.deepEqual(resolved.summary.widened, [{ role: 'patient', resource: 'Organization', from: null, to: 'N', by: 'new-reach' }]);
+  assert.deepEqual(resolved.summary.widened, [{ role: 'patient', resource: 'Organization', from: null, to: 'N', unlimited: false, by: 'new-reach' }]);
 });
 
 test('validatePack names what is wrong', function() {
   assert.equal(validatePack({ name: 'ok', mode: 'extend', consents: [] }, 'settings').ok, true);
   assert.match(validatePack({ name: 'x', mode: 'extend', consents: [], zIndex: 'high', package: '@x/p' }, 'package').problems.join(' '), /zIndex/);
   assert.match(validatePack({ name: 'x', mode: 'extend', consents: [] }, 'package').problems.join(' '), /package/);
+});
+
+function warned(resolved, pattern) {
+  return resolved.warnings.filter(function(text) { return pattern.test(text); });
+}
+const okPackage = { name: 'clinic', package: '@x/clinic', zIndex: 50, mode: 'extend', locked: false, consents: [consent('clinic-1', 'patient', 'Patient', 'N')] };
+
+test('a role name containing the separator is reported whole', function() {
+  const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [
+    { name: 'pipe', mode: 'extend', consents: [consent('p-1', 'x|y', 'Location', 'V')] }
+  ] });
+  assert.deepEqual(resolved.summary.widened, [{ role: 'x|y', resource: 'Location', from: null, to: 'V', unlimited: false, by: 'pipe' }]);
+  assert.ok(resolved.warnings.some(function(text) { return /x\|y/.test(text) && /Location/.test(text); }));
+});
+
+test('a lock that is not a boolean makes the package pack malformed', function() {
+  const base = { name: 'x', package: '@x/p', zIndex: 1, mode: 'extend', consents: [] };
+  assert.match(validatePack(Object.assign({}, base, { locked: 'true' }), 'package').problems.join(' '), /locked/);
+  assert.equal(validatePack(Object.assign({}, base, { locked: undefined }), 'package').ok, true);
+  assert.equal(validatePack(base, 'package').ok, true);
+  assert.equal(validatePack(Object.assign({}, base, { locked: true }), 'package').ok, true);
+});
+
+test('a malformed package pack makes settings packs ignored', function() {
+  const resolved = resolvePacks({
+    core: core,
+    packagePacks: [
+      { name: 'bad', package: '@x/bad', zIndex: 99, mode: 'extend', locked: 'true', consents: [] },
+      okPackage
+    ],
+    settingsPacks: [{ name: 'trial', mode: 'extend', consents: [consent('trial-1', 'citizen', 'Patient', 'V')] }]
+  });
+  assert.deepEqual(resolved.summary.ignoredSettingsPacks, ['trial']);
+  assert.equal(resolved.grants.some(function(grant) { return grant.id === 'trial-1'; }), false);
+  assert.equal(resolved.summary.malformedPackagePacks, 1);
+  assert.equal(resolved.summary.owner, '@x/clinic');
+  assert.ok(resolved.warnings.some(function(text) { return /ignored/.test(text) && /could not be read/.test(text); }));
+});
+
+test('no malformed package pack means no malformed count', function() {
+  const resolved = resolvePacks({ core: core, packagePacks: [okPackage], settingsPacks: [] });
+  assert.equal(resolved.summary.malformedPackagePacks, 0);
+});
+
+test('the same settings pack twice is applied once and warned', function() {
+  const pack = { name: 'trial', mode: 'extend', consents: [consent('trial-1', 'patient', 'Location', 'N')] };
+  const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [pack, pack] });
+  assert.deepEqual(resolved.summary.packs, ['default', 'trial']);
+  assert.equal(resolved.summary.grants, 3);
+  assert.equal(warned(resolved, /duplicate/).length, 1);
+});
+
+test('the same package pack twice is one owner and one duplicate warning', function() {
+  const resolved = resolvePacks({ core: core, packagePacks: [okPackage, okPackage], settingsPacks: [] });
+  assert.equal(resolved.summary.owner, '@x/clinic');
+  assert.deepEqual(resolved.summary.ignoredPackagePacks, []);
+  assert.equal(warned(resolved, /tie/).length, 0);
+  assert.equal(warned(resolved, /ignored/).length, 0);
+  assert.equal(warned(resolved, /duplicate/).length, 1);
+});
+
+test('an unlimited ceiling is reported as no ceiling, never null', function() {
+  const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [
+    { name: 'wide', mode: 'extend', consents: [consent('w-1', 'citizen', 'Location', undefined)] }
+  ] });
+  assert.deepEqual(resolved.summary.widened, [{ role: 'citizen', resource: 'Location', from: 'U', to: null, unlimited: true, by: 'wide' }]);
+  const text = warned(resolved, /widens/);
+  assert.equal(text.length, 1);
+  assert.match(text[0], /no ceiling/);
+  assert.doesNotMatch(text[0], /null/);
+});
+
+test('summary.replacedBy names the last replacing pack, or null', function() {
+  assert.equal(resolvePacks({ core: core, packagePacks: [], settingsPacks: [] }).summary.replacedBy, null);
+  const bySettings = resolvePacks({ core: core, packagePacks: [], settingsPacks: [
+    { name: 'only-this', mode: 'replace', consents: [] }
+  ] });
+  assert.equal(bySettings.summary.replacedBy, 'only-this');
+  const byPackage = resolvePacks({ core: core, settingsPacks: [], packagePacks: [
+    { name: 'desktop', package: '@x/desktop', zIndex: 1, mode: 'replace', locked: true, consents: [] }
+  ] });
+  assert.equal(byPackage.summary.replacedBy, 'desktop');
+});
+
+test('a replace pack that grants a directory resource above core is reported', function() {
+  const resolved = resolvePacks({ core: core, packagePacks: [], settingsPacks: [
+    { name: 'swap', mode: 'replace', consents: [consent('s-1', 'citizen', 'Location', 'R')] }
+  ] });
+  assert.deepEqual(resolved.summary.widened, [{ role: 'citizen', resource: 'Location', from: 'U', to: 'R', unlimited: false, by: 'swap' }]);
+});
+
+test('a missing core is warned and nothing throws', function() {
+  const resolved = resolvePacks({ core: undefined, packagePacks: [], settingsPacks: [] });
+  assert.equal(resolved.grants.length, 0);
+  assert.ok(resolved.warnings.some(function(text) { return /core pack/.test(text); }));
+});
+
+test('undefined pack lists are treated as empty', function() {
+  const resolved = resolvePacks({ core: core });
+  assert.equal(resolved.summary.grants, 2);
+  assert.deepEqual(resolved.warnings, []);
 });
