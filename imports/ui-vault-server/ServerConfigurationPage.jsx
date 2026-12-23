@@ -833,7 +833,7 @@ function ServerConfigurationPage(props){
           setMedicalPolicies(getDemographicPolicy(stored));
         }
       } catch(error){
-        // original callback silently ignored errors
+        console.error('[ServerConfigurationPage] serverConfiguration.getMedicalPolicies failed:', error);
       }
     }
     loadMedicalPolicies();
@@ -927,7 +927,7 @@ function ServerConfigurationPage(props){
             }
           }
         } catch(error){
-          // original callback silently ignored errors
+          console.error('[ServerConfigurationPage] getServerConfiguration failed:', error);
         }
       })();
 
@@ -940,7 +940,7 @@ function ServerConfigurationPage(props){
             setKeysStoredDetails(result);
           }
         } catch(error){
-          // original callback silently ignored errors
+          console.error('[ServerConfigurationPage] serverConfiguration.hasStoredKeys failed:', error);
         }
       })();
     }
