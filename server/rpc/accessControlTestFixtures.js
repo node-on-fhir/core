@@ -13,6 +13,7 @@
 // put it back.
 
 import { Meteor } from 'meteor/meteor';
+import { testFixturesEnabled } from '/server/rpc/testFixtureGate.js';
 import { Accounts } from 'meteor/accounts-base';
 import { Random } from 'meteor/random';
 import crypto from 'crypto';
@@ -53,7 +54,7 @@ function fixtureIds(list) {
   return (Array.isArray(list) ? list : []).filter(isFixtureId);
 }
 
-if (Meteor.isDevelopment || process.env.TEST_RUN) {
+if (testFixturesEnabled()) {
   ServerMethods.define('rpcTest.accessControlFixture', {
     description: 'Link the calling test account to a throwaway patient and seed/read/clean access-test records (dev/test fixture).',
     requireAuth: true,

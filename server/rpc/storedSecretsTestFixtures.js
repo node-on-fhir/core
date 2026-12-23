@@ -10,6 +10,7 @@
 // accounts whose username carries that prefix may call it.
 
 import { Meteor } from 'meteor/meteor';
+import { testFixturesEnabled } from '/server/rpc/testFixtureGate.js';
 import { Random } from 'meteor/random';
 import { get } from 'lodash';
 import ServerMethods from '/imports/lib/ServerMethods.js';
@@ -35,7 +36,7 @@ async function testClient(clientId) {
   return record;
 }
 
-if (Meteor.isDevelopment || process.env.TEST_RUN) {
+if (testFixturesEnabled()) {
   ServerMethods.define('rpcTest.storedSecrets', {
     description: 'Inspect how an access-test OAuth client record stores its secrets, plant an old-shape record, or run the conversion (dev/test fixture).',
     requireAuth: true,

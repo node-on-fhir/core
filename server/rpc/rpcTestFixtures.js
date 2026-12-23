@@ -10,12 +10,13 @@
 // is reserved for these.
 
 import { Meteor } from 'meteor/meteor';
+import { testFixturesEnabled } from '/server/rpc/testFixtureGate.js';
 import { Accounts } from 'meteor/accounts-base';
 import { Random } from 'meteor/random';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import FhirValidator from '/imports/lib/FhirValidator.js';
 
-if (Meteor.isDevelopment || process.env.TEST_RUN) {
+if (testFixturesEnabled()) {
 
   // Open echo — pipeline pass-through, context surface
   ServerMethods.define('rpcTest.echo', {

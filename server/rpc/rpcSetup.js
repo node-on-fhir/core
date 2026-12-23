@@ -27,7 +27,10 @@ ServerMethods.define('rpc.discover', {
 // HTTP transport (self-gated by settings.private.rpc.enabled)
 import './JsonRpcEndpoint.js';
 
-// Live-verification fixtures (self-gated to dev/TEST_RUN)
+// Caller binding and audit for method handlers (Meteor.MethodAccess)
+import './methodAccess.js';
+
+// Live-verification fixtures (self-gated: server/rpc/testFixtureGate.js)
 import './rpcTestFixtures.js';
 import './imageGenerationTestFixtures.js';
 import './accessControlTestFixtures.js';

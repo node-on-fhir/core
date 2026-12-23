@@ -129,17 +129,22 @@ async function runPipeline(entry, params, context) {
     };
   }
 
-  // 1. Auth
-  if (options.requireAuth !== false && !context.userId) {
+  // 1. Auth. `allow: 'public'` is the same statement as requireAuth: false.
+  const isPublic = options.requireAuth === false || options.allow === 'public';
+  if (!isPublic && !context.userId) {
     throw new Meteor.Error('not-authorized', 'You must be signed in to call ' + entry.name);
   }
 
-  // 2. Authorize (fail-closed: allow declared but no authorizer -> deny)
-  if (options.allow) {
+  // 2. Authorize (fail-closed: no authorizer -> deny). Every signed-in-only
+  // method is decided here, declared or not: a method with no `allow` gets the
+  // deployment default (settings.private.rpc.undeclaredAccess, see
+  // server/lib/methodAccessRules.js). A public method that declares no `allow`
+  // has nothing to decide.
+  if (options.allow || !isPublic) {
     if (!authorizer) {
       throw new Meteor.Error('not-authorized', 'no authorizer registered');
     }
-    const decision = await authorizer(context, options.allow);
+    const decision = await authorizer(context, options.allow, entry.name);
     if (!get(decision, 'allowed')) {
       throw new Meteor.Error('not-authorized', get(decision, 'reason', 'not permitted to call ' + entry.name));
     }
