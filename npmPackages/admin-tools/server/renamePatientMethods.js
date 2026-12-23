@@ -5,6 +5,7 @@ import { check } from 'meteor/check';
 import { get, set } from 'lodash';
 import { PATIENT_COMPARTMENT_MAP, buildPatientQuery } from '../lib/PatientCompartmentMapper';
 import { Random } from 'meteor/random';
+import { methodAccess } from './methodAccess.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('renamePatientMethods') : console);
 
@@ -32,6 +33,7 @@ const PATIENT_DISPLAY_PATHS = [
 // it must fire regardless of auth. phi:true — patient data flows.
 
 Meteor.ServerMethods.define('adminTools.renamePatient.search', {
+  allow: 'admin',
   description: 'Search patients by name, MRN, or _id for rename selection',
   phi: true,
   positionalParams: ['searchTerm'],
@@ -55,7 +57,7 @@ Meteor.ServerMethods.define('adminTools.renamePatient.search', {
       return [];
     }
 
-    const regexPattern = { $regex: trimmed, $options: 'i' };
+    const regexPattern = { $regex: methodAccess().escapeRegExp(trimmed), $options: 'i' };
     const query = {
       $or: [
         { _id: trimmed },
@@ -93,6 +95,7 @@ Meteor.ServerMethods.define('adminTools.renamePatient.search', {
  * Dry-run: counts all linked resources that will have display names updated
  */
 Meteor.ServerMethods.define('adminTools.renamePatient.dryRun', {
+  allow: 'admin',
   description: 'Count linked resources whose display names would change on rename',
   phi: true,
   positionalParams: ['patientId'],
@@ -169,6 +172,7 @@ Meteor.ServerMethods.define('adminTools.renamePatient.dryRun', {
  * Execute rename: updates patient name and all display references in linked resources
  */
 Meteor.ServerMethods.define('adminTools.renamePatient.execute', {
+  allow: 'admin',
   description: 'Rename a patient and update every display reference in linked resources',
   phi: true,
   positionalParams: ['patientId', 'newName'],

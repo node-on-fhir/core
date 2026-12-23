@@ -13,22 +13,48 @@ import { ServiceRequests } from '/imports/lib/schemas/SimpleSchemas/ServiceReque
 // RADIOLOGY WORKFLOW PUBLICATIONS
 // =============================================================================
 // These publications provide DDP access to radiology-related FHIR collections.
-// Each requires authentication and the 'healthcare provider' or
-// 'healthcare practitioner' role.
+// Each requires a clinician or administrator account.
 // =============================================================================
 
-const defaultLimit = get(Meteor, 'settings.public.defaults.subscriptionLimit', 1000);
+const log = (Meteor.Logger ? Meteor.Logger.for('radiology-publications') : console);
 
-/**
- * Check if user has a healthcare role (provider or practitioner)
- * @param {Array} roles - User roles array
- * @returns {boolean}
- */
-function hasHealthcareRole(roles) {
-  if (!Array.isArray(roles)) {
-    return false;
+// The filter keys the radiology pages subscribe with. A client query is
+// rebuilt from these with plain string values; nothing else it sends reaches
+// Mongo (CareCommons security assessment 2026-12-23: the publications used to
+// pass the subscriber's own query and sort straight to find()).
+const FILTER_KEYS = ['_id', 'status', 'subject.reference', 'category.coding.code', 'encounter.reference', 'basedOn.reference', 'imagingStudy.reference'];
+
+function filterFromClient(query) {
+  const filter = {};
+  FILTER_KEYS.forEach(function(key) {
+    const value = get(query, [key]);
+    if (typeof value === 'string' && value.length > 0 && value.length <= 256) {
+      filter[key] = value;
+    }
+  });
+  return filter;
+}
+
+// Publish one radiology collection to a clinician or administrator, limited to
+// the patients that caller may reach (every patient while
+// settings.private.accessControl.practitionerFullAccess is on).
+async function publishForStaff(subscription, name, collection, query, options, sort) {
+  if (!subscription.userId) {
+    log.debug(name + ': no userId, publishing nothing');
+    return subscription.ready();
   }
-  return roles.includes('healthcare provider') || roles.includes('healthcare practitioner');
+  const access = Meteor.MethodAccess;
+  if (!access) {
+    log.error(name + ': access control is not available on this server, publishing nothing');
+    return subscription.ready();
+  }
+  const caller = await access.resolveCaller(subscription.userId);
+  if (!caller || !(caller.isClinician || caller.isAdministrator)) {
+    log.debug(name + ': caller is not a clinician or administrator, publishing nothing');
+    return subscription.ready();
+  }
+  const selector = access.patientScopedSelector(caller, undefined, filterFromClient(query));
+  return collection.find(selector, access.findOptions(get(options, 'limit'), undefined, sort));
 }
 
 // -----------------------------------------------------------------------------
@@ -39,24 +65,7 @@ Meteor.publish('radiology.ImagingStudies', async function(query = {}, options = 
   check(query, Match.Maybe(Object));
   check(options, Match.Maybe(Object));
 
-  if (!this.userId) {
-    console.log('[radiology.ImagingStudies] No userId, returning ready');
-    return this.ready();
-  }
-
-  const user = await Meteor.users.findOneAsync(this.userId);
-  if (!user || !hasHealthcareRole(get(user, 'roles', []))) {
-    console.log('[radiology.ImagingStudies] User lacks healthcare role, returning ready');
-    return this.ready();
-  }
-
-  const pubOptions = {
-    limit: Math.min(get(options, 'limit', defaultLimit), defaultLimit),
-    sort: get(options, 'sort', { started: -1 })
-  };
-
-  console.log('[radiology.ImagingStudies] Publishing for user:', this.userId);
-  return ImagingStudies.find(query, pubOptions);
+  return await publishForStaff(this, 'radiology.ImagingStudies', ImagingStudies, query, options, { started: -1 });
 });
 
 // -----------------------------------------------------------------------------
@@ -67,24 +76,7 @@ Meteor.publish('radiology.DiagnosticReports', async function(query = {}, options
   check(query, Match.Maybe(Object));
   check(options, Match.Maybe(Object));
 
-  if (!this.userId) {
-    console.log('[radiology.DiagnosticReports] No userId, returning ready');
-    return this.ready();
-  }
-
-  const user = await Meteor.users.findOneAsync(this.userId);
-  if (!user || !hasHealthcareRole(get(user, 'roles', []))) {
-    console.log('[radiology.DiagnosticReports] User lacks healthcare role, returning ready');
-    return this.ready();
-  }
-
-  const pubOptions = {
-    limit: Math.min(get(options, 'limit', defaultLimit), defaultLimit),
-    sort: get(options, 'sort', { issued: -1 })
-  };
-
-  console.log('[radiology.DiagnosticReports] Publishing for user:', this.userId);
-  return DiagnosticReports.find(query, pubOptions);
+  return await publishForStaff(this, 'radiology.DiagnosticReports', DiagnosticReports, query, options, { issued: -1 });
 });
 
 // -----------------------------------------------------------------------------
@@ -95,24 +87,7 @@ Meteor.publish('radiology.DocumentReferences', async function(query = {}, option
   check(query, Match.Maybe(Object));
   check(options, Match.Maybe(Object));
 
-  if (!this.userId) {
-    console.log('[radiology.DocumentReferences] No userId, returning ready');
-    return this.ready();
-  }
-
-  const user = await Meteor.users.findOneAsync(this.userId);
-  if (!user || !hasHealthcareRole(get(user, 'roles', []))) {
-    console.log('[radiology.DocumentReferences] User lacks healthcare role, returning ready');
-    return this.ready();
-  }
-
-  const pubOptions = {
-    limit: Math.min(get(options, 'limit', defaultLimit), defaultLimit),
-    sort: get(options, 'sort', { date: -1 })
-  };
-
-  console.log('[radiology.DocumentReferences] Publishing for user:', this.userId);
-  return DocumentReferences.find(query, pubOptions);
+  return await publishForStaff(this, 'radiology.DocumentReferences', DocumentReferences, query, options, { date: -1 });
 });
 
 // -----------------------------------------------------------------------------
@@ -123,24 +98,7 @@ Meteor.publish('radiology.ServiceRequests', async function(query = {}, options =
   check(query, Match.Maybe(Object));
   check(options, Match.Maybe(Object));
 
-  if (!this.userId) {
-    console.log('[radiology.ServiceRequests] No userId, returning ready');
-    return this.ready();
-  }
-
-  const user = await Meteor.users.findOneAsync(this.userId);
-  if (!user || !hasHealthcareRole(get(user, 'roles', []))) {
-    console.log('[radiology.ServiceRequests] User lacks healthcare role, returning ready');
-    return this.ready();
-  }
-
-  const pubOptions = {
-    limit: Math.min(get(options, 'limit', defaultLimit), defaultLimit),
-    sort: get(options, 'sort', { authoredOn: -1 })
-  };
-
-  console.log('[radiology.ServiceRequests] Publishing for user:', this.userId);
-  return ServiceRequests.find(query, pubOptions);
+  return await publishForStaff(this, 'radiology.ServiceRequests', ServiceRequests, query, options, { authoredOn: -1 });
 });
 
 console.log('[radiology-workflow] Publications registered');

@@ -10,7 +10,10 @@ import XLSX from 'xlsx';
 // (bstr, name) / (ab, name) / (html) order preserved via positionalParams.
 // phi:true — the uploaded spreadsheets may contain patient data. Uses the
 // global Meteor.ServerMethods per the npmPackages exemplar.
+// allow:'authenticated' — these only parse what the caller sent and return it;
+// nothing is read from or written to the database.
 Meteor.ServerMethods.define('dataImporter.readXlsxBinary', {
+  allow: 'authenticated',
   description: 'Parse a binary-string spreadsheet upload into an XLSX workbook object',
   aliases: ['uploadS'],
   phi: true,
@@ -31,6 +34,7 @@ Meteor.ServerMethods.define('dataImporter.readXlsxBinary', {
 });
 
 Meteor.ServerMethods.define('dataImporter.readXlsxArray', {
+  allow: 'authenticated',
   description: 'Parse a Uint8Array spreadsheet upload into an XLSX workbook object',
   aliases: ['uploadU'],
   phi: true,
@@ -50,6 +54,7 @@ Meteor.ServerMethods.define('dataImporter.readXlsxArray', {
 });
 
 Meteor.ServerMethods.define('dataImporter.downloadXlsx', {
+  allow: 'authenticated',
   description: 'Parse HTML into an XLSX workbook, or generate a sample workbook when none is provided',
   aliases: ['download'],
   phi: true,

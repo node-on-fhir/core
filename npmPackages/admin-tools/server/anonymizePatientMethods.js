@@ -4,6 +4,7 @@ import { Meteor } from 'meteor/meteor';
 import { check, Match } from 'meteor/check';
 import { get, cloneDeep } from 'lodash';
 import { Random } from 'meteor/random';
+import { methodAccess } from './methodAccess.js';
 import { PATIENT_COMPARTMENT_MAP, buildPatientQuery } from '../lib/PatientCompartmentMapper';
 import { Anonymizer } from '../lib/Anonymizer';
 
@@ -16,6 +17,7 @@ const log = (Meteor.Logger ? Meteor.Logger.for('anonymizePatientMethods') : cons
 // body: it must fire regardless of auth. phi:true — patient data flows.
 
 Meteor.ServerMethods.define('adminTools.anonymizePatient.search', {
+  allow: 'admin',
   description: 'Search patients by name, MRN, or _id for anonymization selection',
   phi: true,
   positionalParams: ['searchTerm'],
@@ -39,7 +41,7 @@ Meteor.ServerMethods.define('adminTools.anonymizePatient.search', {
       return [];
     }
 
-    const regexPattern = { $regex: trimmed, $options: 'i' };
+    const regexPattern = { $regex: methodAccess().escapeRegExp(trimmed), $options: 'i' };
     const query = {
       $or: [
         { _id: trimmed },
@@ -78,6 +80,7 @@ Meteor.ServerMethods.define('adminTools.anonymizePatient.search', {
  * Does not modify any data.
  */
 Meteor.ServerMethods.define('adminTools.anonymizePatient.dryRun', {
+  allow: 'admin',
   description: 'Preview PHI detection and before/after anonymization without modifying data',
   phi: true,
   positionalParams: ['patientId'],
@@ -210,6 +213,7 @@ Meteor.ServerMethods.define('adminTools.anonymizePatient.dryRun', {
  * write back entire documents via updateAsync().
  */
 Meteor.ServerMethods.define('adminTools.anonymizePatient.execute', {
+  allow: 'admin',
   description: 'De-identify a patient and all linked resources via HIPAA Safe Harbor',
   phi: true,
   positionalParams: ['patientId', 'options'],

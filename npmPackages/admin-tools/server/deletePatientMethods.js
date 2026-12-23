@@ -3,6 +3,7 @@
 import { Meteor } from 'meteor/meteor';
 import { check } from 'meteor/check';
 import { get } from 'lodash';
+import { methodAccess } from './methodAccess.js';
 import { Random } from 'meteor/random';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('deletePatientMethods') : console);
@@ -126,6 +127,7 @@ async function scanGridfsBuckets(mongoId, fhirId) {
 // handler body: it must fire regardless of auth. phi:true — patient data flows.
 
 Meteor.ServerMethods.define('adminTools.deletePatient.search', {
+  allow: 'admin',
   description: 'Search patients by name, MRN, or _id for deletion selection',
   phi: true,
   positionalParams: ['searchTerm'],
@@ -150,7 +152,7 @@ Meteor.ServerMethods.define('adminTools.deletePatient.search', {
     }
 
     // Build $or query: match _id exactly, or name fields by regex
-    const regexPattern = { $regex: trimmed, $options: 'i' };
+    const regexPattern = { $regex: methodAccess().escapeRegExp(trimmed), $options: 'i' };
     const query = {
       $or: [
         { _id: trimmed },
@@ -189,6 +191,7 @@ Meteor.ServerMethods.define('adminTools.deletePatient.search', {
  * Dry-run: counts all linked resources without deleting anything
  */
 Meteor.ServerMethods.define('adminTools.deletePatient.dryRun', {
+  allow: 'admin',
   description: 'Count all resources linked to a patient without deleting anything',
   phi: true,
   positionalParams: ['patientId'],
@@ -274,6 +277,7 @@ Meteor.ServerMethods.define('adminTools.deletePatient.dryRun', {
  * Writes a FHIR R4 AuditEvent after deletion.
  */
 Meteor.ServerMethods.define('adminTools.deletePatient.execute', {
+  allow: 'admin',
   description: 'Cascade-delete a patient and every linked resource across the compartment',
   phi: true,
   positionalParams: ['patientId'],
