@@ -17,9 +17,6 @@ export const AuthMiddleware = {
       case 'traditional':
         this.setupTraditionalAuth();
         break;
-      case 'vpn':
-        this.setupVPNAuth();
-        break;
       case 'anonymous':
         this.setupAnonymousAuth();
         break;
@@ -46,17 +43,6 @@ export const AuthMiddleware = {
     // Traditional auth uses Meteor's built-in DDP authentication
     // No additional middleware needed
     console.log('Traditional authentication mode active');
-  },
-
-  // VPN-based authentication (trust network layer)
-  setupVPNAuth() {
-    // The proxy's identity headers are handled in one place,
-    // imports/startup/server/middleware-vpn.js, which believes them only on a
-    // request that carries the secret shared with the proxy. This used to be
-    // a second copy that believed x-vpn-user / x-remote-user from any request
-    // whose x-forwarded-for started with a configured prefix; both are set by
-    // whoever sends the request (security sweep 2026-12-22, H-5).
-    console.log('VPN authentication mode active (identity headers handled by middleware-vpn.js)');
   },
 
   setupAnonymousAuth() {
@@ -210,7 +196,6 @@ export const AuthMiddleware = {
 
         // Add auth info
         if (req.userId) logData.userId = req.userId;
-        if (req.vpnUser) logData.vpnUser = req.vpnUser;
         if (req.anonymousId) logData.anonymousId = req.anonymousId;
 
         // Log request if enabled

@@ -81,7 +81,6 @@
     "test:backup-code-rules": "node --test tests/unit/server/lib/backupCodeRules.test.mjs",
     "test:consent-access": "node --test tests/unit/server/lib/consentAccessRules.test.mjs",
     "test:share-rules": "node --test tests/unit/server/lib/shareRules.test.mjs",
-    "test:vpn-trust": "node --test tests/unit/server/lib/vpnTrustRules.test.mjs",
     "test:write-sanitization": "node --test tests/unit/server/lib/writeSanitization.test.mjs",
     "test:image-generation": "node --test tests/unit/server/lib/portraitPrompt.test.mjs tests/unit/server/lib/portraitHistory.test.mjs",
     "test:secure-config": "node --test tests/unit/server/lib/assertSecureConfig.test.mjs",
