@@ -32,6 +32,7 @@ import './rpcTestFixtures.js';
 import './imageGenerationTestFixtures.js';
 import './accessControlTestFixtures.js';
 import './storedSecretsTestFixtures.js';
+import './accessPolicyTestFixtures.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('rpcSetup') : console);
 log.info('ServerMethods registry initialized', { discover: 'rpc.discover' });
