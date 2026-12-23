@@ -233,6 +233,9 @@ const ServerMethods = {
             userId: this.userId || null,
             scopes: [],
             transport: 'ddp',
+            // No connection means server code made the call (Meteor.callAsync
+            // outside any client-initiated method), not a remote client.
+            inProcess: !this.connection,
             ip: get(this, 'connection.clientAddress'),
             userAgent: get(this, 'connection.httpHeaders.user-agent')
           };
