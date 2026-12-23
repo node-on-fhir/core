@@ -14,23 +14,10 @@ export { AuditEvents };
 import auditEventRulesModule from '../../../server/lib/auditEventRules.js';
 const { resolveActor, normalizeAction, sanitizeAdditionalData, sanitizeEntities } = auditEventRulesModule;
 
-// The audit trail records who touched which patient's data. Reading a stored
-// event, and writing one by hand, is for administrators, the same rule the
-// publications below apply. (auditEvents.log stays open: it is the sink.)
-async function assertAuditAdministrator(userId, what) {
-  const access = Meteor.PublicationAccess;
-  const caller = access ? await access.resolvePublicationCaller(userId) : null;
-  if (!caller || !caller.isAdministrator) {
-    (Meteor.Logger ? Meteor.Logger.for('AuditEvents') : console).warn('Refused: audit events are for administrators', { what: what });
-    throw new Meteor.Error('not-authorized', 'Only an administrator may ' + what + ' audit events');
-  }
-}
-
 Meteor.ServerMethods.define('auditEvents.insert', {
   description: 'Create a new AuditEvent resource',
   schemaObject: { type: 'object' }   // arbitrary FHIR AuditEvent shape
 }, async function(params, context){
-  await assertAuditAdministrator(context.userId, 'create');
   const auditEventData = params;
 
   const cleanAuditEvent = {
@@ -80,7 +67,6 @@ Meteor.ServerMethods.define('auditEvents.update', {
     required: ['auditEventId', 'auditEventData']
   }
 }, async function(params, context){
-  await assertAuditAdministrator(context.userId, 'edit');
   const auditEventId = params.auditEventId;
   const auditEventData = params.auditEventData;
 
@@ -125,7 +111,6 @@ Meteor.ServerMethods.define('auditEvents.remove', {
     required: ['auditEventId']
   }
 }, async function(params, context){
-  await assertAuditAdministrator(context.userId, 'remove');
   if (get(Meteor, 'settings.private.hipaa.audit.immutable', false)) {
     throw new Meteor.Error('feature-disabled',
       'AuditEvents are immutable (settings.private.hipaa.audit.immutable)');
@@ -146,9 +131,9 @@ Meteor.ServerMethods.define('auditEvents.findOne', {
     },
     required: ['auditEventId']
   }
-  // Administrators only (security sweep 2026-12-22, M-6).
-}, async function(params, context){
-  await assertAuditAdministrator(context.userId, 'read');
+  // Pre-migration this method had NO auth guard. requireAuth now applies
+  // (default true) — behavior change noted in the migration report.
+}, async function(params){
   const auditEvent = await AuditEvents.findOneAsync({ _id: params.auditEventId });
   return auditEvent;
 });

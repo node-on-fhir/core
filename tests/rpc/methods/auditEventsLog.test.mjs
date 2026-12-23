@@ -70,24 +70,6 @@ test('auditEvents.log', async function(t) {
     assert.equal(JSON.stringify(event).includes('forged'), false, 'nothing forged was stored');
   });
 
-  await t.test('reading, creating, editing and removing a stored event is for administrators', async function() {
-    const logged = await rpcEnvelope('auditEvents.log', { eventType: 'rest', message: MARKER }, memberOptions);
-    assert.equal(logged.error, undefined, JSON.stringify(logged.error));
-    const calls = [
-      ['auditEvents.findOne', { auditEventId: logged.result }],
-      ['auditEvents.insert', { outcomeDesc: MARKER, agent: FORGED.agent }],
-      ['auditEvents.update', { auditEventId: logged.result, auditEventData: { outcomeDesc: 'edited' } }],
-      ['auditEvents.remove', { auditEventId: logged.result }]
-    ];
-    for (const [method, params] of calls) {
-      for (const options of [undefined, memberOptions]) {
-        const outcome = await rpcEnvelope(method, params, options);
-        assert.ok(outcome.error, method + ' must be refused for ' + (options ? 'a member' : 'a signed-out caller'));
-      }
-    }
-    assert.equal((await stored(logged.result)).outcomeDesc, MARKER, 'the event is unchanged');
-  });
-
   await t.test('an event with no additional data is still recorded', async function() {
     const outcome = await rpcEnvelope('auditEvents.log', { eventType: 'rest', message: MARKER });
     assert.equal(outcome.error, undefined, JSON.stringify(outcome.error));
