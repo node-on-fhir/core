@@ -15,10 +15,16 @@
 //                     locked: true makes settings packs ignored.
 //
 // Every departure from "core alone" is a warning for the boot log, and any
-// pack after core that raises a role's confidentiality ceiling on a directory
-// resource (or grants one where the role had none) is listed in
-// summary.widened: those labels keep sensitive locations out of sight. An
-// entry's unlimited flag is true when the new ceiling is "no ceiling".
+// pack after core that raises a role's confidentiality ceiling on ANY resource
+// type (or grants one where the role had none) is listed in summary.widened.
+// An entry's directory flag is true for the six directory resource types,
+// whose labels keep sensitive locations out of sight; its unlimited flag is
+// true when the new ceiling is "no ceiling". Every settings pack that is
+// applied is warned, with how many grants it added (and, for a replace, how
+// many it removed). A core pack that yields no grants is warned.
+//
+// summary.errors lists what the spec calls an error rather than a warning (a
+// zIndex tie between packages); each is also in warnings.
 //
 // Nothing fails quietly:
 //   - a package pack's locked, when given, must be true or false; anything
@@ -71,14 +77,11 @@ function rank(code) {
   return code === null || code === undefined ? LABEL_CODES.length : LABEL_CODES.indexOf(code);
 }
 
-// The highest ceiling each role holds on each directory resource.
-function directoryCeilings(grants) {
+// The highest ceiling each role holds on each resource type.
+function ceilingsOf(grants) {
   // Keyed by an encoded [role, resource] pair; role and resource stay separate values.
   const ceilings = new Map();
   grants.forEach(function(grant) {
-    if (!DIRECTORY_RESOURCES.includes(grant.resource)) {
-      return;
-    }
     const key = JSON.stringify([grant.role, grant.resource]);
     if (!ceilings.has(key) || rank(grant.maxConfidentiality) > rank(ceilings.get(key).ceiling)) {
       ceilings.set(key, { role: grant.role, resource: grant.resource, ceiling: grant.maxConfidentiality });
@@ -92,7 +95,7 @@ function resolvePacks(input) {
   const summary = {
     packs: [], owner: 'core', mode: 'extend', locked: false, consents: 0, grants: 0, roles: [],
     settingsPacksApplied: [], ignoredSettingsPacks: [], ignoredPackagePacks: [], malformedPackagePacks: 0,
-    replacedBy: null, widened: []
+    replacedBy: null, widened: [], errors: []
   };
   let grants = [];
 
@@ -110,10 +113,13 @@ function resolvePacks(input) {
     return converted;
   }
 
+  // Applies a pack; returns { added, removed } grant counts.
   function apply(pack, label, fromCore) {
-    const before = directoryCeilings(grants);
+    const before = ceilingsOf(grants);
     const converted = grantsOf(pack, label);
+    const counts = { added: converted.length, removed: 0 };
     if (!fromCore && pack.mode === 'replace') {
+      counts.removed = grants.length;
       warnings.push('Pack "' + label + '" replaced every pack before it (' + summary.packs.join(', ') + ')');
       grants = converted;
       summary.packs = [label];
@@ -123,9 +129,9 @@ function resolvePacks(input) {
       summary.packs.push(label);
     }
     if (fromCore) {
-      return;
+      return counts;
     }
-    const after = directoryCeilings(grants);
+    const after = ceilingsOf(grants);
     after.forEach(function(entry, key) {
       const prior = before.get(key);
       const had = prior !== undefined;
@@ -134,11 +140,18 @@ function resolvePacks(input) {
         const to = unlimited ? null : entry.ceiling;
         const from = had ? prior.ceiling : null;
         const fromText = !had ? 'none' : (from === null || from === undefined ? 'no ceiling' : from);
-        summary.widened.push({ role: entry.role, resource: entry.resource, from: from, to: to, unlimited: unlimited, by: label });
-        warnings.push('Pack "' + label + '" widens what role "' + entry.role + '" may see of ' + entry.resource +
+        const directory = DIRECTORY_RESOURCES.includes(entry.resource);
+        summary.widened.push({ role: entry.role, resource: entry.resource, from: from, to: to, unlimited: unlimited, by: label, directory: directory });
+        const what = directory ? 'may see of ' + entry.resource : 'may reach of the ' + entry.resource + ' resource type';
+        warnings.push('Pack "' + label + '" widens what role "' + entry.role + '" ' + what +
           ' (confidentiality ceiling ' + fromText + ' -> ' + (unlimited ? 'no ceiling' : to) + ')');
       }
     });
+    return counts;
+  }
+
+  function grantCount(count) {
+    return count + (count === 1 ? ' grant' : ' grants');
   }
 
   const coreCheck = validatePack(input && input.core, 'core');
@@ -147,6 +160,9 @@ function resolvePacks(input) {
   } else {
     warnings.push('The core pack is malformed and was not loaded: ' + coreCheck.problems.join('; '));
   }
+  if (grants.length === 0) {
+    warnings.push('The core pack yields no grants: every role is refused unless a later pack grants it');
+  }
 
   // One package owns policy.
   const packagePacks = [];
@@ -154,7 +170,10 @@ function resolvePacks(input) {
     const check = validatePack(pack, 'package');
     if (!check.ok) {
       summary.malformedPackagePacks += 1;
-      warnings.push('A package pack was dropped: ' + check.problems.join('; '));
+      const named = pack && typeof pack === 'object' ? pack : {};
+      const who = (typeof named.name === 'string' ? ' "' + named.name + '"' : '') +
+        (typeof named.package === 'string' ? ' from package ' + named.package : '');
+      warnings.push('A package pack' + who + ' was dropped: ' + check.problems.join('; '));
     } else if (packagePacks.some(function(seen) { return seen.package === pack.package; })) {
       warnings.push('Pack "' + pack.name + '" from package ' + pack.package + ' is a duplicate of an earlier pack from that package and was dropped');
     } else {
@@ -170,8 +189,10 @@ function resolvePacks(input) {
   const owner = packagePacks[0] || null;
   if (packagePacks.length > 1) {
     if (packagePacks[1].zIndex === packagePacks[0].zIndex) {
-      warnings.push('zIndex tie between packages ' + packagePacks[0].package + ' and ' + packagePacks[1].package +
-        '; ' + packagePacks[0].package + ' supplies the access policy (decided by name)');
+      const tie = 'zIndex tie between packages ' + packagePacks[0].package + ' and ' + packagePacks[1].package +
+        '; ' + packagePacks[0].package + ' supplies the access policy (decided by name)';
+      warnings.push(tie);
+      summary.errors.push(tie);
     }
     packagePacks.slice(1).forEach(function(pack) {
       summary.ignoredPackagePacks.push(pack.name);
@@ -207,10 +228,11 @@ function resolvePacks(input) {
       warnings.push('Settings pack "' + pack.name + '" was ignored: the pack from ' + summary.owner + ' is locked');
       return;
     }
-    if (owner) {
-      warnings.push('The settings pack "' + pack.name + '" is modifying the access policy supplied by package ' + summary.owner);
-    }
-    apply(pack, pack.name, false);
+    const counts = apply(pack, pack.name, false);
+    const countText = ' (adds ' + grantCount(counts.added) +
+      (pack.mode === 'replace' ? ', removes ' + grantCount(counts.removed) : '') + ')';
+    warnings.push('The settings pack "' + pack.name + '" is modifying the access policy' +
+      (owner ? ' supplied by package ' + summary.owner : '') + countText);
     summary.settingsPacksApplied.push(pack.name);
   });
 
