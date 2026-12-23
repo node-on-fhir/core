@@ -19,11 +19,15 @@ function getProcedures() {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('procedures.create', {
+  allow: 'clinician',
   description: 'Create a new FHIR Procedure record with version metadata',
   aliases: ['createProcedure'],
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary Procedure payload
 }, async function(params, context) {
+  const patientId = Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   const procedureData = params;
 
   // Add metadata
@@ -53,6 +57,7 @@ Meteor.ServerMethods.define('procedures.create', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('procedures.update', {
+  allow: 'clinician',
   description: 'Update an existing Procedure record and bump its version',
   aliases: ['updateProcedure'],
   phi: true,
@@ -73,6 +78,7 @@ Meteor.ServerMethods.define('procedures.update', {
   if (!existingProcedure) {
     throw new Meteor.Error('not-found', 'Procedure not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingProcedure);
 
   // Update metadata
   const updatedProcedure = {
@@ -104,6 +110,7 @@ Meteor.ServerMethods.define('procedures.update', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('procedures.remove', {
+  allow: 'clinician',
   description: 'Remove a Procedure record by MongoDB _id',
   aliases: ['removeProcedure'],
   phi: true,
@@ -123,6 +130,7 @@ Meteor.ServerMethods.define('procedures.remove', {
   if (!existingProcedure) {
     throw new Meteor.Error('not-found', 'Procedure not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingProcedure);
 
   // Remove the procedure
   const result = await Procedures.removeAsync({ _id: procedureId });
@@ -139,6 +147,7 @@ Meteor.ServerMethods.define('procedures.remove', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('procedures.get', {
+  allow: 'clinician',
   description: 'Fetch a single Procedure record by MongoDB _id',
   phi: true,
   positionalParams: ['procedureId'],
@@ -164,6 +173,7 @@ Meteor.ServerMethods.define('procedures.get', {
   if (!procedure) {
     throw new Meteor.Error('not-found', 'Procedure not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, procedure);
 
   return procedure;
 });

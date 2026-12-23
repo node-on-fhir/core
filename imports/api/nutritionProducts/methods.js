@@ -6,6 +6,12 @@ import moment from 'moment';
 
 // Import to ensure schema is loaded, but we'll use the global collection
 import '/imports/lib/schemas/SimpleSchemas/NutritionProducts';
+import MethodAccess from '/server/rpc/methodAccess.js';
+
+// NutritionProduct is a definitional product CATALOG (status/code/category/
+// manufacturer/description) with no patient link — not PHI. Reads are gated to
+// authenticated users; catalog writes (create/update/remove) to administrators
+// (CareCommons hardening 2026-12-23).
 
 // Get the correct NutritionProducts collection reference
 function getNutritionProducts() {
@@ -21,6 +27,7 @@ function getNutritionProducts() {
 // 'nutritionProducts.insert' was a thin delegating wrapper around create —
 // preserved as an alias rather than a second define.
 Meteor.ServerMethods.define('nutritionProducts.create', {
+  allow: 'admin',
   description: 'Create a new NutritionProduct catalog entry from form fields',
   aliases: ['nutritionProducts.insert'],
   phi: false,
@@ -121,6 +128,7 @@ Meteor.ServerMethods.define('nutritionProducts.create', {
 });
 
 Meteor.ServerMethods.define('nutritionProducts.update', {
+  allow: 'admin',
   description: 'Update fields of an existing NutritionProduct catalog entry',
   phi: false,
   positionalParams: ['nutritionProductId', 'nutritionProductData'],
@@ -232,6 +240,7 @@ Meteor.ServerMethods.define('nutritionProducts.update', {
 // 'nutritionProducts.findOne' was a thin delegating wrapper around get —
 // preserved as an alias rather than a second define.
 Meteor.ServerMethods.define('nutritionProducts.get', {
+  allow: 'authenticated',
   description: 'Fetch a single NutritionProduct catalog entry by its MongoDB _id',
   aliases: ['nutritionProducts.findOne'],
   phi: false,
@@ -260,6 +269,7 @@ Meteor.ServerMethods.define('nutritionProducts.get', {
 });
 
 Meteor.ServerMethods.define('nutritionProducts.remove', {
+  allow: 'admin',
   description: 'Delete a NutritionProduct catalog entry by its MongoDB _id',
   phi: false,
   positionalParams: ['nutritionProductId'],
@@ -291,6 +301,7 @@ Meteor.ServerMethods.define('nutritionProducts.remove', {
 });
 
 Meteor.ServerMethods.define('nutritionProducts.search', {
+  allow: 'authenticated',
   description: 'Search NutritionProduct catalog entries by name, status, and category',
   phi: false,
   schemaObject: { type: 'object' }   // params IS the legacy searchOptions object
@@ -298,6 +309,9 @@ Meteor.ServerMethods.define('nutritionProducts.search', {
   const searchOptions = params || {};
 
   const NutritionProducts = getNutritionProducts();
+  // Reject operator injection in the client-supplied selector before the server
+  // layers on its own ($regex) query terms below.
+  MethodAccess.assertNoOperators(get(searchOptions, 'query'), 'query');
   const { query = {}, options = {} } = searchOptions;
 
   // Add any necessary query transformations here

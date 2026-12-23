@@ -5,12 +5,17 @@ import { get } from 'lodash';
 import { Random } from 'meteor/random';
 
 import { NutritionIntakes } from '/imports/lib/schemas/SimpleSchemas/NutritionIntakes';
+import MethodAccess from '/server/rpc/methodAccess.js';
 
 Meteor.ServerMethods.define('nutritionIntakes.create', {
+  allow: 'clinician',
   description: 'Create a new NutritionIntake resource for a patient',
   phi: true,
   schemaObject: { type: 'object' }   // params IS the NutritionIntake resource
 }, async function(params, context){
+  MethodAccess.assertNoOperators(params, 'nutritionIntake');
+  await MethodAccess.requirePatientAccess(context, MethodAccess.patientIdOfRecord(params));
+
   // Clean the data
   const cleanNutritionIntake = {
     ...params,
@@ -83,6 +88,7 @@ Meteor.ServerMethods.define('nutritionIntakes.create', {
 });
 
 Meteor.ServerMethods.define('nutritionIntakes.update', {
+  allow: 'clinician',
   description: 'Replace fields of an existing NutritionIntake resource',
   phi: true,
   positionalParams: ['nutritionIntakeId', 'nutritionIntakeData'],
@@ -97,6 +103,10 @@ Meteor.ServerMethods.define('nutritionIntakes.update', {
 }, async function(params, context){
   const nutritionIntakeId = params.nutritionIntakeId;
   const nutritionIntakeData = params.nutritionIntakeData;
+
+  const existing = await NutritionIntakes.findOneAsync({ _id: nutritionIntakeId });
+  await MethodAccess.requireRecordAccess(context, existing);
+  MethodAccess.assertNoOperators(nutritionIntakeData, 'nutritionIntakeData');
 
   // Clean the data
   const cleanNutritionIntake = {
@@ -126,6 +136,7 @@ Meteor.ServerMethods.define('nutritionIntakes.update', {
 });
 
 Meteor.ServerMethods.define('nutritionIntakes.remove', {
+  allow: 'clinician',
   description: 'Delete a NutritionIntake resource by its MongoDB _id',
   phi: true,
   positionalParams: ['nutritionIntakeId'],
@@ -136,6 +147,8 @@ Meteor.ServerMethods.define('nutritionIntakes.remove', {
   }
 }, async function(params, context){
   try {
+    const existing = await NutritionIntakes.findOneAsync({ _id: params.nutritionIntakeId });
+    await MethodAccess.requireRecordAccess(context, existing);
     const result = await NutritionIntakes.removeAsync({ _id: params.nutritionIntakeId });
     context.log.info('Removed nutrition intake', { _id: params.nutritionIntakeId, result: result });
     return result;
@@ -148,6 +161,7 @@ Meteor.ServerMethods.define('nutritionIntakes.remove', {
 // Pre-migration this method had NO auth guard (latent bug — it returns
 // patient-scoped intake data). requireAuth now applies (default true).
 Meteor.ServerMethods.define('nutritionIntakes.get', {
+  allow: 'clinician',
   description: 'Fetch a single NutritionIntake by its MongoDB _id',
   phi: true,
   positionalParams: ['nutritionIntakeId'],
@@ -162,6 +176,7 @@ Meteor.ServerMethods.define('nutritionIntakes.get', {
     if (!nutritionIntake) {
       throw new Meteor.Error('not-found', 'Nutrition intake not found');
     }
+    await MethodAccess.requireRecordAccess(context, nutritionIntake);
     context.log.info('Retrieved nutrition intake', { _id: params.nutritionIntakeId });
     return nutritionIntake;
   } catch (error) {
@@ -173,10 +188,14 @@ Meteor.ServerMethods.define('nutritionIntakes.get', {
 // Pre-migration this method had NO auth guard. requireAuth now applies
 // (default true) — it only returns an aggregate count, but stays gated.
 Meteor.ServerMethods.define('nutritionIntakes.count', {
+  allow: 'clinician',
+  phi: true,
   description: 'Count the NutritionIntake records in the database'
 }, async function(params, context){
   try {
-    const count = await NutritionIntakes.find().countAsync();
+    const caller = await MethodAccess.resolveCaller(context);
+    const selector = MethodAccess.patientScopedSelector(caller, null, {});
+    const count = await NutritionIntakes.find(selector).countAsync();
     context.log.info('NutritionIntakes count', { count: count });
     return count;
   } catch (error) {
@@ -188,11 +207,14 @@ Meteor.ServerMethods.define('nutritionIntakes.count', {
 // Pre-migration this method had NO auth guard (latent bug — it returns ALL
 // patients' intake records). requireAuth now applies (default true).
 Meteor.ServerMethods.define('nutritionIntakes.findAll', {
+  allow: 'clinician',
   description: 'Fetch every NutritionIntake record in the database',
   phi: true
 }, async function(params, context){
   try {
-    const records = await NutritionIntakes.find({}).fetchAsync();
+    const caller = await MethodAccess.resolveCaller(context);
+    const selector = MethodAccess.patientScopedSelector(caller, null, {});
+    const records = await NutritionIntakes.find(selector).fetchAsync();
     context.log.info('NutritionIntakes findAll', { count: records.length });
     return records;
   } catch (error) {

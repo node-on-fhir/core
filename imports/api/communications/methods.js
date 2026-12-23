@@ -115,6 +115,10 @@ async function fetchScoped(filter, options, caller) {
 
 if (Meteor.isServer) {
   Meteor.ServerMethods.define('communications.insert', {
+    // Internally bound by communicationAccessRules (mayWriteCommunication),
+    // which permits a patient account to file messages about its own record —
+    // so 'authenticated', not 'clinician', preserves that.
+    allow: 'authenticated',
     description: 'Create a Communication. A patient account may only file messages about its own patient record.',
     phi: true,
     schemaObject: {
@@ -143,6 +147,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.update', {
+    allow: 'authenticated',   // bound internally by mayWriteCommunication (patient self-access preserved)
     description: 'Update fields of a Communication the caller may write.',
     phi: true,
     schemaObject: {
@@ -181,6 +186,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.removeById', {
+    allow: 'authenticated',   // bound internally by mayWriteCommunication (patient self-access preserved)
     description: 'Delete a Communication the caller may write.',
     phi: true,
     schemaObject: {
@@ -203,6 +209,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.get', {
+    allow: 'authenticated',   // bound internally by mayReadCommunication (patient self-access preserved)
     description: 'Fetch one Communication the caller may read.',
     phi: true,
     schemaObject: {
@@ -222,6 +229,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.search', {
+    allow: 'authenticated',   // bound internally by scopeQuery/buildSearchFilter (patient self-access preserved)
     description: 'Search the Communications the caller may read by status, category, subject, sender or recipient (newest first, at most 100).',
     phi: true,
     schemaObject: {
@@ -244,6 +252,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.createInterventionApproval', {
+    allow: 'authenticated',   // bound internally by mayWriteCommunication (patient self-access preserved)
     description: 'Create an intervention-approval Communication addressed to the Chief Medical Officer',
     aliases: ['createInterventionApprovalCommunication'],
     phi: true,
@@ -269,6 +278,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.testChiefMedicalOfficerSettings', {
+    allow: 'clinician',   // internal hasFullAccess(caller) gate already limits to clinicians/admins
     description: 'Return the configured Chief Medical Officer reference from server settings (clinicians and administrators)'
   }, async function(params, context){
     const caller = await resolveCaller(context.userId);
@@ -279,6 +289,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.countByStatus', {
+    allow: 'authenticated',   // bound internally by scopeQuery (patient self-access preserved)
     description: 'Count the Communications the caller may read, optionally filtered by status',
     positionalParams: ['status'],
     schemaObject: {
@@ -294,6 +305,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.findBySender', {
+    allow: 'authenticated',   // bound internally by scopeQuery (patient self-access preserved)
     description: 'Find the Communications the caller may read that were sent by a given sender reference',
     phi: true,
     positionalParams: ['senderReference'],
@@ -310,6 +322,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.findByRecipient', {
+    allow: 'authenticated',   // bound internally by scopeQuery (patient self-access preserved)
     description: 'Find the Communications the caller may read that were received by a given recipient reference',
     phi: true,
     positionalParams: ['recipientReference'],
@@ -326,6 +339,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.findBySubject', {
+    allow: 'authenticated',   // bound internally by scopeQuery (patient self-access preserved)
     description: 'Find the Communications the caller may read about a given subject reference',
     phi: true,
     positionalParams: ['subjectReference'],
@@ -342,6 +356,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.findConversation', {
+    allow: 'authenticated',   // bound internally by scopeQuery (patient self-access preserved)
     description: 'Fetch the Communications the caller may read that belong to a conversation, sorted by receipt time',
     phi: true,
     positionalParams: ['conversationId', 'sortOrder'],
@@ -363,6 +378,7 @@ if (Meteor.isServer) {
   });
 
   Meteor.ServerMethods.define('communications.getRecentAlerts', {
+    allow: 'authenticated',   // bound internally by scopeQuery (patient self-access preserved)
     description: 'Find recent alert or urgent Communications the caller may read, within a lookback window',
     phi: true,
     positionalParams: ['recipientReference', 'hoursBack'],

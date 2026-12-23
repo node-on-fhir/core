@@ -255,6 +255,7 @@ Meteor.ServerMethods.define('importRuns.checkFlushSetting', {
 });
 
 Meteor.ServerMethods.define('importRuns.flush', {
+  allow: 'admin',
   description: 'Delete every resource and GridFS file created by an import run (settings-gated)',
   phi: true,
   positionalParams: ['importRunId'],

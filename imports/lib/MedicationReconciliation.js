@@ -158,6 +158,7 @@ export function reconcileAllMedications() {
 // mutate the Medications collection); requireAuth now applies (default true).
 if (Meteor.isServer) {
   ServerMethods.define('medications.reconcile', {
+    allow: 'clinician',
     description: 'Reconcile unique Medication resources from MedicationAdministrations and MedicationRequests, optionally scoped to a patient',
     phi: true,
     positionalParams: ['patientId'],
@@ -166,10 +167,18 @@ if (Meteor.isServer) {
       properties: { patientId: { type: ['string', 'null'] } }
     }
   }, async function(params, context){
-    return reconcileMedications(get(params, 'patientId', null));
+    const patientId = get(params, 'patientId', null);
+    if (patientId) {
+      await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+    } else {
+      // No patient id => reconcile across every patient; restrict to admins.
+      await Meteor.MethodAccess.requireAdmin(context, 'Reconciling medications across all patients');
+    }
+    return reconcileMedications(patientId);
   });
 
   ServerMethods.define('medications.reconcileForPatient', {
+    allow: 'clinician',
     description: 'Reconcile Medication resources for a specific patient',
     phi: true,
     positionalParams: ['patientId'],
@@ -179,10 +188,15 @@ if (Meteor.isServer) {
       required: ['patientId']
     }
   }, async function(params, context){
-    return reconcileMedicationsForPatient(get(params, 'patientId'));
+    const patientId = get(params, 'patientId');
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+    return reconcileMedicationsForPatient(patientId);
   });
 
+  // Cross-patient, system-wide reconcile: no single-patient context, so gated
+  // to administrators (CareCommons hardening 2026-12-23).
   ServerMethods.define('medications.reconcileAll', {
+    allow: 'admin',
     description: 'Reconcile Medication resources across all patients in the system',
     phi: true
   }, async function(params, context){

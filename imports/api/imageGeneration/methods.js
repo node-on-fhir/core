@@ -61,6 +61,8 @@ async function resolvePortrait(documentReferenceId, userId) {
 }
 
 Meteor.ServerMethods.define('portraits.history', {
+  allow: 'clinician',
+  // Already patient-bound internally via resolvePatientForPhotoWrite(patientId).
   description: 'List a patient\'s past portraits, newest first, without image data.',
   phi: true,
   schemaObject: {
@@ -78,6 +80,8 @@ Meteor.ServerMethods.define('portraits.history', {
 });
 
 Meteor.ServerMethods.define('portraits.get', {
+  allow: 'clinician',
+  // Already patient-bound internally via resolvePortrait (resolvePatientForPhotoWrite).
   description: 'Return one past portrait including its image.',
   phi: true,
   schemaObject: {
@@ -93,6 +97,8 @@ Meteor.ServerMethods.define('portraits.get', {
 });
 
 Meteor.ServerMethods.define('portraits.restore', {
+  allow: 'clinician',
+  // Already patient-bound internally via resolvePortrait (resolvePatientForPhotoWrite).
   description: 'Make a past portrait the current photo again and record that in the history.',
   phi: true,
   schemaObject: {

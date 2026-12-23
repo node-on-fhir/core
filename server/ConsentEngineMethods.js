@@ -138,6 +138,7 @@ function assertAllowed(decision, action) {
 }
 
 ServerMethods.define('consents.save', {
+  allow: 'clinician',
   description: 'Insert a FHIR Consent resource into the Consents collection',
   aliases: ['saveConsent'],
   phi: true,   // patient consent records
@@ -159,6 +160,7 @@ ServerMethods.define('consents.save', {
 });
 
 ServerMethods.define('consents.revoke', {
+  allow: 'clinician',
   description: 'Remove a Consent record by its MongoDB _id (revocation)',
   aliases: ['revokeConsent'],
   phi: true,   // patient consent records

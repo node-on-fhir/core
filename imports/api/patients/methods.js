@@ -336,6 +336,7 @@ Meteor.ServerMethods.define('patients.update', {
 // also records a portrait history entry (DocumentReference) in the same call.
 // Only the account owner or an admin/sysadmin may write (photoAccess.js).
 Meteor.ServerMethods.define('patients.updatePhoto', {
+  allow: 'authenticated',
   description: 'Set or clear the photo on a Patient record; setting it also records a portrait history entry',
   phi: true,
   schemaObject: {
@@ -510,6 +511,7 @@ Meteor.ServerMethods.define('patients.findOrCreateAnonymous', {
 // Pre-migration this method required login (heavily used by tests AFTER the
 // alice login step) — requireAuth default (true) preserves that posture.
 Meteor.ServerMethods.define('patients.findOne', {
+  allow: 'clinician',
   description: 'Fetch a single Patient record by MongoDB _id',
   phi: true,
   positionalParams: ['patientId'],
@@ -520,6 +522,8 @@ Meteor.ServerMethods.define('patients.findOne', {
   }
 }, async function(params, context) {
   const patientId = params.patientId;
+  // The param IS the target Patient's id (looked up by _id below); bind to it.
+  await MethodAccess.requirePatientAccess(context, patientId);
 
   try {
     // IMPORTANT: Use _id only for lookups per CLAUDE.md anti-pattern guidelines

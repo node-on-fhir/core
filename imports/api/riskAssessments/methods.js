@@ -8,10 +8,16 @@ import { RiskAssessments } from '/imports/lib/schemas/SimpleSchemas/RiskAssessme
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('riskAssessments.insert', {
+  allow: 'clinician',
   description: 'Create a new FHIR RiskAssessment from whitelisted fields',
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary RiskAssessment payload; whitelisted field-by-field below
 }, async function(params, context) {
+  const patientId = typeof params.subject === 'string'
+    ? params.subject
+    : Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   const riskAssessmentData = params;
 
   context.log.info('[riskAssessments.insert] Creating risk assessment...');
@@ -159,6 +165,7 @@ Meteor.ServerMethods.define('riskAssessments.insert', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('riskAssessments.update', {
+  allow: 'clinician',
   description: 'Update an existing RiskAssessment with whitelisted fields',
   phi: true,
   positionalParams: ['riskAssessmentId', 'riskAssessmentData'],
@@ -177,6 +184,7 @@ Meteor.ServerMethods.define('riskAssessments.update', {
   if (!existing) {
     throw new Meteor.Error('not-found', 'Risk assessment not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existing);
 
   const updates = {
     status: get(riskAssessmentData, 'status', existing.status),
@@ -316,6 +324,7 @@ Meteor.ServerMethods.define('riskAssessments.update', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('riskAssessments.remove', {
+  allow: 'clinician',
   description: 'Remove a RiskAssessment by MongoDB _id',
   phi: true,
   positionalParams: ['riskAssessmentId'],
@@ -327,6 +336,10 @@ Meteor.ServerMethods.define('riskAssessments.remove', {
 }, async function(params, context) {
   const riskAssessmentId = params.riskAssessmentId;
 
+  // Resolve the target record first so access can be bound to its patient.
+  const existing = await RiskAssessments.findOneAsync({ _id: riskAssessmentId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existing);
+
   context.log.info('[riskAssessments.remove] Removing', { id: riskAssessmentId });
 
   const result = await RiskAssessments.removeAsync({ _id: riskAssessmentId });
@@ -337,6 +350,7 @@ Meteor.ServerMethods.define('riskAssessments.remove', {
 // guard (latent gap — it reads patient-scoped clinical data, and no pre-login
 // caller was found in the codebase). requireAuth now applies (default true).
 Meteor.ServerMethods.define('riskAssessments.findOne', {
+  allow: 'clinician',
   description: 'Fetch a single RiskAssessment by MongoDB _id',
   phi: true,
   positionalParams: ['riskAssessmentId'],
@@ -345,7 +359,8 @@ Meteor.ServerMethods.define('riskAssessments.findOne', {
     properties: { riskAssessmentId: { type: 'string' } },
     required: ['riskAssessmentId']
   }
-}, async function(params) {
+}, async function(params, context) {
   const riskAssessment = await RiskAssessments.findOneAsync({ _id: params.riskAssessmentId });
+  await Meteor.MethodAccess.requireRecordAccess(context, riskAssessment);
   return riskAssessment;
 });

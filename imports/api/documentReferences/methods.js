@@ -3,6 +3,7 @@ import { Random } from 'meteor/random';
 import { DocumentReferences } from '../../lib/schemas/SimpleSchemas/DocumentReferences';
 
 Meteor.ServerMethods.define('documentReferences.insert', {
+  allow: 'clinician',
   description: 'Create a FHIR DocumentReference record for an uploaded document',
   phi: true,
   schemaObject: { type: 'object' }
@@ -17,6 +18,10 @@ Meteor.ServerMethods.define('documentReferences.insert', {
   if (!documentReference.content || !documentReference.content[0] || !documentReference.content[0].attachment) {
     throw new Meteor.Error('invalid-document', 'Document content is required');
   }
+
+  // Bind to the patient this DocumentReference is about (subject reference).
+  await Meteor.MethodAccess.requirePatientAccess(context,
+    typeof documentReference.subject === 'string' ? documentReference.subject : (documentReference.subject && documentReference.subject.reference));
 
   // Add server-side metadata
   documentReference.id = documentReference.id || Random.id();
@@ -49,6 +54,7 @@ Meteor.ServerMethods.define('documentReferences.insert', {
 });
 
 Meteor.ServerMethods.define('documentReferences.remove', {
+  allow: 'clinician',
   description: 'Remove a FHIR DocumentReference record by MongoDB _id',
   phi: true,
   positionalParams: ['documentReferenceId'],
@@ -66,8 +72,8 @@ Meteor.ServerMethods.define('documentReferences.remove', {
     throw new Meteor.Error('not-found', 'Document not found');
   }
 
-  // Additional authorization check could go here
-  // For example, check if user is the author
+  // Bind to the patient this DocumentReference is about.
+  await Meteor.MethodAccess.requireRecordAccess(context, documentReference);
 
   try {
     return await DocumentReferences.removeAsync({_id: documentReferenceId});
@@ -78,6 +84,7 @@ Meteor.ServerMethods.define('documentReferences.remove', {
 });
 
 Meteor.ServerMethods.define('documentReferences.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR DocumentReference record by MongoDB _id',
   phi: true,
   positionalParams: ['documentReferenceId', 'updateData'],
@@ -98,8 +105,10 @@ Meteor.ServerMethods.define('documentReferences.update', {
     throw new Meteor.Error('not-found', 'Document not found');
   }
 
-  // Additional authorization check could go here
-  // For example, check if user is the author
+  // Bind to the patient this DocumentReference is about, and reject operator
+  // injection in the client-supplied update object (it is applied via $set).
+  await Meteor.MethodAccess.requireRecordAccess(context, documentReference);
+  Meteor.MethodAccess.assertNoOperators(updateData, 'updateData');
 
   // Update metadata
   updateData.meta = updateData.meta || {};
@@ -115,6 +124,7 @@ Meteor.ServerMethods.define('documentReferences.update', {
 });
 
 Meteor.ServerMethods.define('documentReferences.updateStatus', {
+  allow: 'clinician',
   description: 'Update the status field of a FHIR DocumentReference record',
   phi: true,
   positionalParams: ['documentReferenceId', 'newStatus'],
@@ -128,6 +138,13 @@ Meteor.ServerMethods.define('documentReferences.updateStatus', {
   }
 }, async function(params, context){
   const { documentReferenceId, newStatus } = params;
+
+  // Bind to the patient this DocumentReference is about.
+  const documentReference = await DocumentReferences.findOneAsync({_id: documentReferenceId});
+  if (!documentReference) {
+    throw new Meteor.Error('not-found', 'Document not found');
+  }
+  await Meteor.MethodAccess.requireRecordAccess(context, documentReference);
 
   const validStatuses = ['current', 'superseded', 'entered-in-error'];
   if (!validStatuses.includes(newStatus)) {

@@ -20,12 +20,18 @@ import { FhirUtilities } from '../lib/FhirUtilities';
 
 if(Meteor.isServer){
   ServerMethods.define('tasks.create', {
+    allow: 'clinician',
     description: 'Create a FHIR Task record, defaulting requester to the current user',
     aliases: ['createTask'],
     phi: true,
     schemaObject: { type: 'object' }
   }, async function(params, context) {
       const taskData = params;
+      Meteor.MethodAccess.assertNoOperators(taskData, 'task');
+      const forPatientId = Meteor.MethodAccess.patientIdOfRecord(taskData);
+      if (forPatientId) {
+        await Meteor.MethodAccess.requirePatientAccess(context, forPatientId);
+      }
       context.log.debug('tasks.create called', { taskData });
 
       let cleanTask = {};
@@ -153,6 +159,7 @@ if(Meteor.isServer){
   });
 
   ServerMethods.define('tasks.update', {
+    allow: 'clinician',
     description: 'Update an existing FHIR Task record, incrementing its version',
     aliases: ['updateTask'],
     phi: true,
@@ -175,6 +182,8 @@ if(Meteor.isServer){
       if (!existingTask) {
         throw new Meteor.Error('not-found', 'Task not found');
       }
+      await Meteor.MethodAccess.requireRecordAccess(context, existingTask);
+      Meteor.MethodAccess.assertNoOperators(taskData, 'taskData');
 
       let updateData = cloneDeep(taskData);
 
@@ -235,6 +244,7 @@ if(Meteor.isServer){
   });
 
   ServerMethods.define('tasks.remove', {
+    allow: 'clinician',
     description: 'Delete a FHIR Task record',
     aliases: ['removeTask'],
     phi: true,
@@ -253,6 +263,7 @@ if(Meteor.isServer){
       if (!task) {
         throw new Meteor.Error('not-found', 'Task not found');
       }
+      await Meteor.MethodAccess.requireRecordAccess(context, task);
 
       // Hard delete to match other resource implementations
       try {
@@ -267,6 +278,7 @@ if(Meteor.isServer){
   });
 
   ServerMethods.define('tasks.get', {
+    allow: 'clinician',
     description: 'Fetch a single FHIR Task record by id',
     aliases: ['getTask'],
     phi: true,
@@ -284,11 +296,13 @@ if(Meteor.isServer){
       if (!task) {
         throw new Meteor.Error('not-found', 'Task not found');
       }
+      await Meteor.MethodAccess.requireRecordAccess(context, task);
 
       return task;
   });
 
   ServerMethods.define('tasks.search', {
+    allow: 'clinician',
     description: 'Search FHIR Task records by patient, status, and free text',
     aliases: ['searchTasks'],
     phi: true,
@@ -331,8 +345,12 @@ if(Meteor.isServer){
         limit: searchOptions.limit || 100
       };
 
-      context.log.debug('tasks.search query', { query, options });
+      // Scope to the caller's patient set (and verify access to a named patient).
+      const caller = await Meteor.MethodAccess.resolveCaller(context);
+      const selector = Meteor.MethodAccess.patientScopedSelector(caller, searchOptions.patient || null, query);
 
-      return Tasks.find(query, options).fetchAsync();
+      context.log.debug('tasks.search query', { query: selector, options });
+
+      return Tasks.find(selector, options).fetchAsync();
   });
 }

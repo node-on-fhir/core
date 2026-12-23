@@ -9,6 +9,10 @@ import { Groups } from '/imports/lib/schemas/SimpleSchemas/Groups';
 // Group.member entries reference Patients, so these methods are PHI-flagged.
 
 Meteor.ServerMethods.define('groups.insert', {
+  // FLAG: a FHIR Group is often a patient cohort (member[].entity -> Patient).
+  // With many patient members there is no single patientId to bind, so cohort
+  // writes are gated admin-only pending review.
+  allow: 'admin',
   description: 'Create a FHIR Group resource',
   phi: true,
   schemaObject: { type: 'object' }
@@ -41,6 +45,9 @@ Meteor.ServerMethods.define('groups.insert', {
 });
 
 Meteor.ServerMethods.define('groups.update', {
+  // FLAG: patient-cohort write with no single patientId to bind; admin-only
+  // pending review (see groups.insert).
+  allow: 'admin',
   description: 'Update an existing FHIR Group resource',
   phi: true,
   positionalParams: ['groupId', 'groupData'],
@@ -85,6 +92,9 @@ Meteor.ServerMethods.define('groups.update', {
 });
 
 Meteor.ServerMethods.define('groups.remove', {
+  // FLAG: patient-cohort write with no single patientId to bind; admin-only
+  // pending review (see groups.insert).
+  allow: 'admin',
   description: 'Delete a FHIR Group resource by id',
   phi: true,
   positionalParams: ['groupId'],
@@ -100,6 +110,9 @@ Meteor.ServerMethods.define('groups.remove', {
 });
 
 Meteor.ServerMethods.define('groups.findOne', {
+  // FLAG: a Group read exposes its patient-member list; a cohort has no single
+  // patientId to bind, so this is gated clinician-only pending review.
+  allow: 'clinician',
   description: 'Fetch a single FHIR Group resource by id',
   phi: true,
   // Pre-migration this method had NO auth guard; requireAuth now applies

@@ -11,12 +11,20 @@ import { MeasureReports } from '/imports/lib/schemas/SimpleSchemas/MeasureReport
 // removeMeasureReport) are preserved as aliases.
 
 Meteor.ServerMethods.define('measureReports.create', {
+  allow: 'clinician',
   description: 'Create a FHIR MeasureReport resource from flattened form data',
   aliases: ['createMeasureReport'],
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context){
   const measureReportData = params;
+
+  // Bind to the patient when this is an individual report (subject reference).
+  // Population/summary reports carry no patient subject; those stay
+  // clinician-gated only (flagged in the hardening report).
+  if (measureReportData.subjectReference) {
+    await Meteor.MethodAccess.requirePatientAccess(context, measureReportData.subjectReference);
+  }
 
   context.log.info('Creating measure report');
 
@@ -188,6 +196,7 @@ Meteor.ServerMethods.define('measureReports.create', {
 });
 
 Meteor.ServerMethods.define('measureReports.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR MeasureReport resource from flattened form data',
   aliases: ['updateMeasureReport'],
   phi: true,
@@ -210,6 +219,9 @@ Meteor.ServerMethods.define('measureReports.update', {
   if (!existingReport) {
     throw new Meteor.Error('not-found', 'Measure report not found');
   }
+
+  // Bind to the patient this MeasureReport is about (subject reference).
+  await Meteor.MethodAccess.requireRecordAccess(context, existingReport);
 
   // Clone existing report and update fields
   let updatedReport = cloneDeep(existingReport);
@@ -393,6 +405,7 @@ Meteor.ServerMethods.define('measureReports.update', {
 });
 
 Meteor.ServerMethods.define('measureReports.remove', {
+  allow: 'clinician',
   description: 'Delete a FHIR MeasureReport resource by id',
   aliases: ['removeMeasureReport'],
   phi: true,
@@ -404,6 +417,13 @@ Meteor.ServerMethods.define('measureReports.remove', {
   }
 }, async function(params, context){
   const measureReportId = params.measureReportId;
+
+  // Bind to the patient this MeasureReport is about before deleting.
+  const existingReport = await MeasureReports.findOneAsync({_id: measureReportId});
+  if (!existingReport) {
+    throw new Meteor.Error('not-found', 'Measure report not found');
+  }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingReport);
 
   context.log.info('Removing measure report', { measureReportId: measureReportId });
 

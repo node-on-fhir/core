@@ -16,13 +16,18 @@ import { get, set } from 'lodash';
 
 import { SupplyDeliveries } from '/imports/lib/schemas/SimpleSchemas/SupplyDeliveries';
 import { Random } from 'meteor/random';
+import MethodAccess from '/server/rpc/methodAccess.js';
 
 ServerMethods.define('supplyDeliveries.create', {
+  allow: 'clinician',
   description: 'Create a FHIR SupplyDelivery record for a patient',
   aliases: ['createSupplyDelivery'],
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context) {
+    MethodAccess.assertNoOperators(params, 'supplyDelivery');
+    await MethodAccess.requirePatientAccess(context, MethodAccess.patientIdOfRecord(params));
+
     const supplyDeliveryData = params;
     context.log.debug('supplyDeliveries.create called', { supplyDeliveryData });
 
@@ -136,6 +141,7 @@ ServerMethods.define('supplyDeliveries.create', {
 });
 
 ServerMethods.define('supplyDeliveries.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR SupplyDelivery record',
   aliases: ['updateSupplyDelivery'],
   phi: true,
@@ -152,6 +158,10 @@ ServerMethods.define('supplyDeliveries.update', {
     const supplyDeliveryId = get(params, 'supplyDeliveryId');
     const supplyDeliveryData = get(params, 'supplyDeliveryData');
     context.log.debug('supplyDeliveries.update called', { supplyDeliveryId, supplyDeliveryData });
+
+    const existing = await SupplyDeliveries.findOneAsync({ _id: supplyDeliveryId });
+    await MethodAccess.requireRecordAccess(context, existing);
+    MethodAccess.assertNoOperators(supplyDeliveryData, 'supplyDeliveryData');
 
     // Remove the _id field if present to avoid update errors
     delete supplyDeliveryData._id;
@@ -195,6 +205,7 @@ ServerMethods.define('supplyDeliveries.update', {
 });
 
 ServerMethods.define('supplyDeliveries.remove', {
+  allow: 'clinician',
   description: 'Delete a FHIR SupplyDelivery record',
   aliases: ['removeSupplyDelivery'],
   phi: true,
@@ -209,6 +220,8 @@ ServerMethods.define('supplyDeliveries.remove', {
     context.log.debug('supplyDeliveries.remove called', { supplyDeliveryId });
 
     try {
+      const existing = await SupplyDeliveries.findOneAsync({ _id: supplyDeliveryId });
+      await MethodAccess.requireRecordAccess(context, existing);
       const result = await SupplyDeliveries.removeAsync({ _id: supplyDeliveryId });
 
       if (result === 0) {
@@ -224,6 +237,7 @@ ServerMethods.define('supplyDeliveries.remove', {
 });
 
 ServerMethods.define('supplyDeliveries.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR SupplyDelivery record by id',
   aliases: ['getSupplyDelivery'],
   phi: true,
@@ -245,6 +259,8 @@ ServerMethods.define('supplyDeliveries.get', {
       if (!supplyDelivery) {
         throw new Meteor.Error('not-found', 'SupplyDelivery not found');
       }
+
+      await MethodAccess.requireRecordAccess(context, supplyDelivery);
 
       return supplyDelivery;
     } catch (error) {

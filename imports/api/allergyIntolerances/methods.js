@@ -9,11 +9,17 @@ import { AllergyIntolerances } from '/imports/lib/schemas/SimpleSchemas/AllergyI
 const log = (Meteor.Logger ? Meteor.Logger.for('AllergyIntolerancesMethods') : console);
 
 Meteor.ServerMethods.define('allergyIntolerances.create', {
+  allow: 'clinician',
   description: 'Create a new AllergyIntolerance resource for a patient',
   aliases: ['createAllergyIntolerance'],
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary FHIR AllergyIntolerance shape
 }, async function(params, context){
+  const patientId = typeof params.patient === 'string'
+    ? params.patient
+    : Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   const allergyIntoleranceData = params;
 
   context.log.debug('createAllergyIntolerance called', { data: allergyIntoleranceData });
@@ -123,6 +129,7 @@ Meteor.ServerMethods.define('allergyIntolerances.create', {
 });
 
 Meteor.ServerMethods.define('allergyIntolerances.update', {
+  allow: 'clinician',
   description: 'Update an existing AllergyIntolerance resource by id',
   aliases: ['updateAllergyIntolerance'],
   phi: true,
@@ -138,6 +145,10 @@ Meteor.ServerMethods.define('allergyIntolerances.update', {
 }, async function(params, context){
   const allergyIntoleranceId = params.allergyIntoleranceId;
   const allergyIntoleranceData = params.allergyIntoleranceData;
+
+  // Resolve the target record first so access can be bound to its patient.
+  const existingAllergyIntolerance = await AllergyIntolerances.findOneAsync({ _id: allergyIntoleranceId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existingAllergyIntolerance);
 
   // Remove _id from update data if present
   delete allergyIntoleranceData._id;
@@ -159,6 +170,7 @@ Meteor.ServerMethods.define('allergyIntolerances.update', {
 });
 
 Meteor.ServerMethods.define('allergyIntolerances.remove', {
+  allow: 'clinician',
   description: 'Delete an AllergyIntolerance resource by id',
   aliases: ['removeAllergyIntolerance'],
   phi: true,
@@ -171,6 +183,10 @@ Meteor.ServerMethods.define('allergyIntolerances.remove', {
     required: ['allergyIntoleranceId']
   }
 }, async function(params, context){
+  // Resolve the target record first so access can be bound to its patient.
+  const existingAllergyIntolerance = await AllergyIntolerances.findOneAsync({ _id: params.allergyIntoleranceId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existingAllergyIntolerance);
+
   try {
     const result = await AllergyIntolerances.removeAsync({ _id: params.allergyIntoleranceId });
     context.log.info('Removed allergy intolerance', { result: result });
@@ -182,12 +198,17 @@ Meteor.ServerMethods.define('allergyIntolerances.remove', {
 });
 
 Meteor.ServerMethods.define('allergyIntolerances.count', {
+  allow: 'clinician',
   description: 'Count all AllergyIntolerance records'
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change noted in the migration report.
 }, async function(params, context){
+  // Scope the count to the patients this caller may see (full-access
+  // callers still see every record).
+  const caller = await Meteor.MethodAccess.resolveCaller(context);
+  const selector = Meteor.MethodAccess.patientScopedSelector(caller, null, {});
   try {
-    const count = await AllergyIntolerances.find().countAsync();
+    const count = await AllergyIntolerances.find(selector).countAsync();
     context.log.debug('AllergyIntolerances count', { count: count });
     return count;
   } catch (error) {
@@ -197,13 +218,18 @@ Meteor.ServerMethods.define('allergyIntolerances.count', {
 });
 
 Meteor.ServerMethods.define('allergyIntolerances.findAll', {
+  allow: 'clinician',
   description: 'Fetch all AllergyIntolerance records',
   phi: true
   // Pre-migration this method had NO auth guard (latent bug — it returns
   // every patient's allergy records). requireAuth now applies (default true).
 }, async function(params, context){
+  // Scope the result set to the patients this caller may see (full-access
+  // callers still receive every record).
+  const caller = await Meteor.MethodAccess.resolveCaller(context);
+  const selector = Meteor.MethodAccess.patientScopedSelector(caller, null, {});
   try {
-    const records = await AllergyIntolerances.find({}).fetchAsync();
+    const records = await AllergyIntolerances.find(selector).fetchAsync();
     context.log.debug('AllergyIntolerances findAll', { count: records.length });
     return records;
   } catch (error) {

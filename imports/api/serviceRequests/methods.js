@@ -21,8 +21,11 @@ Meteor.ServerMethods.define('serviceRequests.create', {
   description: 'Create a new FHIR ServiceRequest with default status/intent/priority and version metadata',
   aliases: ['createServiceRequest'],
   phi: true,
+  allow: 'clinician',
   schemaObject: { type: 'object' }   // the ServiceRequest resource payload itself
 }, async function(params, context) {
+  await Meteor.MethodAccess.requirePatientAccess(context, Meteor.MethodAccess.patientIdOfRecord(params));
+  Meteor.MethodAccess.assertNoOperators(params, 'serviceRequest');
   const serviceRequestData = params;
 
   // Add metadata
@@ -65,6 +68,7 @@ Meteor.ServerMethods.define('serviceRequests.create', {
 });
 
 Meteor.ServerMethods.define('serviceRequests.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR ServiceRequest by _id or FHIR id and increment its version',
   aliases: ['updateServiceRequest'],
   phi: true,
@@ -105,6 +109,9 @@ Meteor.ServerMethods.define('serviceRequests.update', {
     throw new Meteor.Error('not-found', 'Service request not found');
   }
 
+  await Meteor.MethodAccess.requireRecordAccess(context, currentServiceRequest);
+  Meteor.MethodAccess.assertNoOperators(update, 'update');
+
   context.log.debug('Found ServiceRequest', { _id: currentServiceRequest._id, id: currentServiceRequest.id, status: currentServiceRequest.status });
 
   // Update metadata
@@ -144,6 +151,7 @@ Meteor.ServerMethods.define('serviceRequests.update', {
 });
 
 Meteor.ServerMethods.define('serviceRequests.remove', {
+  allow: 'clinician',
   description: 'Delete a FHIR ServiceRequest by its MongoDB _id',
   aliases: ['removeServiceRequest'],
   phi: true,
@@ -157,6 +165,11 @@ Meteor.ServerMethods.define('serviceRequests.remove', {
   const _id = params._id;
 
   const ServiceRequests = getServiceRequests();
+  const existing = await ServiceRequests.findOneAsync({ _id: _id });
+  if (!existing) {
+    throw new Meteor.Error('not-found', 'Service request not found');
+  }
+  await Meteor.MethodAccess.requireRecordAccess(context, existing);
   const result = await ServiceRequests.removeAsync(_id);
 
   // Log for HIPAA compliance
@@ -170,6 +183,7 @@ Meteor.ServerMethods.define('serviceRequests.remove', {
 });
 
 Meteor.ServerMethods.define('serviceRequests.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR ServiceRequest by its MongoDB _id',
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change, noted in the migration report.
@@ -180,7 +194,7 @@ Meteor.ServerMethods.define('serviceRequests.get', {
     properties: { _id: { type: 'string' } },
     required: ['_id']
   }
-}, async function(params) {
+}, async function(params, context) {
   const ServiceRequests = getServiceRequests();
   const serviceRequest = await ServiceRequests.findOneAsync(params._id);
 
@@ -188,10 +202,13 @@ Meteor.ServerMethods.define('serviceRequests.get', {
     throw new Meteor.Error('not-found', 'Service request not found');
   }
 
+  await Meteor.MethodAccess.requireRecordAccess(context, serviceRequest);
+
   return serviceRequest;
 });
 
 Meteor.ServerMethods.define('serviceRequests.list', {
+  allow: 'clinician',
   description: 'List FHIR ServiceRequests matching a Mongo query with sort/limit options',
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change, noted in the migration report.
@@ -204,21 +221,28 @@ Meteor.ServerMethods.define('serviceRequests.list', {
       options: { type: 'object' }
     }
   }
-}, async function(params) {
+}, async function(params, context) {
   const query = params.query || {};
   const options = params.options || {};
+
+  // Restrict the client query to the caller's patient set and reject any
+  // selector operators the client tried to smuggle in.
+  Meteor.MethodAccess.assertNoOperators(query, 'query');
+  const caller = await Meteor.MethodAccess.resolveCaller(context);
+  const selector = Meteor.MethodAccess.patientScopedSelector(caller, null, query);
 
   // Apply default options
   options.limit = options.limit || 100;
   options.sort = options.sort || { 'meta.lastUpdated': -1 };
 
   const ServiceRequests = getServiceRequests();
-  const serviceRequests = await ServiceRequests.find(query, options).fetchAsync();
+  const serviceRequests = await ServiceRequests.find(selector, options).fetchAsync();
 
   return serviceRequests;
 });
 
 Meteor.ServerMethods.define('serviceRequests.search', {
+  allow: 'clinician',
   description: 'Search FHIR ServiceRequests by free text, patient id, and status',
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change, noted in the migration report.
@@ -232,7 +256,7 @@ Meteor.ServerMethods.define('serviceRequests.search', {
       status: { type: ['string', 'null'] }
     }
   }
-}, async function(params) {
+}, async function(params, context) {
   const searchText = params.searchText;
   const patientId = params.patientId;
   const status = params.status;
@@ -257,13 +281,19 @@ Meteor.ServerMethods.define('serviceRequests.search', {
     query.status = status;
   }
 
+  // Scope to the caller's patient set (and, when a patient id is supplied,
+  // verify the caller may reach that patient).
+  const caller = await Meteor.MethodAccess.resolveCaller(context);
+  const selector = Meteor.MethodAccess.patientScopedSelector(caller, patientId || null, query);
+
   const ServiceRequests = getServiceRequests();
-  const serviceRequests = await ServiceRequests.find(query, { limit: 100 }).fetchAsync();
+  const serviceRequests = await ServiceRequests.find(selector, { limit: 100 }).fetchAsync();
 
   return serviceRequests;
 });
 
 Meteor.ServerMethods.define('serviceRequests.getActiveInterventions', {
+  allow: 'clinician',
   description: 'List the 20 most recent active intervention ServiceRequests, optionally filtered by performer practitioner',
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change, noted in the migration report.
@@ -296,8 +326,12 @@ Meteor.ServerMethods.define('serviceRequests.getActiveInterventions', {
       query['performer.reference'] = `Practitioner/${practitionerId}`;
     }
 
+    // Scope to the caller's patient set (admins / full-access clinicians see all).
+    const caller = await Meteor.MethodAccess.resolveCaller(context);
+    const selector = Meteor.MethodAccess.patientScopedSelector(caller, null, query);
+
     const ServiceRequests = getServiceRequests();
-    const activeInterventions = await ServiceRequests.find(query, {
+    const activeInterventions = await ServiceRequests.find(selector, {
       sort: { authoredOn: -1 },
       limit: 20
     }).fetchAsync();

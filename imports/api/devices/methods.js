@@ -5,6 +5,13 @@ import { Mongo } from 'meteor/mongo';
 import { Random } from 'meteor/random';
 import { get } from 'lodash';
 import { Devices } from '../../lib/schemas/SimpleSchemas/Devices';
+import MethodAccess from '/server/rpc/methodAccess.js';
+
+// NOTE (CareCommons hardening 2026-12-23): a FHIR Device may be patient-linked
+// (e.g. an implant) or unassigned inventory. When a Device names a patient it
+// is bound to that patient; an inventory Device (no patient reference) is
+// clinician-gated and, where practitionerFullAccess is off, reachable only by
+// full-access callers (admins) via requireRecordAccess.
 
 // Helper: find a device by _id, with ObjectID fallback for imported data (Synthea)
 async function findDeviceById(deviceId) {
@@ -20,10 +27,17 @@ async function findDeviceById(deviceId) {
 }
 
 Meteor.ServerMethods.define('devices.create', {
+  allow: 'clinician',
   description: 'Create a FHIR Device record',
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context){
+  MethodAccess.assertNoOperators(params, 'device');
+  const devicePatientId = MethodAccess.patientIdOfRecord(params);
+  if (devicePatientId) {
+    await MethodAccess.requirePatientAccess(context, devicePatientId);
+  }
+
   const deviceData = params;
 
   // Clean up the device data
@@ -95,6 +109,7 @@ Meteor.ServerMethods.define('devices.create', {
 });
 
 Meteor.ServerMethods.define('devices.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR Device record by id',
   phi: true,
   positionalParams: ['deviceId', 'deviceData'],
@@ -109,6 +124,8 @@ Meteor.ServerMethods.define('devices.update', {
 }, async function(params, context){
   const { deviceId, deviceData } = params;
 
+  MethodAccess.assertNoOperators(deviceData, 'deviceData');
+
   // Clean the data similar to create
   const cleanDevice = { ...deviceData };
 
@@ -121,6 +138,8 @@ Meteor.ServerMethods.define('devices.update', {
     if (!existing) {
       throw new Meteor.Error('not-found', 'Device not found: ' + deviceId);
     }
+
+    await MethodAccess.requireRecordAccess(context, existing);
 
     const result = await Devices.updateAsync(
       { _id: existing._id },
@@ -135,6 +154,7 @@ Meteor.ServerMethods.define('devices.update', {
 });
 
 Meteor.ServerMethods.define('devices.remove', {
+  allow: 'clinician',
   description: 'Remove a FHIR Device record by id',
   phi: true,
   positionalParams: ['deviceId'],
@@ -160,6 +180,8 @@ Meteor.ServerMethods.define('devices.remove', {
       throw new Meteor.Error('not-found', 'Device not found: ' + deviceId);
     }
 
+    await MethodAccess.requireRecordAccess(context, existing);
+
     const result = await Devices.removeAsync({ _id: existing._id });
     context.log.info('Removed device', { deviceId: existing._id, removed: result });
     return result;
@@ -170,6 +192,7 @@ Meteor.ServerMethods.define('devices.remove', {
 });
 
 Meteor.ServerMethods.define('devices.findOne', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR Device record by id',
   phi: true,
   positionalParams: ['deviceId'],
@@ -183,6 +206,7 @@ Meteor.ServerMethods.define('devices.findOne', {
 
   try {
     const device = await findDeviceById(deviceId);
+    await MethodAccess.requireRecordAccess(context, device);
     return device;
   } catch (error) {
     context.log.error('Error finding device', { message: error.message });

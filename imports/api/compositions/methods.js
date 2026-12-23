@@ -5,6 +5,7 @@ import { Random } from 'meteor/random';
 import { Compositions } from '../../lib/schemas/SimpleSchemas/Compositions';
 
 Meteor.ServerMethods.define('compositions.insert', {
+  allow: 'clinician',
   description: 'Create a new Composition document for a patient',
   aliases: ['Compositions.insert'],
   phi: true,
@@ -24,6 +25,10 @@ Meteor.ServerMethods.define('compositions.insert', {
   if (!composition.subject) {
     throw new Meteor.Error('invalid-composition', 'Composition subject is required');
   }
+
+  // Bind to the patient this Composition is about (subject reference).
+  await Meteor.MethodAccess.requirePatientAccess(context,
+    typeof composition.subject === 'string' ? composition.subject : (composition.subject && composition.subject.reference));
 
   // Add server-side metadata
   composition.id = composition.id || Random.id();
@@ -58,6 +63,7 @@ Meteor.ServerMethods.define('compositions.insert', {
 });
 
 Meteor.ServerMethods.define('compositions.update', {
+  allow: 'clinician',
   description: 'Update Composition documents matching a selector with a Mongo modifier',
   aliases: ['Compositions.update'],
   phi: true,
@@ -71,7 +77,12 @@ Meteor.ServerMethods.define('compositions.update', {
     required: ['selector', 'modifier']
   }
 }, async function(params, context){
-  const selector = params.selector;
+  // Scope the client selector to the patients this caller may reach, and
+  // reject operator injection in the client-supplied selector and $set.
+  const caller = await Meteor.MethodAccess.resolveCaller(context);
+  Meteor.MethodAccess.assertNoOperators(params.selector, 'selector');
+  Meteor.MethodAccess.assertNoOperators((params.modifier || {}).$set, 'modifier.$set');
+  const selector = Meteor.MethodAccess.patientScopedSelector(caller, null, params.selector || {});
   const modifier = params.modifier;
 
   // Update metadata
@@ -92,6 +103,7 @@ Meteor.ServerMethods.define('compositions.update', {
 });
 
 Meteor.ServerMethods.define('compositions.remove', {
+  allow: 'clinician',
   description: 'Delete a Composition document by id',
   aliases: ['Compositions.remove'],
   phi: true,
@@ -112,8 +124,8 @@ Meteor.ServerMethods.define('compositions.remove', {
     throw new Meteor.Error('not-found', 'Composition not found');
   }
 
-  // Additional authorization check could go here
-  // For example, check if user is the author
+  // Bind to the patient this Composition is about.
+  await Meteor.MethodAccess.requireRecordAccess(context, composition);
 
   try {
     return await Compositions.removeAsync(compositionId);
@@ -124,6 +136,7 @@ Meteor.ServerMethods.define('compositions.remove', {
 });
 
 Meteor.ServerMethods.define('compositions.updateStatus', {
+  allow: 'clinician',
   description: 'Set the workflow status of a Composition document',
   aliases: ['Compositions.updateStatus'],
   phi: true,
@@ -139,6 +152,13 @@ Meteor.ServerMethods.define('compositions.updateStatus', {
 }, async function(params, context){
   const compositionId = params.compositionId;
   const newStatus = params.newStatus;
+
+  // Bind to the patient this Composition is about.
+  const composition = await Compositions.findOneAsync(compositionId);
+  if (!composition) {
+    throw new Meteor.Error('not-found', 'Composition not found');
+  }
+  await Meteor.MethodAccess.requireRecordAccess(context, composition);
 
   const validStatuses = ['preliminary', 'final', 'amended', 'entered-in-error'];
   if (!validStatuses.includes(newStatus)) {
@@ -159,6 +179,7 @@ Meteor.ServerMethods.define('compositions.updateStatus', {
 });
 
 Meteor.ServerMethods.define('compositions.finalizeDocument', {
+  allow: 'clinician',
   description: 'Finalize a Composition document and attest it as the calling practitioner',
   aliases: ['Compositions.finalizeDocument'],
   phi: true,
@@ -178,6 +199,9 @@ Meteor.ServerMethods.define('compositions.finalizeDocument', {
   if (!composition) {
     throw new Meteor.Error('not-found', 'Composition not found');
   }
+
+  // Bind to the patient this Composition is about.
+  await Meteor.MethodAccess.requireRecordAccess(context, composition);
 
   if (composition.status === 'final') {
     throw new Meteor.Error('already-final', 'Composition is already finalized');

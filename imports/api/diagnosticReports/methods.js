@@ -7,11 +7,17 @@ import { get, has, set } from 'lodash';
 import { DiagnosticReports } from '/imports/lib/schemas/SimpleSchemas/DiagnosticReports';
 
 Meteor.ServerMethods.define('diagnosticReports.create', {
+  allow: 'clinician',
   description: 'Create a FHIR DiagnosticReport record for a patient',
   phi: true,
   aliases: ['createDiagnosticReport'],
   schemaObject: { type: 'object' }
 }, async function(params, context){
+  // Bind to the patient named by the report's subject reference. A report
+  // with no patient subject is refused (it is a PHI resource).
+  const patientId = Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   const diagnosticReportData = params;
 
   // Create clean object
@@ -76,6 +82,7 @@ Meteor.ServerMethods.define('diagnosticReports.create', {
 });
 
 Meteor.ServerMethods.define('diagnosticReports.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR DiagnosticReport record by MongoDB _id',
   phi: true,
   aliases: ['updateDiagnosticReport'],
@@ -95,6 +102,7 @@ Meteor.ServerMethods.define('diagnosticReports.update', {
   if (!existingReport) {
     throw new Meteor.Error('not-found', 'Diagnostic report not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingReport);
 
   // Create update object
   let updateData = {
@@ -138,6 +146,7 @@ Meteor.ServerMethods.define('diagnosticReports.update', {
 });
 
 Meteor.ServerMethods.define('diagnosticReports.remove', {
+  allow: 'clinician',
   description: 'Remove a FHIR DiagnosticReport record (test mode or settings-gated)',
   phi: true,
   aliases: ['removeDiagnosticReport'],
@@ -149,6 +158,10 @@ Meteor.ServerMethods.define('diagnosticReports.remove', {
   }
 }, async function(params, context){
   const reportId = params.reportId;
+
+  // Resolve the target record first so access can be bound to its patient.
+  const existingReport = await DiagnosticReports.findOneAsync({ _id: reportId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existingReport);
 
   // Check if running in test mode
   if (!process.env.TEST_RUN && !get(Meteor, 'settings.public.defaults.allowDiagnosticReportDeletion', false)) {

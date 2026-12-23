@@ -206,6 +206,9 @@ Meteor.ServerMethods.define('smartHealth.createLink', {
   const { patientId, label, expiresInHours, includeSignedCard } = params.options;
   context.log.info('smartHealth.createLink', { patientId: patientId });
 
+  // Bind to the patient whose summary bundle is about to be built and shared.
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   const { patient, bundle } = await buildPatientSummaryBundle(patientId);
   const shlKey = SmartHealthLinks.generateShlKey();
   const ttlHours = Math.min(Math.max(Number(expiresInHours) || 24, 1), 24 * 30);
@@ -283,6 +286,13 @@ Meteor.ServerMethods.define('smartHealth.revokeLink', {
   const existing = await SmartHealthLinksCollection.findOneAsync({ _id: params.shlId });
   if (!existing) {
     throw new Meteor.Error('not-found', 'SMART Health Link not found');
+  }
+  // Bind to the patient this SHL was created for before revoking it. The SHL
+  // record stores a bare patientId (not a FHIR subject.reference), so bind via
+  // requirePatientAccess; when the record carries no patient id, fall back to a
+  // clinician-only gate (FLAG).
+  if (existing.patientId) {
+    await Meteor.MethodAccess.requirePatientAccess(context, existing.patientId);
   }
   await SmartHealthLinksCollection.updateAsync(
     { _id: existing._id },

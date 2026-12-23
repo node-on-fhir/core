@@ -34,6 +34,7 @@ function assertAllowed(decision, action) {
 // (FHIR-id based variants); duplicate method names throw at boot.
 
 Meteor.ServerMethods.define('consents.create', {
+  allow: 'clinician',
   description: 'Create a FHIR Consent record for a patient',
   phi: true,
   aliases: ['createConsent'],
@@ -106,6 +107,7 @@ Meteor.ServerMethods.define('consents.create', {
 });
 
 Meteor.ServerMethods.define('consents.updateById', {
+  allow: 'clinician',
   description: 'Update an existing FHIR Consent record by MongoDB _id',
   phi: true,
   aliases: ['updateConsent'],
@@ -182,6 +184,7 @@ Meteor.ServerMethods.define('consents.updateById', {
 });
 
 Meteor.ServerMethods.define('consents.removeById', {
+  allow: 'clinician',
   description: 'Remove a FHIR Consent record by MongoDB _id',
   phi: true,
   aliases: ['removeConsent'],

@@ -19,11 +19,16 @@ function getQuestionnaireResponses() {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('questionnaireResponses.create', {
+  allow: 'clinician',
   description: 'Create a new FHIR QuestionnaireResponse record with version metadata',
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary QuestionnaireResponse payload
 }, async function(params, context) {
   const questionnaireResponseData = params;
+
+  // Bind to the patient this QuestionnaireResponse is about (subject reference).
+  await Meteor.MethodAccess.requirePatientAccess(context,
+    typeof questionnaireResponseData.subject === 'string' ? questionnaireResponseData.subject : (questionnaireResponseData.subject && questionnaireResponseData.subject.reference));
 
   // Add metadata
   const questionnaireResponse = {
@@ -51,6 +56,7 @@ Meteor.ServerMethods.define('questionnaireResponses.create', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('questionnaireResponses.update', {
+  allow: 'clinician',
   description: 'Update an existing QuestionnaireResponse and bump its version',
   phi: true,
   positionalParams: ['questionnaireResponseId', 'questionnaireResponseData'],
@@ -70,6 +76,11 @@ Meteor.ServerMethods.define('questionnaireResponses.update', {
   if (!existingQuestionnaireResponse) {
     throw new Meteor.Error('not-found', 'QuestionnaireResponse not found');
   }
+
+  // Bind to the patient this QuestionnaireResponse is about, and reject
+  // operator injection in the client-supplied update object (applied via $set).
+  await Meteor.MethodAccess.requireRecordAccess(context, existingQuestionnaireResponse);
+  Meteor.MethodAccess.assertNoOperators(questionnaireResponseData, 'questionnaireResponseData');
 
   // Update metadata
   const updatedQuestionnaireResponse = {
@@ -101,6 +112,7 @@ Meteor.ServerMethods.define('questionnaireResponses.update', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('questionnaireResponses.remove', {
+  allow: 'clinician',
   description: 'Remove a QuestionnaireResponse by MongoDB _id',
   phi: true,
   positionalParams: ['questionnaireResponseId'],
@@ -120,6 +132,9 @@ Meteor.ServerMethods.define('questionnaireResponses.remove', {
     throw new Meteor.Error('not-found', 'QuestionnaireResponse not found');
   }
 
+  // Bind to the patient this QuestionnaireResponse is about.
+  await Meteor.MethodAccess.requireRecordAccess(context, existingQuestionnaireResponse);
+
   // Remove the questionnaire response
   const result = await QuestionnaireResponses.removeAsync({ _id: questionnaireResponseId });
 
@@ -135,6 +150,7 @@ Meteor.ServerMethods.define('questionnaireResponses.remove', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('questionnaireResponses.get', {
+  allow: 'clinician',
   description: 'Fetch a single QuestionnaireResponse by MongoDB _id with fallbacks',
   phi: true,
   positionalParams: ['questionnaireResponseId'],
@@ -174,6 +190,9 @@ Meteor.ServerMethods.define('questionnaireResponses.get', {
 
     throw new Meteor.Error('not-found', 'QuestionnaireResponse not found');
   }
+
+  // Bind to the patient this QuestionnaireResponse is about.
+  await Meteor.MethodAccess.requireRecordAccess(context, questionnaireResponse);
 
   context.log.debug('Found questionnaire response', { _id: questionnaireResponse._id });
   return questionnaireResponse;

@@ -16,10 +16,14 @@ function getSpecimens() {
 }
 
 Meteor.ServerMethods.define('specimens.create', {
+  allow: 'clinician',
   description: 'Create a new FHIR Specimen resource with version metadata',
   phi: true,
   schemaObject: { type: 'object' }   // the Specimen resource payload itself
 }, async function(params, context) {
+  const patientId = Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   const specimenData = params;
 
   context.log.debug('specimens.create called');
@@ -53,6 +57,7 @@ Meteor.ServerMethods.define('specimens.create', {
 });
 
 Meteor.ServerMethods.define('specimens.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR Specimen resource and increment its version',
   phi: true,
   positionalParams: ['specimenId', 'specimenData'],
@@ -74,6 +79,7 @@ Meteor.ServerMethods.define('specimens.update', {
   if (!existingSpecimen) {
     throw new Meteor.Error('not-found', 'Specimen not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingSpecimen);
 
   const updatedSpecimen = {
     ...specimenData,
@@ -102,6 +108,7 @@ Meteor.ServerMethods.define('specimens.update', {
 });
 
 Meteor.ServerMethods.define('specimens.remove', {
+  allow: 'clinician',
   description: 'Delete a FHIR Specimen resource by its MongoDB _id',
   phi: true,
   positionalParams: ['specimenId'],
@@ -119,6 +126,7 @@ Meteor.ServerMethods.define('specimens.remove', {
   if (!existingSpecimen) {
     throw new Meteor.Error('not-found', 'Specimen not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingSpecimen);
 
   const result = await Specimens.removeAsync({ _id: specimenId });
 
@@ -133,6 +141,7 @@ Meteor.ServerMethods.define('specimens.remove', {
 });
 
 Meteor.ServerMethods.define('specimens.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR Specimen resource by its MongoDB _id',
   phi: true,
   positionalParams: ['specimenId'],
@@ -141,7 +150,7 @@ Meteor.ServerMethods.define('specimens.get', {
     properties: { specimenId: { type: 'string' } },
     required: ['specimenId']
   }
-}, async function(params) {
+}, async function(params, context) {
   const specimenId = params.specimenId;
 
   const Specimens = getSpecimens();
@@ -155,6 +164,7 @@ Meteor.ServerMethods.define('specimens.get', {
   if (!specimen) {
     throw new Meteor.Error('not-found', 'Specimen not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, specimen);
 
   return specimen;
 });

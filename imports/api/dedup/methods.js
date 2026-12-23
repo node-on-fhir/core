@@ -106,6 +106,7 @@ export async function persistFinding(scope, analyzed, trigger) {
 }
 
 Meteor.ServerMethods.define('dedup.analyze', {
+  allow: 'admin',
   description: 'Non-destructive duplicate analysis over a scope (patient, collection, or importRun)',
   requireAuth: true,
   phi: true,
@@ -171,6 +172,7 @@ Meteor.ServerMethods.define('dedup.analyze', {
 });
 
 Meteor.ServerMethods.define('dedup.reconcile', {
+  allow: 'admin',
   description: 'Apply dedup analysis to a scope: collapse duplicates, re-point references, emit Provenance (settings-gated)',
   requireAuth: true,
   phi: true,
@@ -231,6 +233,7 @@ Meteor.ServerMethods.define('dedup.reconcile', {
 });
 
 Meteor.ServerMethods.define('dedup.checkSettings', {
+  allow: 'admin',
   description: 'Report dedup feature gates (for tri-state client rendering)',
   requireAuth: true,
   phi: false,
@@ -244,6 +247,7 @@ Meteor.ServerMethods.define('dedup.checkSettings', {
 });
 
 Meteor.ServerMethods.define('dedup.getFindings', {
+  allow: 'admin',
   description: 'List persisted dedup findings, newest first',
   requireAuth: true,
   phi: true,

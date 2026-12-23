@@ -3,10 +3,12 @@
 import { Meteor } from 'meteor/meteor';
 
 import { MedicationRequests } from '/imports/lib/schemas/SimpleSchemas/MedicationRequests';
+import MethodAccess from '/server/rpc/methodAccess.js';
 
 // Pre-migration this method had NO auth guard (latent bug — it returns
 // patient-scoped medication orders). requireAuth now applies (default true).
 Meteor.ServerMethods.define('medicationRequests.get', {
+  allow: 'clinician',
   description: 'Fetch a single MedicationRequest by its MongoDB _id',
   phi: true,
   positionalParams: ['medicationRequestId'],
@@ -18,6 +20,7 @@ Meteor.ServerMethods.define('medicationRequests.get', {
 }, async function(params, context){
   try {
     const result = await MedicationRequests.findOneAsync({ _id: params.medicationRequestId });
+    await MethodAccess.requireRecordAccess(context, result);
     context.log.info('Found medication request', { _id: params.medicationRequestId });
     return result;
   } catch (error) {
@@ -27,10 +30,14 @@ Meteor.ServerMethods.define('medicationRequests.get', {
 });
 
 Meteor.ServerMethods.define('medicationRequests.create', {
+  allow: 'clinician',
   description: 'Create a new MedicationRequest resource',
   phi: true,
   schemaObject: { type: 'object' }   // params IS the MedicationRequest resource
 }, async function(params, context){
+  MethodAccess.assertNoOperators(params, 'medicationRequest');
+  await MethodAccess.requirePatientAccess(context, MethodAccess.patientIdOfRecord(params));
+
   const medicationRequest = { ...params };
 
   // Add metadata
@@ -52,6 +59,7 @@ Meteor.ServerMethods.define('medicationRequests.create', {
 });
 
 Meteor.ServerMethods.define('medicationRequests.update', {
+  allow: 'clinician',
   description: 'Apply field updates to an existing MedicationRequest',
   phi: true,
   positionalParams: ['medicationRequestId', 'updates'],
@@ -64,6 +72,10 @@ Meteor.ServerMethods.define('medicationRequests.update', {
     required: ['medicationRequestId', 'updates']
   }
 }, async function(params, context){
+  const existing = await MedicationRequests.findOneAsync({ _id: params.medicationRequestId });
+  await MethodAccess.requireRecordAccess(context, existing);
+  MethodAccess.assertNoOperators(params.updates, 'updates');
+
   const updates = { ...params.updates };
 
   // Update metadata
@@ -83,6 +95,7 @@ Meteor.ServerMethods.define('medicationRequests.update', {
 });
 
 Meteor.ServerMethods.define('medicationRequests.remove', {
+  allow: 'clinician',
   description: 'Delete a MedicationRequest by its MongoDB _id',
   phi: true,
   positionalParams: ['medicationRequestId'],
@@ -93,6 +106,8 @@ Meteor.ServerMethods.define('medicationRequests.remove', {
   }
 }, async function(params, context){
   try {
+    const existing = await MedicationRequests.findOneAsync({ _id: params.medicationRequestId });
+    await MethodAccess.requireRecordAccess(context, existing);
     const result = await MedicationRequests.removeAsync({ _id: params.medicationRequestId });
     context.log.info('Removed medication request', { _id: params.medicationRequestId });
     return result;

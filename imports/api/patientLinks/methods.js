@@ -125,6 +125,7 @@ const NOT_AUTHORIZED_MESSAGE =
   'A clinician or administrator can link other records, or enable Meteor.settings.private.accessControl.localFamilyMode for local super-family access.';
 
 Meteor.ServerMethods.define('patients.link', {
+  allow: 'clinician',
   description: 'Write reciprocal Patient.link entries between two Patient records (idempotent)',
   phi: true,
   positionalParams: ['patientIdA', 'patientIdB', 'linkType'],
@@ -205,6 +206,7 @@ Meteor.ServerMethods.define('patients.link', {
 });
 
 Meteor.ServerMethods.define('patients.unlink', {
+  allow: 'clinician',
   description: 'Remove Patient.link entries referencing each other, in both directions',
   phi: true,
   positionalParams: ['patientIdA', 'patientIdB'],
@@ -317,6 +319,7 @@ function linkTypesBinding(sourceDoc, targetDoc) {
 }
 
 Meteor.ServerMethods.define('patientLinks.getLinkedSet', {
+  allow: 'authenticated',
   description: 'Resolve the caller\'s (or a given patient\'s) linked Patient set with display names and link types',
   phi: true,
   positionalParams: ['patientId'],
@@ -419,6 +422,7 @@ Meteor.ServerMethods.define('patientLinks.getLinkedSet', {
 // the "Link a record" flow. Excludes any Patient already in the caller's set so
 // the picker only surfaces new candidates. Returns lean display rows.
 Meteor.ServerMethods.define('patientLinks.searchCandidates', {
+  allow: 'authenticated',
   description: 'Search local Patient records by name for the link picker (excludes the caller\'s existing set)',
   phi: true,
   positionalParams: ['searchText', 'limit'],

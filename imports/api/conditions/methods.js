@@ -16,10 +16,14 @@ function getConditions() {
 }
 
 Meteor.ServerMethods.define('conditions.create', {
+  allow: 'clinician',
   description: 'Create a FHIR Condition record for a patient',
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context){
+  const patientId = Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   const conditionData = params;
 
   // Store in FHIR R4 format as-is, adding metadata
@@ -47,6 +51,7 @@ Meteor.ServerMethods.define('conditions.create', {
 });
 
 Meteor.ServerMethods.define('conditions.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR Condition record by MongoDB _id',
   phi: true,
   positionalParams: ['conditionId', 'conditionData'],
@@ -67,6 +72,7 @@ Meteor.ServerMethods.define('conditions.update', {
   if (!existingCondition) {
     throw new Meteor.Error('not-found', 'Condition not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingCondition);
 
   // Update metadata, keep FHIR R4 format as-is
   const updatedCondition = {
@@ -96,6 +102,7 @@ Meteor.ServerMethods.define('conditions.update', {
 });
 
 Meteor.ServerMethods.define('conditions.remove', {
+  allow: 'clinician',
   description: 'Remove a FHIR Condition record by MongoDB _id',
   phi: true,
   positionalParams: ['conditionId'],
@@ -113,6 +120,7 @@ Meteor.ServerMethods.define('conditions.remove', {
   if (!existingCondition) {
     throw new Meteor.Error('not-found', 'Condition not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingCondition);
 
   const result = await Conditions.removeAsync({ _id: conditionId });
 
@@ -127,6 +135,7 @@ Meteor.ServerMethods.define('conditions.remove', {
 });
 
 Meteor.ServerMethods.define('conditions.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR Condition record by id',
   phi: true,
   positionalParams: ['conditionId'],
@@ -149,6 +158,7 @@ Meteor.ServerMethods.define('conditions.get', {
   if (!condition) {
     throw new Meteor.Error('not-found', 'Condition not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, condition);
 
   return condition;
 });

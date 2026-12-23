@@ -7,6 +7,16 @@ import { get } from 'lodash';
 
 import { ConsentTemplates, consentToAcl } from '../lib/ConsentTemplates';
 
+// The host's caller-binding helper (Meteor.MethodAccess, server/rpc/methodAccess.js).
+// A server without it refuses the call rather than carrying on unchecked.
+function methodAccess() {
+  const access = Meteor.MethodAccess;
+  if (!access) {
+    throw new Meteor.Error('not-authorized', 'Access control is not available on this server.');
+  }
+  return access;
+}
+
 // Get the collections
 let Consents;
 let ConsentAcls;
@@ -46,6 +56,7 @@ Meteor.startup(() => {
 // pre-auth) — noted for the commit. phi:true where a patient consent record
 // flows. Uses the global Meteor.ServerMethods per the npmPackages exemplar.
 Meteor.ServerMethods.define('consents.generate', {
+  allow: 'clinician',
   description: 'Generate a FHIR Consent (and its ACL) from a named consent template',
   phi: true,
   positionalParams: ['options'],
@@ -65,6 +76,14 @@ Meteor.ServerMethods.define('consents.generate', {
   }
 }, async function(params, context){
     const options = params;
+    const access = methodAccess();
+    access.assertNoOperators(options, 'options');
+    // A consent generated for a specific patient must be one this caller may
+    // reach. Patient-less templates (system-access / citizen-access) carry no
+    // patientId and rely on the clinician gate alone.
+    if (options.patientId) {
+      await access.requirePatientAccess(context, options.patientId);
+    }
     console.log('Generating consent with template:', options.template);
 
     const template = ConsentTemplates[options.template];
@@ -99,6 +118,7 @@ Meteor.ServerMethods.define('consents.generate', {
 });
 
 Meteor.ServerMethods.define('consents.generateBatch', {
+  allow: 'clinician',
   description: 'Generate up to 100 Consent records from a template in a single batch',
   phi: true,
   positionalParams: ['options'],
@@ -113,6 +133,13 @@ Meteor.ServerMethods.define('consents.generateBatch', {
   }
 }, async function(params, context){
     const options = params;
+    const access = methodAccess();
+    access.assertNoOperators(options.baseOptions || {}, 'baseOptions');
+    // Verify patient access up front; each delegated consents.generate call
+    // (which runs with this caller's context) re-checks per record.
+    if (options.baseOptions && options.baseOptions.patientId) {
+      await access.requirePatientAccess(context, options.baseOptions.patientId);
+    }
     if (options.count > 100) {
       throw new Meteor.Error('too-many', 'Cannot generate more than 100 consents at once');
     }
@@ -139,6 +166,7 @@ Meteor.ServerMethods.define('consents.generateBatch', {
 });
 
 Meteor.ServerMethods.define('consents.update', {
+  allow: 'clinician',
   description: 'Update a Consent by FHIR id (bumps meta.versionId) and re-derive its ACL',
   phi: true,
   positionalParams: ['consentId', 'updates'],
@@ -150,6 +178,14 @@ Meteor.ServerMethods.define('consents.update', {
 }, async function(params, context){
     const consentId = get(params, 'consentId');
     const updates = get(params, 'updates');
+    const access = methodAccess();
+    access.assertNoOperators(updates, 'updates');
+    // The stored consent (looked up by FHIR id) must be one this caller may reach.
+    const storedConsent = await Consents.findOneAsync({ id: consentId });
+    if (!storedConsent) {
+      throw new Meteor.Error('not-found', 'Consent not found');
+    }
+    await access.requireRecordAccess(context, storedConsent);
     try {
       // Update the consent
       updates.meta = updates.meta || {};
@@ -181,6 +217,7 @@ Meteor.ServerMethods.define('consents.update', {
 });
 
 Meteor.ServerMethods.define('consents.remove', {
+  allow: 'clinician',
   description: 'Remove a Consent by FHIR id and its associated ACL record',
   phi: true,
   positionalParams: ['consentId'],
@@ -191,6 +228,13 @@ Meteor.ServerMethods.define('consents.remove', {
   }
 }, async function(params, context){
     const consentId = get(params, 'consentId');
+    const access = methodAccess();
+    // The stored consent (looked up by FHIR id) must be one this caller may reach.
+    const storedConsent = await Consents.findOneAsync({ id: consentId });
+    if (!storedConsent) {
+      throw new Meteor.Error('not-found', 'Consent not found');
+    }
+    await access.requireRecordAccess(context, storedConsent);
     try {
       // Remove consent
       const consentResult = await Consents.removeAsync({ id: consentId });
@@ -212,6 +256,7 @@ Meteor.ServerMethods.define('consents.remove', {
 });
 
 Meteor.ServerMethods.define('consents.clearAll', {
+  allow: 'admin',
   description: 'Remove all Consent and ACL records (development-only guard)',
   phi: true
 }, async function(params, context){
@@ -241,11 +286,16 @@ Meteor.ServerMethods.define('consents.clearAll', {
 });
 
 Meteor.ServerMethods.define('consents.list', {
+  allow: 'clinician',
   description: 'List up to 100 stored Consent records',
   phi: true
 }, async function(params, context){
     try {
-      const consents = await Consents.find({}, { limit: 100 }).fetchAsync();
+      // Scope to the caller's patient set (admins / full-access clinicians see all).
+      const access = methodAccess();
+      const caller = await access.resolveCaller(context);
+      const selector = access.patientScopedSelector(caller, null, {});
+      const consents = await Consents.find(selector, { limit: 100 }).fetchAsync();
       return consents;
     } catch (error) {
       console.error('Error listing consents:', error);
@@ -267,6 +317,7 @@ Meteor.ServerMethods.define('consents.listTemplates', {
 });
 
 Meteor.ServerMethods.define('consents.initializeDefaults', {
+  allow: 'admin',
   description: 'Generate the default system-access and citizen-access Consent records',
   phi: true
 }, async function(params, context){

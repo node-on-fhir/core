@@ -31,10 +31,13 @@ async function findEpisodeOfCareById(EpisodeOfCares, episodeOfCareId) {
 }
 
 Meteor.ServerMethods.define('episodeOfCares.create', {
+  allow: 'clinician',
   description: 'Create a FHIR EpisodeOfCare record for a patient',
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context){
+  await Meteor.MethodAccess.requirePatientAccess(context, Meteor.MethodAccess.patientIdOfRecord(params));
+  Meteor.MethodAccess.assertNoOperators(params, 'episodeOfCare');
   const episodeOfCareData = params;
 
   const cleanEpisodeOfCare = {
@@ -65,6 +68,7 @@ Meteor.ServerMethods.define('episodeOfCares.create', {
 });
 
 Meteor.ServerMethods.define('episodeOfCares.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR EpisodeOfCare record, appending status history on status change',
   phi: true,
   positionalParams: ['episodeOfCareId', 'episodeOfCareData'],
@@ -85,6 +89,8 @@ Meteor.ServerMethods.define('episodeOfCares.update', {
   if (!existingEpisodeOfCare) {
     throw new Meteor.Error('not-found', 'EpisodeOfCare not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingEpisodeOfCare);
+  Meteor.MethodAccess.assertNoOperators(episodeOfCareData, 'episodeOfCareData');
 
   // Auto-append to statusHistory on status change
   let statusHistory = get(existingEpisodeOfCare, 'statusHistory', []);
@@ -130,6 +136,7 @@ Meteor.ServerMethods.define('episodeOfCares.update', {
 });
 
 Meteor.ServerMethods.define('episodeOfCares.remove', {
+  allow: 'clinician',
   description: 'Remove a FHIR EpisodeOfCare record by id',
   phi: true,
   positionalParams: ['episodeOfCareId'],
@@ -147,6 +154,7 @@ Meteor.ServerMethods.define('episodeOfCares.remove', {
   if (!existingEpisodeOfCare) {
     throw new Meteor.Error('not-found', 'EpisodeOfCare not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingEpisodeOfCare);
 
   const result = await EpisodeOfCares.removeAsync({ _id: existingEpisodeOfCare._id });
 
@@ -161,6 +169,7 @@ Meteor.ServerMethods.define('episodeOfCares.remove', {
 });
 
 Meteor.ServerMethods.define('episodeOfCares.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR EpisodeOfCare record by id',
   phi: true,
   positionalParams: ['episodeOfCareId'],
@@ -184,6 +193,7 @@ Meteor.ServerMethods.define('episodeOfCares.get', {
   if (!episodeOfCare) {
     throw new Meteor.Error('not-found', 'EpisodeOfCare not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, episodeOfCare);
 
   return episodeOfCare;
 });

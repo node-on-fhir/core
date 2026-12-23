@@ -445,6 +445,7 @@ log.info('All patient-scoped publications registered'); // phi-audit: ok
 // Call from browser console: Meteor.call('debug.checkPatientPublication', 'Procedures', patientId, console.log)
 
 ServerMethods.define('debug.checkPatientPublication', {
+  allow: 'admin',
   description: 'Diagnose a selectedPatient publication by reporting the resolved patient filter, match count, and a sample record reference',
   phi: true,   // resolves patient context and returns a sample patient-record reference
   positionalParams: ['collectionName', 'clientPatientId'],
