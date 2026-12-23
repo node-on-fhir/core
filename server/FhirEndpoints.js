@@ -1440,7 +1440,7 @@ if(typeof serverRouteManifest === "object"){
                 } else {
                   // console.log('acl', acl)
                   // console.log('Access Control List initialized with ' + accessControlList.length + ' records.')
-                  res.status(501).json({message: 'Access control lists not initialized.  Have the administrator initialize some Consent records to allow access to the repository.  INITIALIZE_CONSENT_ENGINE environment variable may be of help.'})
+                  res.status(501).json({message: 'No access-policy grants are in force. See the [AccessPolicy] lines in the server log, or the accessPolicy.summary method.'})
                   return;
                 }
                 

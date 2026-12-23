@@ -1,11 +1,12 @@
 // tests/unit/server/lib/defaultAccessPolicy.test.mjs
 //
-//   node --test tests/unit/server/lib/defaultAccessPolicy.test.mjs
+//   node --experimental-detect-module --test tests/unit/server/lib/defaultAccessPolicy.test.mjs
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { ROLE_CLEARANCE, CONFIDENTIALITY_RANK } from '../../../../server/lib/PermissionModel.js';
 
 const require = createRequire(import.meta.url);
 const table = require('../../../../server/lib/accessPolicyTable.js');
@@ -66,10 +67,11 @@ test('depth: ceilings follow the role clearance, with the consents\' tighter val
 });
 
 test('no ceiling in the pack is above the role\'s clearance today', function() {
-  const rank = { U: 0, L: 1, M: 2, N: 3, R: 4, V: 5 };
-  const clearance = { citizen: 0, patient: 3, 'healthcare practitioner': 4, 'healthcare provider': 4, SYSTEM: 5, system: 5 };
+  // Read from PermissionModel, so lowering a clearance later makes this notice.
   grants.forEach(function(grant) {
-    assert.ok(rank[grant.maxConfidentiality] <= clearance[grant.role], grant.id);
+    assert.ok(Object.prototype.hasOwnProperty.call(ROLE_CLEARANCE, grant.role), grant.id + ': role has a stated clearance');
+    assert.ok(Object.prototype.hasOwnProperty.call(CONFIDENTIALITY_RANK, grant.maxConfidentiality), grant.id + ': ceiling on the scale');
+    assert.ok(CONFIDENTIALITY_RANK[grant.maxConfidentiality] <= ROLE_CLEARANCE[grant.role], grant.id);
   });
 });
 

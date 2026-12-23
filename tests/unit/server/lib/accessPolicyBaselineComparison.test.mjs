@@ -13,7 +13,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { AccessControl } from '../../../../server/lib/CaslAccessControl.js';
+import { AccessControl, AccessControlError } from '../../../../server/lib/CaslAccessControl.js';
 
 const require = createRequire(import.meta.url);
 const { resolvePacks } = require('../../../../server/lib/accessPolicyPacks.js');
@@ -35,7 +35,11 @@ function ask(acl, role, action, resource, label) {
   try {
     return acl.can(role).execute(action).with({ securityLabel: label }).sync().on(resource).granted === true;
   } catch (error) {
-    return false;                                     // an unknown role is a "no"
+    // Only the evaluator's unknown-role error is a "no"; anything else is a bug.
+    if (error instanceof AccessControlError && /Role not found/.test(error.message)) {
+      return false;
+    }
+    throw error;
   }
 }
 
@@ -93,11 +97,16 @@ test('the default pack changes access only in the agreed ways', function() {
   assert.deepEqual(differences.slice().sort(), EXPECTED.slice().sort());
 });
 
-test('no directory resource becomes visible at a higher label to any role', function() {
+test('no directory resource becomes reachable at a higher label to any role, for any action', function() {
   const directory = ['Location', 'Organization', 'HealthcareService', 'Practitioner', 'PractitionerRole', 'Endpoint'];
+  // The one agreed exception (already in EXPECTED): ConsentClinicianOrg grants a
+  // provider correct on Organization.
+  const permitted = function(parts) {
+    return parts[0] === 'healthcare provider' && parts[1] === 'correct' && parts[2] === 'Organization';
+  };
   const widened = differences.filter(function(line) {
     const parts = line.split(' | ');
-    return parts[1] === 'access' && directory.includes(parts[2]) && parts[4] === 'was refused, now allowed';
+    return directory.includes(parts[2]) && parts[4] === 'was refused, now allowed' && !permitted(parts);
   });
   assert.deepEqual(widened, []);
 });

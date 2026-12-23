@@ -46,7 +46,7 @@ This document lists all environment variables used in the Honeycomb3 FHIR framew
 | `ENABLE_AUTOPUBLISH` | Enable automatic data publication | `false` | No | `/imports/startup/server/core-startup.js` |
 | `ENABLE_HIPAA` | Enable HIPAA compliance features | `false` | No | `/imports/startup/server/core-startup.js` |
 | `ENABLE_IPFS` | Enable IPFS integration | `false` | No | `/server/FhirEndpoints.js` |
-| `INITIALIZE_CONSENT_ENGINE` | Initialize consent management system | `false` | No | `/server/ConsentEngineMethods.js` |
+| `INITIALIZE_CONSENT_ENGINE` | Removed: the access policy now loads on every start (setting it only logs a warning) | — | No | `/server/AccessPolicy.js` |
 | `PROXY_RELAY_ENABLED` | Enable proxy relay functionality | `false` | No | `/server/ProxyRelay.js` |
 
 ## Debugging & Logging

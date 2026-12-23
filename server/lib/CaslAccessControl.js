@@ -12,11 +12,16 @@
 //   - valid role / no matching rule -> { granted:false, attributes:[] } (no throw)
 //   - .sync() returns a plain object; the async form (no .sync()) returns a Promise
 //
-// It INTENTIONALLY diverges from role-acl in one way: confidentiality conditions
-// are actually enforced (role-acl ignored fluent .when()). A record's meta.security
-// label is compared ordinally against the role's clearance. This is the deliberate
-// "make enforcement real" change from the approved plan; it only affects requests
-// against labeled records and is covered by the decision-matrix test.
+// It INTENTIONALLY diverges from role-acl in two ways, both of which can only
+// narrow access:
+//   - confidentiality conditions are actually enforced (role-acl ignored fluent
+//     .when()). A record's meta.security label is compared ordinally against the
+//     role's clearance. This is the deliberate "make enforcement real" change from
+//     the approved plan; it only affects requests against labeled records and is
+//     covered by the decision-matrix test.
+//   - per-grant ceilings: a grant's maxConfidentiality (from an access-policy pack
+//     Consent's label) caps what that grant admits; a record must be admitted by
+//     some single grant that names it (axis 3 in _evaluate).
 
 import {
   aclRecordToPermissionRule,
@@ -182,6 +187,8 @@ export class AccessControl {
     const recordRank = rankOfLabel(label);
     let someRuleAdmits = false;
     for (const rule of this._rules) {
+      // CASL's 'manage' / 'all' wildcards are deliberately not supported here:
+      // names and actions match literally, so such a grant admits nothing.
       if (rule.type && rule.type !== 'permit') continue;
       const names = (rule.data || []).map((data) => data.resourceType);
       if (!names.includes(resource)) continue;

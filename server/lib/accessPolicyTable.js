@@ -64,7 +64,10 @@ const DEV_USER_RESOURCES = [
 ];
 
 // role: the display string the access list keys on. code: its v3 RoleClass
-// code for the Consent's coding. ceiling: the role's clearance.
+// code for the Consent's coding. ceiling: the highest label the row's grants
+// cover; the role's clearance in server/lib/PermissionModel.js, or tighter
+// where a hand-written consent says so for every resource the row lists (the
+// system row: clearance V, ceiling N from ConsentSystemPatient).
 const ROLES = [
   { role: 'citizen', code: 'CIT', slug: 'citizen', ceiling: 'U', resources: PUBLIC_DIRECTORY.concat(['Patient']) },
   { role: 'patient', code: 'PAT', slug: 'patient', ceiling: 'N', resources: PATIENT_ACCESS },
