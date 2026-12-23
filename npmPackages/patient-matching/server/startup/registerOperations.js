@@ -85,7 +85,10 @@ Meteor.startup(async function() {
           throw new Meteor.Error(400, 'Missing required parameter: resource');
         }
         
-        // Call the idiMatch method
+        // Call the idiMatch method. It is limited to clinicians and
+        // administrators, so this server-side call (which carries no user)
+        // is refused; nothing in the host invokes this registry today. The
+        // served route is server/fhir/IdiMatchOperation.js.
         const matchResult = await Meteor.callAsync('PatientMatching.idiMatch', {
           patient: patientParam.resource,
           onlyCertainMatches: onlyCertainParam?.valueBoolean || false,

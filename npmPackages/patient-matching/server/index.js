@@ -31,7 +31,6 @@ import './startup/registerOperations.js';
 import './rest/idiMatchEndpoint.js';
 import './fhir/IdiPatient.js';
 import './fhir/IdiMatchOperation.js';
-import './security/aal2Authentication.js';
 import './security/auditLogging.js';
 import './publications/patients.js';
 

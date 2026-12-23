@@ -2,21 +2,25 @@
 //
 // rpc-migration: Meteor.methods -> Meteor.ServerMethods.define (npmPackages
 // exemplar — GLOBAL Meteor.ServerMethods). Legacy 'PatientMatching.verifyIdentity'
-// renamed to 'patientMatching.verifyIdentity' + alias. Identity proofing is
-// sensitive; the original had NO auth guard (it runs the IDI/IAL verification
-// path). To preserve posture exactly (it may run pre-login in the IDI flow),
-// kept requireAuth: false, and phi: true (reads Patient demographics).
+// renamed to 'patientMatching.verifyIdentity' + alias.
+//
+// CareCommons security assessment 2026-12-23 (NF-1 review of the package's
+// public methods): this method was public, looked a patient up with an
+// `$or` over _id / id / identifier.value built from the caller's value, and
+// reported which identity checks that patient's record passes. It now requires
+// sign-in and binds the patient id to the caller (their own record, or any
+// record for a clinician / administrator); the lookup is by primary key, then
+// FHIR id, and by business identifier only for a caller with full access.
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 import { IdentityValidation } from '../utils/identityValidation';
+import { methodAccess, patientsCollection, findPatientByPlainId } from '../../server/methodAccess.js';
 
 Meteor.ServerMethods.define('patientMatching.verifyIdentity', {
   description: 'Verify a patient identity to a requested NIST 800-63 assurance level (IAL1/2/3)',
   aliases: ['PatientMatching.verifyIdentity'],
   phi: true,
-  // Pre-migration behavior: no auth guard (identity proofing runs in the IDI
-  // verification flow). Preserved as public to keep the proofing path working.
-  requireAuth: false,
+  allow: 'authenticated',
   positionalParams: ['options'],
   schemaObject: {
     type: 'object',
@@ -38,7 +42,40 @@ Meteor.ServerMethods.define('patientMatching.verifyIdentity', {
   const options = params.options || {};
   context.log.info('patientMatching.verifyIdentity called');
 
-  const { patientId, level = 'basic', additionalCredentials = [], biometricData } = options;
+  const { patientId, biometricData } = options;
+  const level = ['basic', 'standard', 'enhanced'].includes(options.level) ? options.level : 'basic';
+  const additionalCredentials = (Array.isArray(options.additionalCredentials) ? options.additionalCredentials : []).slice(0, 10);
+
+  const access = methodAccess();
+  access.assertPlainId(patientId, 'patientId');
+  const caller = await access.requireCaller(context);
+
+  // Find the patient. Anyone without full access must name one of their own
+  // records; a clinician or administrator may also name a business identifier.
+  let patient = null;
+  if (caller.fullAccess) {
+    patient = await findPatientByPlainId(patientId);
+    if (!patient) {
+      patient = await patientsCollection().findOneAsync({ 'identifier.value': patientId });
+    }
+    if (!patient) {
+      throw new Meteor.Error(404, 'Patient not found. Please verify the patient ID is correct.');
+    }
+  } else {
+    await access.requirePatientAccess(context, patientId);
+    patient = await findPatientByPlainId(patientId);
+    if (!patient) {
+      throw new Meteor.Error(404, 'Patient not found. Please verify the patient ID is correct.');
+    }
+  }
+  await access.audit(context, {
+    method: 'patientMatching.verifyIdentity',
+    action: 'execute',
+    patientId: patient._id,
+    resourceType: 'Patient',
+    resourceId: patient._id,
+    description: 'Identity verification check (' + level + ')'
+  });
 
   try {
     // Check if mock provider is enabled
@@ -46,31 +83,6 @@ Meteor.ServerMethods.define('patientMatching.verifyIdentity', {
                          get(Meteor, 'settings.development.mockIdentityProvider', false);
 
     context.log.info('Mock provider enabled', { isMockEnabled });
-
-    // Get Patients collection
-    const Patients = Meteor.Collections?.Patients;
-
-    if (!Patients) {
-      throw new Meteor.Error(500, 'Patients collection not available. Please ensure the application is properly initialized.');
-    }
-
-    // Find the patient
-    let patient = await Patients.findOneAsync(patientId);
-    if (!patient) {
-      // Try alternate ID formats
-      const alternatePatient = await Patients.findOneAsync({
-        $or: [
-          { _id: patientId },
-          { id: patientId },
-          { 'identifier.value': patientId }
-        ]
-      });
-
-      if (!alternatePatient) {
-        throw new Meteor.Error(404, `Patient not found with ID: ${patientId}. Please verify the patient ID is correct.`);
-      }
-      patient = alternatePatient;
-    }
 
     // Initialize verification result
     const verificationResult = {
@@ -171,7 +183,7 @@ Meteor.ServerMethods.define('patientMatching.verifyIdentity', {
     if (level === 'enhanced') {
       // Check additional credentials
       for (const cred of additionalCredentials) {
-        if (cred.system === 'http://hl7.org/fhir/sid/passport') {
+        if (get(cred, 'system') === 'http://hl7.org/fhir/sid/passport' && typeof get(cred, 'value') === 'string') {
           const passportValidation = IdentityValidation.validatePassport(cred.value);
           if (passportValidation.isValid) {
             verificationResult.checks.push({ type: 'passport', passed: true });

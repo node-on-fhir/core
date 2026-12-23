@@ -2,21 +2,27 @@
 //
 // rpc-migration: Meteor.methods -> Meteor.ServerMethods.define (npmPackages
 // exemplar — GLOBAL Meteor.ServerMethods). Legacy 'PatientMatching.idiMatch'
-// renamed to 'patientMatching.idiMatch' + alias. Guard-less pre-migration; this
-// is the public IDI $match operation (matches a supplied Patient against the DB)
-// — kept requireAuth: false to preserve the pre-migration REST/anonymous match
-// posture, but it reads the Patients collection so phi: true.
+// renamed to 'patientMatching.idiMatch' + alias.
+//
+// CareCommons security assessment 2026-12-23, NF-1: this method was public and
+// put the Patient the caller sent straight into a Mongo selector, so anyone
+// could read every Patient record. It is now limited to clinicians and
+// administrators, the request is reduced to plain-string demographics before
+// a selector is built (lib/matchInput.js), each match is audited, and a result
+// carries match demographics only (no SSN / licence / passport identifiers).
 import { Meteor } from 'meteor/meteor';
 import { MatchingAlgorithm } from '../utils/matchingAlgorithm';
 import { DigitalIdGenerator } from '../utils/digitalIdGenerator';
+import {
+  sanitizeMatchPatient, buildCandidateSelector, clampResultCount, minimalMatchResource
+} from '../matchInput.js';
+import { methodAccess, patientsCollection } from '../../server/methodAccess.js';
 
 Meteor.ServerMethods.define('patientMatching.idiMatch', {
   description: 'Run an IDI probabilistic $match against candidate Patient records and return a FHIR searchset Bundle',
   aliases: ['PatientMatching.idiMatch'],
   phi: true,
-  // Pre-migration behavior: no auth guard (IDI $match is exposed via the FHIR
-  // REST endpoint). Preserved as public; the endpoint itself enforces AAL2.
-  requireAuth: false,
+  allow: 'clinician',
   positionalParams: ['options'],
   schemaObject: {
     type: 'object',
@@ -38,33 +44,27 @@ Meteor.ServerMethods.define('patientMatching.idiMatch', {
   const options = params.options || {};
   context.log.info('patientMatching.idiMatch called');
 
-  const { patient, onlyCertainMatches = false, maxResults = 10, minIAL } = options;
+  const access = methodAccess();
+  await access.requireClinician(context, 'Patient matching');
+
+  let patient;
+  try {
+    patient = sanitizeMatchPatient(options.patient);
+  } catch (inputError) {
+    throw new Meteor.Error('invalid-params', inputError.message);
+  }
+  const selector = buildCandidateSelector(patient);
+  if (!selector) {
+    throw new Meteor.Error('invalid-params', 'A match needs an identifier, a name or a birth date.');
+  }
+  const onlyCertainMatches = options.onlyCertainMatches === true;
+  const maxResults = clampResultCount(options.maxResults, 10, global.PatientMatchingConfig?.maxResults);
+
+  const Patients = patientsCollection();
 
   try {
-    // Get Patients collection
-    const Patients = Meteor.Collections?.Patients;
-
-    if (!Patients) {
-      throw new Meteor.Error(500, 'Patients collection not available');
-    }
-
-    // Build query to find potential matches
-    const query = { _id: { $exists: true } };
-
-    // Add query conditions based on patient data
-    if (patient.identifier?.length > 0) {
-      query['$or'] = patient.identifier.map(id => ({
-        'identifier': {
-          $elemMatch: {
-            system: id.system,
-            value: id.value
-          }
-        }
-      }));
-    }
-
     // Find candidates
-    const candidates = await Patients.find(query, { limit: maxResults * 2 }).fetchAsync();
+    const candidates = await Patients.find(selector, { limit: maxResults * 2 }).fetchAsync();
     context.log.debug('Found candidate patients for matching', { count: candidates.length });
 
     // Score each candidate
@@ -98,22 +98,32 @@ Meteor.ServerMethods.define('patientMatching.idiMatch', {
       type: 'searchset',
       timestamp: new Date().toISOString(),
       total: limitedResults.length,
-      entry: limitedResults.map(result => ({
-        fullUrl: `Patient/${result.patient.id || result.patient._id}`,
-        resource: result.patient,
-        search: {
-          mode: 'match',
-          score: result.score,
-          extension: [{
-            url: 'http://hl7.org/fhir/StructureDefinition/match-confidence',
-            valueCode: result.confidence
-          }]
-        }
-      }))
+      entry: limitedResults.map(function(result) {
+        const resource = minimalMatchResource(result.patient);
+        return {
+          fullUrl: `Patient/${resource.id}`,
+          resource: resource,
+          search: {
+            mode: 'match',
+            score: result.score,
+            extension: [{
+              url: 'http://hl7.org/fhir/StructureDefinition/match-confidence',
+              valueCode: result.confidence
+            }]
+          }
+        };
+      })
     };
 
-    // Log match operation
-    if (Meteor.isServer && global.PatientMatchingConfig?.enableAuditLog) {
+    // A clinician may match against any patient: the record of who did is the control.
+    await access.audit(context, {
+      method: 'patientMatching.idiMatch',
+      action: 'execute',
+      resourceType: 'Patient',
+      count: limitedResults.length,
+      description: 'Patient match (' + candidates.length + ' candidates scored, ' + limitedResults.length + ' returned)'
+    });
+    if (global.PatientMatchingConfig?.enableAuditLog) {
       context.log.phi('Audit log: Patient match operation', { userId: context.userId, timestamp: new Date(), matchCriteria: patient, resultsCount: limitedResults.length, topMatchScore: limitedResults[0]?.score }, { action: 'search' });
     }
 
@@ -125,6 +135,6 @@ Meteor.ServerMethods.define('patientMatching.idiMatch', {
     };
   } catch (error) {
     context.log.error('Error in patientMatching.idiMatch', { error: error?.message });
-    throw new Meteor.Error(500, `Match operation failed: ${error.message}`);
+    throw new Meteor.Error(500, 'Match operation failed');
   }
 });

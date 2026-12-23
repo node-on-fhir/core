@@ -7,6 +7,15 @@
 // checkDrugInteractions / getCatalogItems were guard-less; checkDrugInteractions
 // takes only medication codes (no patient data) -> requireAuth: false, phi: false;
 // getCatalogItems returns a global catalog (no patient data) -> requireAuth: false.
+//
+// CareCommons security assessment 2026-12-23, NF-11: submitOrders placed
+// ServiceRequest / MedicationRequest records against whatever patientId any
+// signed-in user sent. Ordering is now limited to clinicians and
+// administrators, the patient id is bound to the caller (requirePatientAccess),
+// the order list is bounded and may not carry Mongo operators, and each
+// submission is audited. checkDrugInteractions and getCatalogItems now require
+// sign-in: every route that could call them does, and nothing calls them
+// signed out.
 import { Meteor } from 'meteor/meteor';
 import { check, Match } from 'meteor/check';
 import { Random } from 'meteor/random';
@@ -16,8 +25,11 @@ import {
   flattenCatalogPlanDefinition,
   CATALOG_USE_CONTEXTS
 } from '../lib/CatalogPlanDefinitionBuilder.js';
+import { methodAccess } from './methodAccess.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('methods') : console);
+
+const MAX_ORDERS_PER_SUBMISSION = 100;
 
 // =============================================================================
 // SERVER METHODS
@@ -30,6 +42,7 @@ const log = (Meteor.Logger ? Meteor.Logger.for('methods') : console);
 Meteor.ServerMethods.define('orderCatalog.submitOrders', {
   description: 'Submit CPOE orders (lab/medication/radiology) as FHIR ServiceRequest/MedicationRequest resources with audit events',
   phi: true,
+  allow: 'clinician',
   positionalParams: ['orderData'],
   schemaObject: {
     type: 'object',
@@ -49,8 +62,30 @@ Meteor.ServerMethods.define('orderCatalog.submitOrders', {
     required: ['orderData']
   }
 }, async function(params, context){
-    const orderData = params.orderData;
+    const orderData = params.orderData || {};
     context.log.info('orderCatalog.submitOrders');
+
+    // Who may order, and for whom. The patient id the client sent must be a
+    // plain string naming a patient this caller may reach.
+    const access = methodAccess();
+    await access.requireClinician(context, 'Placing orders');
+    await access.requirePatientAccess(context, orderData.patientId);
+    if (typeof orderData.orderType !== 'string' || orderData.orderType.length === 0 || orderData.orderType.length > 64) {
+      throw new Meteor.Error('invalid-params', 'orderType must be a short string.');
+    }
+    if (!Array.isArray(orderData.orders) || orderData.orders.length === 0 || orderData.orders.length > MAX_ORDERS_PER_SUBMISSION) {
+      throw new Meteor.Error('invalid-params', 'orders must be a list of 1 to ' + MAX_ORDERS_PER_SUBMISSION + ' orders.');
+    }
+    orderData.orders.forEach(function(order) {
+      if (!order || typeof order !== 'object' || Array.isArray(order)) {
+        throw new Meteor.Error('invalid-params', 'Each order must be an object.');
+      }
+    });
+    // Order fields are copied into the stored resources
+    access.assertNoOperators(orderData.orders, 'orders');
+    if (orderData.encounterId !== undefined && orderData.encounterId !== null) {
+      access.assertPlainId(orderData.encounterId, 'encounterId');
+    }
 
     // FHIR ServiceRequest.encounter / MedicationRequest.encounter are 0..1.
     // Reference the active encounter when the client supplied one; otherwise
@@ -81,7 +116,7 @@ Meteor.ServerMethods.define('orderCatalog.submitOrders', {
           patient = await Patients.findOneAsync({ id: orderData.patientId });
         }
         if (!patient) {
-          throw new Meteor.Error('patient-not-found', `Patient not found with id or _id: ${orderData.patientId}`);
+          throw new Meteor.Error('patient-not-found', 'Patient not found.');
         }
         // Get FHIR id for reference
         patientFhirId = get(patient, 'id', orderData.patientId);
@@ -117,10 +152,7 @@ Meteor.ServerMethods.define('orderCatalog.submitOrders', {
         }
       }
 
-      console.log('✓ Practitioner found:', {
-        userId: context.userId,
-        display: practitionerDisplay
-      });
+      log.debug('Practitioner resolved for order submission', { userId: context.userId });
       
       const results = [];
       const timestamp = new Date().toISOString();
@@ -477,7 +509,17 @@ Meteor.ServerMethods.define('orderCatalog.submitOrders', {
         }
       }
       
-      console.log('Orders submitted successfully:', results.length);
+      // A clinician may order for any patient: the record of who did is the control.
+      await access.audit(context, {
+        method: 'orderCatalog.submitOrders',
+        action: 'create',
+        patientId: patient ? patient._id : orderData.patientId,
+        resourceType: orderData.orderType === 'medication' ? 'MedicationRequest' : 'ServiceRequest',
+        count: results.length,
+        description: results.length + ' ' + orderData.orderType + ' order(s) placed'
+      });
+
+      log.info('Orders submitted', { count: results.length });
       return {
         success: true,
         message: `${results.length} orders submitted successfully`,
@@ -485,7 +527,10 @@ Meteor.ServerMethods.define('orderCatalog.submitOrders', {
       };
       
     } catch (error) {
-      console.error('Error in orderCatalog.submitOrders:', error);
+      log.error('orderCatalog.submitOrders failed', { message: error.message });
+      if (error instanceof Meteor.Error && error.error === 'patient-not-found') {
+        throw error;
+      }
       throw new Meteor.Error('submit-failed', 'Failed to submit orders');
     }
 });
@@ -496,9 +541,9 @@ Meteor.ServerMethods.define('orderCatalog.submitOrders', {
 
 Meteor.ServerMethods.define('orderCatalog.checkDrugInteractions', {
   description: 'Check a set of medication codes for known drug-drug interactions',
-  // Guard-less pre-migration; operates on medication codes only (no patient
-  // data / no DB read) — genuinely public terminology check.
-  requireAuth: false,
+  // Operates on medication codes only (no patient data / no DB read). Signed-in
+  // users only: the CPOE routes all require sign-in.
+  allow: 'authenticated',
   phi: false,
   positionalParams: ['medicationCodes'],
   schemaObject: {
@@ -507,7 +552,9 @@ Meteor.ServerMethods.define('orderCatalog.checkDrugInteractions', {
     required: ['medicationCodes']
   }
 }, async function(params, context){
-    const medicationCodes = params.medicationCodes;
+    const medicationCodes = (Array.isArray(params.medicationCodes) ? params.medicationCodes : []).filter(function(code) {
+      return typeof code === 'string';
+    }).slice(0, 200);
     context.log.info('orderCatalog.checkDrugInteractions');
 
     // Simplified interaction check for demonstration
@@ -541,9 +588,9 @@ Meteor.ServerMethods.define('orderCatalog.checkDrugInteractions', {
 
 Meteor.ServerMethods.define('orderCatalog.getCatalogItems', {
   description: 'Return the orderable catalog (PlanDefinition order-sets) for a given catalog type',
-  // Guard-less pre-migration; returns a global orderable catalog (no patient
-  // data) — public.
-  requireAuth: false,
+  // Returns the global orderable catalog (no patient data). Signed-in users
+  // only: the CPOE routes all require sign-in.
+  allow: 'authenticated',
   positionalParams: ['catalogType'],
   schemaObject: {
     type: 'object',
@@ -552,6 +599,9 @@ Meteor.ServerMethods.define('orderCatalog.getCatalogItems', {
   }
 }, async function(params, context){
     const catalogType = params.catalogType;
+    if (typeof catalogType !== 'string' || !['laboratory', 'medication', 'procedure', 'imaging'].includes(catalogType)) {
+      throw new Meteor.Error('invalid-params', 'Unknown catalog type.');
+    }
     context.log.info('orderCatalog.getCatalogItems', { catalogType });
 
     const useContextCode = get(CATALOG_USE_CONTEXTS, catalogType, catalogType);
@@ -565,7 +615,7 @@ Meteor.ServerMethods.define('orderCatalog.getCatalogItems', {
     const planDefinitions = await PlanDefinitions.find({
       'type.coding.code': 'order-set',
       'useContext.code.code': useContextCode
-    }).fetchAsync();
+    }, { limit: 5000 }).fetchAsync();
 
     const items = planDefinitions
       .map(flattenCatalogPlanDefinition)

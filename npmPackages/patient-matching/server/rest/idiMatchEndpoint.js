@@ -1,93 +1,109 @@
 // packages/patient-matching/server/rest/idiMatchEndpoint.js
+//
+// POST /idi/match — demographic patient match.
+//
+// CareCommons security assessment 2026-12-23, NF-1: this route answered anyone
+// and built its Mongo selector from the request body. It now requires a
+// clinician / administrator credential (server/security/requestAuthentication.js,
+// 401 without one, 403 for anyone else), reduces the request to plain-string
+// demographics before building a selector (lib/matchInput.js), audits each
+// match, and returns match demographics only.
 
 import { Meteor } from 'meteor/meteor';
 import { WebApp } from 'meteor/webapp';
 import { get } from 'lodash';
 import bodyParser from 'body-parser';
+import { authenticateClinicianRequest } from '../security/requestAuthentication.js';
+import {
+  MatchInputError, sanitizeMatchPatient, buildDemographicSelector, minimalMatchResource
+} from '../../lib/matchInput.js';
+
+const log = (Meteor.Logger ? Meteor.Logger.for('patient-matching') : console);
+
+function respond(res, status, body, contentType) {
+  res.writeHead(status, { 'Content-Type': contentType || 'application/json' });
+  res.end(JSON.stringify(body));
+}
 
 // Parse JSON bodies
-WebApp.connectHandlers.use('/idi/match', bodyParser.json());
+WebApp.connectHandlers.use('/idi/match', bodyParser.json({ limit: '100kb' }));
 
 // IDI Patient Match REST endpoint
 WebApp.connectHandlers.use('/idi/match', async function(req, res, next) {
-  console.log('IDI Match endpoint hit', req.method, req.url);
-
   if (req.method !== 'POST') {
-    res.writeHead(405, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Method not allowed' }));
+    respond(res, 405, { error: 'Method not allowed' });
     return;
   }
 
   try {
-    // Extract patient data from request
-    const requestBody = req.body;
-    const patientData = get(requestBody, 'patient', {});
-    
-    // Extract demographics
+    const caller = await authenticateClinicianRequest(req, 'POST /idi/match');
+    if (caller.status !== 200) {
+      if (caller.status === 401) {
+        res.setHeader('WWW-Authenticate', 'Bearer');
+      }
+      respond(res, caller.status, { error: caller.message });
+      return;
+    }
+
+    // Reduce the request to plain-string demographics
+    let patientData;
+    try {
+      patientData = sanitizeMatchPatient(get(req, 'body.patient'));
+    } catch (inputError) {
+      if (inputError instanceof MatchInputError) {
+        respond(res, 400, { error: inputError.message });
+        return;
+      }
+      throw inputError;
+    }
+
     const firstName = get(patientData, 'name[0].given[0]', '');
     const lastName = get(patientData, 'name[0].family', '');
     const birthDate = get(patientData, 'birthDate', '');
     const gender = get(patientData, 'gender', '');
-    
-    // Extract identifiers
-    const identifiers = get(patientData, 'identifier', []);
-    const ssn = identifiers.find(id => get(id, 'system') === 'http://hl7.org/fhir/sid/us-ssn');
-    const mrn = identifiers.find(id => get(id, 'system') === 'http://hospital.org/mrn');
-    
-    console.log('Matching request for:', {
-      firstName,
-      lastName,
-      birthDate,
-      gender,
-      hasSSN: !!ssn,
-      hasMRN: !!mrn
-    });
+    const ssn = get(patientData, 'identifier', []).find(id => id.system === 'http://hl7.org/fhir/sid/us-ssn');
 
-    // Simple matching logic (to be enhanced with actual IDI integration)
-    const matchCriteria = {
-      'name.given': firstName,
-      'name.family': lastName,
-      'birthDate': birthDate
-    };
-
-    if (gender) {
-      matchCriteria.gender = gender;
+    // Every supplied demographic must agree (exact, case-insensitive names)
+    const matchCriteria = buildDemographicSelector(patientData);
+    if (!matchCriteria) {
+      respond(res, 400, { error: 'A match needs a name or a birth date.' });
+      return;
     }
 
-    // Search for matching patients
-    const PatientCollection = Meteor.settings?.private?.fhir?.autoGenerateCollections 
-      ? Collections['Patient'] 
-      : Patient;
-
-    let matches = [];
-    if (PatientCollection) {
-      matches = await PatientCollection.find(matchCriteria, { limit: 10 }).fetchAsync();
+    const Patients = get(Meteor, 'Collections.Patients');
+    if (!Patients) {
+      log.error('POST /idi/match: Patients collection not available');
+      respond(res, 500, { error: 'Internal server error' });
+      return;
     }
+
+    const matches = await Patients.find(matchCriteria, { limit: 10 }).fetchAsync();
 
     // Calculate match confidence scores
     const scoredMatches = matches.map(patient => {
       let score = 0;
-      
+
       // Name matching
       if (get(patient, 'name[0].given[0]') === firstName) score += 30;
       if (get(patient, 'name[0].family') === lastName) score += 30;
-      
+
       // Date matching
       if (patient.birthDate === birthDate) score += 20;
-      
+
       // Gender matching
       if (patient.gender === gender) score += 10;
-      
-      // Identifier matching
+
+      // Identifier matching (scored against the stored record; the stored
+      // SSN itself is never returned)
       const patientIdentifiers = get(patient, 'identifier', []);
-      if (ssn && patientIdentifiers.some(id => 
+      if (ssn && patientIdentifiers.some(id =>
         id.system === ssn.system && id.value === ssn.value
       )) {
         score += 40;
       }
-      
+
       return {
-        resource: patient,
+        resource: minimalMatchResource(patient),
         score: score
       };
     });
@@ -104,20 +120,24 @@ WebApp.connectHandlers.use('/idi/match', async function(req, res, next) {
         resource: match.resource,
         search: {
           mode: 'match',
-          score: match.score / 100
+          score: Math.min(match.score, 100) / 100
         }
       }))
     };
 
-    res.writeHead(200, { 'Content-Type': 'application/fhir+json' });
-    res.end(JSON.stringify(response));
+    await Meteor.MethodAccess.audit({ userId: caller.userId, ip: caller.ip }, {
+      method: 'patientMatching.http.idiMatch',
+      action: 'execute',
+      roles: caller.roles,
+      resourceType: 'Patient',
+      count: scoredMatches.length,
+      description: 'Patient match over POST /idi/match'
+    });
+
+    respond(res, 200, response, 'application/fhir+json');
 
   } catch (error) {
-    console.error('IDI Match error:', error);
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ 
-      error: 'Internal server error',
-      message: error.message 
-    }));
+    log.error('POST /idi/match failed', { message: error.message });
+    respond(res, 500, { error: 'Internal server error' });
   }
 });

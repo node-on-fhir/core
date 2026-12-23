@@ -122,11 +122,28 @@ Add to your settings file:
       "trustAnchors": [
         "DirectTrust",
         "FBCA"
-      ]
+      ],
+      "direct": {
+        "enabled": false,
+        "inboundSecret": "",
+        "trustedDomains": []
+      }
     }
   }
 }
 ```
+
+### Inbound Direct webhook (`/direct/receive`, `/direct/mdn`)
+
+Off by default. The routes answer 404 unless
+`Meteor.settings.private.secureMessaging.direct.enabled` is `true`. When enabled,
+every request must carry `Authorization: Bearer <inboundSecret>`
+(`direct.inboundSecret`, at least 16 characters; the routes answer 503 until one
+is configured), and a message is accepted only when the domain of its `From`
+address is, or is under, a domain in `direct.trustedDomains` (empty by default,
+so nothing is trusted). This is channel authentication plus a domain allowlist,
+not Direct trust: a production deployment receives through a HISP that validates
+the S/MIME signature against a trust bundle (see `server/direct-protocol.js`).
 
 ## Direct Protocol Implementation
 
