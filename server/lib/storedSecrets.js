@@ -181,6 +181,21 @@ function upgradeModifier(record) {
   return storageModifier(present);
 }
 
+// The selector a conversion must match: the record, still holding exactly the
+// old-shape values the modifier was computed from. A conversion works from a
+// record read a moment earlier. Without this, a request that rotated the
+// tokens in between would have its new tokens overwritten by the hashes of the
+// old ones, bringing a used refresh token back to life.
+function upgradeSelector(record) {
+  const selector = { _id: record._id };
+  PLAIN_FIELDS.forEach(function(field) {
+    if (isUsableValue(record[field])) {
+      selector[field] = record[field];
+    }
+  });
+  return selector;
+}
+
 // The selector for records that still hold any secret in the old shape.
 function oldShapeSelector() {
   return { $or: PLAIN_FIELDS.map(function(field) {
@@ -220,7 +235,11 @@ async function findRecordHolding(collection, field, value) {
     }
     const modifier = upgradeModifier(record);
     if (modifier) {
-      await collection.updateAsync({ _id: record._id }, modifier);
+      // Only while the record is unchanged since it was read (upgradeSelector).
+      // If another request changed it first, nothing is written; the caller
+      // still gets the record as it was read, and any write it makes is
+      // conditional on the value it presented.
+      await collection.updateAsync(upgradeSelector(record), modifier);
       return asConverted(record);
     }
     return record;
@@ -238,7 +257,7 @@ async function convertOldShapeRecords(collection) {
   for (const record of records) {
     const modifier = upgradeModifier(record);
     if (modifier) {
-      converted += await collection.updateAsync({ _id: record._id }, modifier);
+      converted += await collection.updateAsync(upgradeSelector(record), modifier);
     }
   }
   return converted;
@@ -248,5 +267,5 @@ module.exports = {
   asConverted, findRecordHolding, convertOldShapeRecords,
   HASH_FIELDS, PLAIN_FIELDS,
   hashValue, hashFieldFor, lookupSelectors, holdsValueSelector, hasValueSelector, hasValue, matches,
-  forStorage, storageModifier, removalFields, upgradeModifier, oldShapeSelector, allSecretFieldNames
+  forStorage, storageModifier, removalFields, upgradeModifier, upgradeSelector, oldShapeSelector, allSecretFieldNames
 };
