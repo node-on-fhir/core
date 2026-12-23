@@ -27,6 +27,7 @@ import moment from 'moment';
 // }));
 
 import { get, set, has, cloneDeep } from 'lodash';
+import DOMPurify from 'dompurify';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('ConsentForm') : console);
 
@@ -284,7 +285,7 @@ function ConsentForm(props){
       </Grid>
       <Grid container>
         <Grid item xs={12}>
-        <div dangerouslySetInnerHTML={{__html: textMessage}} />
+        <div dangerouslySetInnerHTML={{__html: DOMPurify.sanitize(textMessage || '')}} />
         </Grid>
       </Grid>
       <Grid container>

@@ -248,7 +248,8 @@ export function PatientsDirectory(props){
       } else {
         // Regex search for other fields
         // Client-side query can use RegExp objects directly
-        const searchRegex = new RegExp(debouncedSearchFilter, 'i');
+        const escapedFilter = debouncedSearchFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const searchRegex = new RegExp(escapedFilter, 'i');
         query = {
           $or: [
             {'id': {$regex: searchRegex}},

@@ -2124,15 +2124,35 @@ WebApp.handlers.get("/oauth/getIdentity", async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
 
   var accessTokenStr = (req.params && req.params.access_token) || (req.query && req.query.access_token);
-  var accessToken = OAuthServerConfig.collections.accessToken.findOne({
+  if (!accessTokenStr) {
+    if (!res.headersSent) {
+      res.status(401).json({ error: 'unauthorized', error_description: 'Missing access_token' }).end();
+    }
+    return;
+  }
+
+  var accessToken = await OAuthServerConfig.collections.accessToken.findOneAsync({
     accessToken: accessTokenStr
   });
-  var user = Meteor.users.findOne(accessToken.userId);
+  if (!accessToken || !accessToken.userId) {
+    if (!res.headersSent) {
+      res.status(401).json({ error: 'invalid_token' }).end();
+    }
+    return;
+  }
+
+  var user = await Meteor.users.findOneAsync(accessToken.userId);
+  if (!user) {
+    if (!res.headersSent) {
+      res.status(404).json({ error: 'user_not_found' }).end();
+    }
+    return;
+  }
 
   if (!res.headersSent){
     res.status(200).json({
       id: user._id,
-      email: user.emails[0].address
+      email: get(user, 'emails[0].address', null)
     }).end();
   }
 

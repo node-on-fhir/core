@@ -34,6 +34,7 @@ import { Patients } from '/imports/lib/schemas/SimpleSchemas/Patients';
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
 import { Random } from 'meteor/random';
+import { SELECTED_PATIENT } from '/imports/lib/SessionKeys.js';
 
 import PatientFormView from './PatientFormView';
 import PatientPreview from './PatientPreview';
@@ -172,8 +173,51 @@ function PatientDetail(props) {
   const [successMessage, setSuccessMessage] = useState('');
   const [isEditing, setIsEditing] = useState(isEmbedded);
 
+  // The photo is written outside the form's Save (patients.updatePhoto / portraits.restore),
+  // so it is followed reactively: the stored photo replaces the one in the form state, and
+  // the patient header (Session selectedPatient) is kept showing the same record's photo.
+  const loadedPatientId = isEmbedded ? null : (patient._id || null);
+  const storedPhotoJson = useTracker(function() {
+    if (!loadedPatientId) { return null; }
+    const stored = Patients.findOne({ _id: loadedPatientId }, { fields: { photo: 1 } });
+    return stored ? JSON.stringify(stored.photo || null) : null;
+  }, [loadedPatientId]);
+  useEffect(function() {
+    if (storedPhotoJson === null) {
+      log.debug('No stored photo state to follow yet');
+      return;
+    }
+    const storedPhoto = JSON.parse(storedPhotoJson);
+    setPatient(function(prev) {
+      if (prev._id !== loadedPatientId || JSON.stringify(prev.photo || null) === storedPhotoJson) { return prev; }
+      const next = Object.assign({}, prev);
+      if (storedPhoto) { next.photo = storedPhoto; } else { delete next.photo; }
+      return next;
+    });
+    const selected = Session.get(SELECTED_PATIENT);
+    if (selected && selected._id === loadedPatientId && JSON.stringify(selected.photo || null) !== storedPhotoJson) {
+      const nextSelected = Object.assign({}, selected);
+      if (storedPhoto) { nextSelected.photo = storedPhoto; } else { delete nextSelected.photo; }
+      Session.set(SELECTED_PATIENT, nextSelected);
+      log.debug('Patient header photo refreshed');
+    }
+  }, [storedPhotoJson, loadedPatientId]);
+
   const isNewPatient = !id || id === 'new';
   const isExistingPatient = id && id !== 'new';
+
+  // Whether the record is in the client cache yet (reactive). On a page reload the
+  // subscription can report ready before sign-in has resumed, with no record; the record
+  // arrives when the publication re-runs for the signed-in user. Without this the form
+  // stayed on the empty template ("Patient not found") after a reload.
+  const arrivedPatientKey = useTracker(function() {
+    if (isEmbedded || !id || id === 'new') { return null; }
+    let found = Patients.findOne({ id: id }, { fields: { _id: 1 } });
+    if (!found) {
+      found = Patients.findOne({ _id: id }, { fields: { _id: 1 } });
+    }
+    return found ? String(get(found, '_id._str', found._id)) : null;
+  }, [id]);
 
   // Load existing patient if ID is provided
   // Wait for subscription to be ready to avoid race conditions
@@ -287,7 +331,7 @@ function PatientDetail(props) {
       setPatient(newPatient);
       setIsEditing(true);
     }
-  }, [id, currentUser, isSubscriptionReady]);
+  }, [id, currentUser, isSubscriptionReady, arrivedPatientKey]);
 
   // Handle form field changes
   function handleChange(path, value) {

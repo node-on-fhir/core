@@ -3,11 +3,11 @@
 import React from 'react';
 
 import {
+  Avatar,
   Chip,
   Divider,
   Typography,
-  Box,
-  Stack
+  Box
 } from '@mui/material';
 
 import { get } from 'lodash';
@@ -90,12 +90,6 @@ function PatientPreview({ resource, resourceId, embedded }) {
 
   // Contact information
   var telecoms = get(patient, 'telecom', []);
-  var phone = '';
-  var email = '';
-  telecoms.forEach(function(t) {
-    if (t.system === 'phone' && !phone) phone = t.value || '';
-    if (t.system === 'email' && !email) email = t.value || '';
-  });
 
   // Address
   var addressLine = get(patient, 'address[0].line[0]', '');
@@ -108,146 +102,89 @@ function PatientPreview({ resource, resourceId, embedded }) {
 
   var isExistingPatient = resourceId && resourceId !== 'new';
 
+  // Current photo: Patient.photo[0], by url or inline bytes
+  var photoUrl = get(patient, 'photo[0].url', '');
+  if (!photoUrl && get(patient, 'photo[0].data')) {
+    photoUrl = 'data:' + get(patient, 'photo[0].contentType', 'image/jpeg') + ';base64,' + get(patient, 'photo[0].data');
+  }
+
+  // Demographics, in reading order; only the fields the record has
+  var facts = [
+    { label: 'Date of Birth', value: formattedBirthDate },
+    { label: 'MRN', value: mrn },
+    { label: 'Language', value: language },
+    { label: 'Birth Sex', value: birthSexLabel },
+    { label: 'Karyotype', value: karyotypeDisplay },
+    { label: 'Marital Status', value: maritalStatusLabel }
+  ].filter(function(fact) { return !!fact.value; });
+
+  var contacts = telecoms.filter(function(t) { return t && t.value; });
+
+  // label over value, left-aligned, as many columns as fit
+  var factGridSx = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', columnGap: 3, rowGap: 2 };
+
+  function renderFact(label, value, key) {
+    return (
+      <Box key={key} sx={{ minWidth: 0 }}>
+        <Typography variant="overline" color="text.secondary" sx={{ display: 'block', lineHeight: 1.6 }}>
+          {label}
+        </Typography>
+        <Typography variant="body1" sx={{ fontWeight: 500, overflowWrap: 'anywhere' }}>
+          {value}
+        </Typography>
+      </Box>
+    );
+  }
+
   return (
     <Box sx={{ maxWidth: '8.5in', mx: 'auto', py: 2 }}>
-      {/* Patient name + active status chip */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-        <Typography variant="h5" sx={{ fontWeight: 500 }}>
-          {fullName || 'Unnamed Patient'}
-        </Typography>
+      {/* Photo, name, age and gender; active status on the right */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
+        <Avatar id="patientPreviewPhoto" src={photoUrl || undefined} variant="rounded" alt={fullName || 'Patient photo'}
+          sx={{ width: 88, height: 88, flexShrink: 0, border: '1px solid', borderColor: 'divider' }} />
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="h5" sx={{ fontWeight: 500, overflowWrap: 'anywhere' }}>
+            {fullName || 'Unnamed Patient'}
+          </Typography>
+          {(age || genderLabel) && (
+            <Typography variant="subtitle1" color="text.secondary">
+              {[genderLabel, age].filter(Boolean).join(' \u2022 ')}
+            </Typography>
+          )}
+        </Box>
         <Chip
           label={isActive ? 'Active' : 'Inactive'}
           color={isActive ? 'success' : 'default'}
           size="small"
+          sx={{ alignSelf: 'flex-start' }}
         />
       </Box>
 
-      {/* Subtitle: age, gender */}
-      {(age || genderLabel) && (
-        <Typography variant="subtitle1" color="text.secondary" sx={{ mb: 3 }}>
-          {[genderLabel, age].filter(Boolean).join(' \u2022 ')}
-        </Typography>
+      <Divider />
+
+      {/* Demographics */}
+      {facts.length > 0 && (
+        <>
+          <Box sx={Object.assign({ py: 2.5 }, factGridSx)}>
+            {facts.map(function(fact) { return renderFact(fact.label, fact.value, fact.label); })}
+          </Box>
+          <Divider />
+        </>
       )}
 
-      <Divider />
-
-      {/* Two-column metadata: demographics */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', py: 2.5 }}>
-        <Box>
-          {formattedBirthDate && (
-            <>
-              <Typography variant="overline" color="text.secondary">
-                Date of Birth
-              </Typography>
-              <Typography variant="body1" sx={{ fontWeight: 500, mb: 1 }}>
-                {formattedBirthDate}
-              </Typography>
-            </>
-          )}
-          {birthSexLabel && (
-            <>
-              <Typography variant="overline" color="text.secondary">
-                Birth Sex
-              </Typography>
-              <Typography variant="body1" sx={{ fontWeight: 500, mb: 1 }}>
-                {birthSexLabel}
-              </Typography>
-            </>
-          )}
-          {maritalStatusLabel && (
-            <>
-              <Typography variant="overline" color="text.secondary">
-                Marital Status
-              </Typography>
-              <Typography variant="body1" sx={{ fontWeight: 500 }}>
-                {maritalStatusLabel}
-              </Typography>
-            </>
-          )}
-        </Box>
-        <Box sx={{ textAlign: 'right' }}>
-          {mrn && (
-            <>
-              <Typography variant="overline" color="text.secondary">
-                MRN
-              </Typography>
-              <Typography variant="body1" sx={{ fontWeight: 500, mb: 1 }}>
-                {mrn}
-              </Typography>
-            </>
-          )}
-          {karyotypeDisplay && (
-            <>
-              <Typography variant="overline" color="text.secondary">
-                Karyotype
-              </Typography>
-              <Typography variant="body1" sx={{ fontWeight: 500, mb: 1 }}>
-                {karyotypeDisplay}
-              </Typography>
-            </>
-          )}
-          {language && (
-            <>
-              <Typography variant="overline" color="text.secondary">
-                Language
-              </Typography>
-              <Typography variant="body1" sx={{ fontWeight: 500 }}>
-                {language}
-              </Typography>
-            </>
-          )}
-        </Box>
-      </Box>
-
-      <Divider />
-
-      {/* Status chip section */}
-      <Box sx={{ py: 2 }}>
-        <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-          Status
-        </Typography>
-        <Stack direction="row" spacing={1}>
-          <Chip
-            label={isActive ? 'Active' : 'Inactive'}
-            color={isActive ? 'success' : 'default'}
-            size="small"
-          />
-          {gender && (
-            <Chip
-              label={genderLabel}
-              size="small"
-              variant="outlined"
-            />
-          )}
-        </Stack>
-      </Box>
-
-      <Divider />
-
       {/* Contact Information */}
-      {(phone || email || telecoms.length > 0) && (
+      {contacts.length > 0 && (
         <>
-          <Box sx={{ py: 2 }}>
-            <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+          <Box sx={{ py: 2.5 }}>
+            <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1.5 }}>
               Contact Information
             </Typography>
-            <Stack direction="row" spacing={4} sx={{ flexWrap: 'wrap' }}>
-              {telecoms.map(function(t, idx) {
-                if (!t.value) return null;
-                var label = t.system || 'contact';
-                var useLabel = t.use ? ' (' + t.use + ')' : '';
-                return (
-                  <Box key={idx} sx={{ mb: 1 }}>
-                    <Typography variant="overline" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
-                      {label}{useLabel}
-                    </Typography>
-                    <Typography variant="body1" sx={{ fontWeight: 500 }}>
-                      {t.value}
-                    </Typography>
-                  </Box>
-                );
+            <Box sx={factGridSx}>
+              {contacts.map(function(t, idx) {
+                var label = (t.system || 'contact') + (t.use ? ' (' + t.use + ')' : '');
+                return renderFact(label, t.value, idx);
               })}
-            </Stack>
+            </Box>
           </Box>
           <Divider />
         </>
@@ -256,8 +193,8 @@ function PatientPreview({ resource, resourceId, embedded }) {
       {/* Address */}
       {fullAddress && (
         <>
-          <Box sx={{ py: 2 }}>
-            <Typography variant="overline" color="text.secondary">
+          <Box sx={{ py: 2.5 }}>
+            <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1.5 }}>
               Address
             </Typography>
             <Typography variant="body1" sx={{ fontWeight: 500 }}>

@@ -163,7 +163,7 @@ jobs:
         type: string
         default: "@node-on-fhir/g10-certification,@node-on-fhir/us-core,@node-on-fhir/pacio-core"
     docker:
-      - image: cimg/node:26.13.1-browsers
+      - image: cimg/node:26.15.1-browsers
         environment:
           CIRCLE_ARTIFACTS: /tmp/circleci-artifacts
           CIRCLE_TEST_REPORTS: /tmp/circleci-test-results
@@ -610,7 +610,7 @@ jobs:
   # `npm test` in their own per-repo CI.
   lib-unit-tests:
     docker:
-      - image: cimg/node:26.13.1
+      - image: cimg/node:26.15.1
     resource_class: small
     steps:
       - checkout
@@ -717,7 +717,7 @@ jobs:
   # found on the sweep's first run, burn-down tracked there).
   rpc-method-tests:
     docker:
-      - image: cimg/node:26.13.1
+      - image: cimg/node:26.15.1
         environment:
           TZ: "America/Chicago"
           NODE_ENV: test
@@ -806,6 +806,9 @@ jobs:
           name: SDC answer read/write unit tests
           command: npm run test:sdc-answers
       - run:
+          name: SDC enableWhen evaluator unit tests (R4 answer[x])
+          command: npm run test:sdc-enablewhen
+      - run:
           name: Zip classifier (Apple Health vs Facebook vs unknown; needs fflate)
           command: npm run test:classify-zip
       - run:
@@ -876,7 +879,7 @@ jobs:
   # violation or a11y test failure. See scripts/a11y-ci.js.
   accessibility-gate:
     docker:
-      - image: cimg/node:26.13.1
+      - image: cimg/node:26.15.1
     resource_class: medium
     steps:
       - checkout
@@ -897,7 +900,7 @@ jobs:
   # `git clone && npm install && meteor run` takes; this one does.
   onboarding:
     docker:
-      - image: cimg/node:26.13.1
+      - image: cimg/node:26.15.1
     resource_class: medium
     steps:
       - checkout

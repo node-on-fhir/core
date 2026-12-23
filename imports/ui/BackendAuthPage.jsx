@@ -55,7 +55,7 @@ export default function BackendAuthPage() {
           setKeyId(result.keyId);
         }
       } catch (err) {
-        // original callback silently ignored errors
+        console.error('[BackendAuthPage] rfc7523.checkPrivateKeyExists failed:', err);
       }
     }
     checkPrivateKey();

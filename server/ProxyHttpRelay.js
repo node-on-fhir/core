@@ -433,7 +433,7 @@ JsonRoutes.add('get', '/node-fhir-receiver', function (req, res, next) {
                 procedures: await client.request("Procedure?patient=Patient/" + client.getPatientId())
             }
         })
-        .then(function(json){
+        .then(async function(json){
             console.log('json', json)
 
             console.log('-----------------------------------------------------------');
@@ -444,12 +444,14 @@ JsonRoutes.add('get', '/node-fhir-receiver', function (req, res, next) {
 
             if(get(json.patient, 'resourceType') === "Patient"){
                 console.log('Received a Patient') // phi-audit: ok
-                if(!Patients.findOne({id: sanitize(get(json.patient, 'id'))})){
+                if(!(await Patients.findOneAsync({id: sanitize(get(json.patient, 'id'))}))){
                     console.log('Patient not found.  Inserting a new patient.....') // phi-audit: ok
-                    Patients.insert(json.patient, get(Meteor, 'settings.private.fhir.schemaValidation', {validate: false, filter: false}), function(err, result){
-                        if(err){console.log('err', err)}
+                    try {
+                        const result = await Patients.insertAsync(json.patient, get(Meteor, 'settings.private.fhir.schemaValidation', {validate: false, filter: false}));
                         if(result){console.log('result', result)}
-                    });                    
+                    } catch (err) {
+                        console.error('Failed to insert relayed Patient:', err);
+                    }
                 } else {
                     console.log('Patient already exists.') // phi-audit: ok
                 }

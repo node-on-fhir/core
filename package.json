@@ -22,7 +22,7 @@
     "extensions/merkalis/kastoria-core/versioned-named-roots"
   ],
   "engines": {
-    "node": ">=26.13.0"
+    "node": ">=26.15.1"
   },
   "scripts": {
     "start": "meteor run",
@@ -83,7 +83,7 @@
     "test:share-rules": "node --test tests/unit/server/lib/shareRules.test.mjs",
     "test:stored-secrets": "node --test tests/unit/server/lib/storedSecrets.test.mjs",
     "test:write-sanitization": "node --test tests/unit/server/lib/writeSanitization.test.mjs",
-    "test:image-generation": "node --test tests/unit/server/lib/portraitPrompt.test.mjs tests/unit/server/lib/portraitHistory.test.mjs",
+    "test:image-generation": "node --test tests/unit/server/lib/portraitPrompt.test.mjs tests/unit/server/lib/portraitHistory.test.mjs tests/unit/server/lib/patientPhotoList.test.mjs",
     "test:secure-config": "node --test tests/unit/server/lib/assertSecureConfig.test.mjs",
     "test:outbound-url-guard": "node --test tests/unit/server/lib/outboundUrlGuard.test.mjs",
     "test:conformance-probe": "node --experimental-detect-module --test tests/unit/imports/lib/EndpointConformanceProbe.test.mjs",
@@ -117,6 +117,7 @@
     "test:dedup-engine": "node --test tests/unit/imports/api/dedup/engine.test.mjs",
     "test:sdc-prefill": "node --test tests/unit/npmPackages/structured-data-capture/PrefillUtils.test.mjs",
     "test:sdc-answers": "node --test tests/unit/npmPackages/structured-data-capture/QuestionnaireUtils.answers.test.mjs",
+    "test:sdc-enablewhen": "node --experimental-detect-module --test tests/unit/npmPackages/structured-data-capture/enableWhen.test.mjs",
     "test:sdc-smart-defaults": "node --test tests/unit/npmPackages/structured-data-capture/SmartDefaults.test.mjs",
     "test:classify-zip": "node --experimental-detect-module --test tests/unit/npmPackages/data-importer/classifyZip.test.mjs",
     "test:context-sidebar": "node --test tests/unit/imports/lib/contextSidebar/fhirDisplay.test.mjs",

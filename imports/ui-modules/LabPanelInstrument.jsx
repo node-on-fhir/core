@@ -98,8 +98,9 @@ export function LabPanelInstrument(props) {
           high: get(resolved, 'normal.high.value')
         });
       }));
-    }).catch(function () {
-      // Ranges stay unresolved — the bars degrade to value-only ticks.
+    }).catch(function (err) {
+      // Defensive guard: ranges stay unresolved and bars degrade to value-only ticks.
+      console.warn('[LabPanelInstrument] referenceRanges.resolveBatch failed:', err && err.message ? err.message : err);
     });
   }, [baseRows, unresolvedKey, patientId]);
 

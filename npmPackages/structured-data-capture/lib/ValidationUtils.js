@@ -2,6 +2,7 @@
 
 import { get, isArray, isNumber } from 'lodash';
 import moment from 'moment';
+import { isItemEnabled as evaluateEnableWhen } from './enableWhen.js';
 
 export const ValidationUtils = {
   /**
@@ -366,8 +367,7 @@ export const ValidationUtils = {
    * Check if item should be enabled based on enableWhen
    */
   isItemEnabled: function(item, response) {
-    // This is a simplified version - full implementation would use QuestionnaireUtils
-    return true;
+    return evaluateEnableWhen(item, response);
   }
 };
 

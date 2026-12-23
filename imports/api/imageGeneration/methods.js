@@ -10,6 +10,8 @@ import { Patients } from '../../lib/schemas/SimpleSchemas/Patients';
 import { DocumentReferences } from '../../lib/schemas/SimpleSchemas/DocumentReferences';
 import { resolvePatientForPhotoWrite } from '../patients/photoAccess.js';
 import portraitHistoryModule from '../../../server/lib/portraitHistory.js';
+import patientPhotoListModule from '../../../server/lib/patientPhotoList.js';
+const { buildPhotoList } = patientPhotoListModule;
 const {
   buildPortraitDocumentReference, stripPortraitData, readPortraitProvenance,
   portraitHistoryQuery, portraitPatientMongoId, PORTRAIT_TYPE_CODE
@@ -104,7 +106,8 @@ Meteor.ServerMethods.define('portraits.restore', {
   if (!attachment.data) {
     throw new Meteor.Error('not-found', 'That portrait has no stored image');
   }
-  const photo = [{ contentType: get(attachment, 'contentType', 'image/jpeg'), data: attachment.data }];
+  // the restored portrait becomes photo[0]; the urls of earlier photos stay behind it
+  const photo = buildPhotoList({ contentType: get(attachment, 'contentType', 'image/jpeg'), data: attachment.data }, resolved.patient.photo);
   log.phi('[portraits.restore] Restoring portrait', { patientId: resolved.patient._id }, { action: 'update' });
   await Patients.updateAsync({ _id: resolved.patient._id }, { $set: { photo: photo } });
 

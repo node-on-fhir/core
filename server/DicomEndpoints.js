@@ -198,8 +198,24 @@ WebApp.connectHandlers.use('/api/dicom/upload', async function(req, res) {
     // The client sends the importing patient (URL param or Session selection).
     // It overrides the auth-context patientId written at stream-open time, so
     // metadata.patientId reflects who the batch was imported TO.
+    // Patient-role callers may only upload into their own compartment.
     const explicitPatientId = fields.patientId ? fields.patientId[0] : null;
+    const authPatientId = get(authorizationContext, 'patientId', '');
+    const isPatientRole = userRole === 'patient' || userRole === 'PAT';
     if (explicitPatientId) {
+      if (isPatientRole && (!authPatientId || explicitPatientId !== authPatientId)) {
+        log.warn('[DicomEndpoints] Patient compartment violation on upload', { authPatientId, explicitPatientId });
+        try {
+          const bucket = GridFSManager.getBucket();
+          const { ObjectId } = await import('mongodb');
+          await bucket.delete(new ObjectId(fileId));
+        } catch (cleanupError) {
+          console.error('[DicomEndpoints] Failed to clean up rejected upload:', cleanupError.message);
+        }
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Access denied - patient compartment restriction' }));
+        return;
+      }
       try {
         const bucket = GridFSManager.getBucket();
         const filesCollection = bucket.s.db.collection('dicom.files');
@@ -210,10 +226,13 @@ WebApp.connectHandlers.use('/api/dicom/upload', async function(req, res) {
         );
         console.log('[DicomEndpoints] metadata.patientId set from client selection:', explicitPatientId);
       } catch (patientIdError) {
-        console.warn('[DicomEndpoints] Failed to set explicit patientId:', patientIdError.message);
+        console.error('[DicomEndpoints] Failed to set explicit patientId:', patientIdError.message);
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Failed to assign patient to uploaded file' }));
+        return;
       }
     } else {
-      console.log('[DicomEndpoints] No explicit patientId field — keeping auth-context value:', get(authorizationContext, 'patientId', ''));
+      console.log('[DicomEndpoints] No explicit patientId field — keeping auth-context value:', authPatientId);
     }
 
     res.writeHead(200, { 'Content-Type': 'application/json' });

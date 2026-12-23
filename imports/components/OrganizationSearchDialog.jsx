@@ -81,7 +81,8 @@ function OrganizationSearchDialog(props){
 
     let searchQuery = {};
     if (debouncedSearchTerm && debouncedSearchTerm.trim() !== '') {
-      const searchRegex = new RegExp(debouncedSearchTerm.trim(), 'i');
+      const escapedTerm = debouncedSearchTerm.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRegex = new RegExp(escapedTerm, 'i');
       searchQuery = {
         $or: [
           {'name': {$regex: searchRegex}},

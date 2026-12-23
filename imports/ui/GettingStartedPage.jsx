@@ -608,7 +608,7 @@ function GettingStartedPage(props){
             });
           }
         } catch(error) {
-          // original callback ignored the error branch
+          console.error('[GettingStartedPage] Failed to load server x509 configuration:', error);
         }
       })();
     }

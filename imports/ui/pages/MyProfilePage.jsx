@@ -156,11 +156,11 @@ function MyProfilePage(props) {
   let currentPatient = useTracker(function(){
     const patientId = get(currentUser, 'patientId');
     if(patientId){
-      // Search both _id and id fields to handle both MongoDB and FHIR identifier formats
-      // This matches the server publication query in patients.byId
-      const patient = Patients.findOne({
-        $or: [{ _id: patientId }, { id: patientId }]
-      });
+      // Try MongoDB _id first, then fall back to FHIR id (never $or — avoids cross-patient collisions)
+      let patient = Patients.findOne({ _id: patientId });
+      if (!patient) {
+        patient = Patients.findOne({ id: patientId });
+      }
       if (!patient) {
         log.warn('MyProfilePage - Patient not found for _id or id:', { patientId });
       }
@@ -182,9 +182,10 @@ function MyProfilePage(props) {
   let currentPractitioner = useTracker(function(){
     const practitionerId = get(currentUser, 'practitionerId');
     if(practitionerId){
-      const practitioner = Practitioners.findOne({
-        $or: [{ _id: practitionerId }, { id: practitionerId }]
-      });
+      let practitioner = Practitioners.findOne({ _id: practitionerId });
+      if (!practitioner) {
+        practitioner = Practitioners.findOne({ id: practitionerId });
+      }
       return practitioner;
     }
     return null;
@@ -194,9 +195,11 @@ function MyProfilePage(props) {
   let currentPractitionerRole = useTracker(function(){
     const practitionerRoleId = get(currentUser, 'practitionerRoleId');
     if(practitionerRoleId){
-      return PractitionerRoles.findOne({
-        $or: [{ _id: practitionerRoleId }, { id: practitionerRoleId }]
-      });
+      let role = PractitionerRoles.findOne({ _id: practitionerRoleId });
+      if (!role) {
+        role = PractitionerRoles.findOne({ id: practitionerRoleId });
+      }
+      return role;
     }
     return null;
   }, [currentUser]);
