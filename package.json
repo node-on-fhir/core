@@ -284,7 +284,7 @@
   },
   "overrides": {
     "bson": "^6.8.0",
-    "mongodb": "^6.8.0",
+    "mongodb": "^6.22.0",
     "color-convert": "^3.1.2",
     "glob": "^14.0.6",
     "sha.js": "^2.4.12",
@@ -318,7 +318,8 @@
     "node-fetch": "^2.7.0",
     "browserslist": "^4.29.3",
     "nightwatch": {
-      "minimatch": "^3.1.4"
+      "minimatch": "^3.1.4",
+      "semver": "^7.8.6"
     },
     "editorconfig": {
       "minimatch": "^9.0.7"
