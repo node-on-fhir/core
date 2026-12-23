@@ -1,261 +1,128 @@
 // imports/startup/server/middleware-vpn.js
+//
+// VPN sign-in mode (settings.private.accounts.authMode === 'vpn'): a reverse
+// proxy in front of the app authenticates people and passes their identity in
+// request headers.
+//
+// Security sweep 2026-12-22, H-5. This module used to believe those headers
+// from any request whose x-forwarded-for started with a private-network
+// prefix, and its login handler took the user name and the address from the
+// browser. All of that is set by whoever sends the request. Now:
+//
+//   - identity headers are believed only on a request that also carries the
+//     secret shared with the proxy (settings.private.accounts.vpn.proxySecret
+//     or VPN_PROXY_SECRET, at least 32 characters; server/lib/vpnTrustRules.js);
+//   - with no secret configured, nothing is believed and nobody is provisioned;
+//   - the 'vpn' login handler and vpn.login refuse: a DDP connection does not
+//     carry the proxy's headers, so there is nothing on it the server can
+//     trust. Signing a VPN user in needs a session the server issues over an
+//     HTTP request that came through the proxy, which is not built yet.
+//
+// The proxy must strip the identity headers and the secret header from what
+// clients send, and set them itself.
 
 import { Meteor } from 'meteor/meteor';
 import { WebApp } from 'meteor/webapp';
 import { Accounts } from 'meteor/accounts-base';
 import { get } from 'lodash';
+import vpnTrustRules from '/server/lib/vpnTrustRules.js';
 
-console.log('Loading VPN authentication middleware...');
+const log = (Meteor.Logger ? Meteor.Logger.for('VpnAuth') : console);
 
-// VPN authentication configuration
-const vpnConfig = get(Meteor, 'settings.private.accounts.vpn', {
-  enabled: true,
-  networks: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'],
-  userHeader: 'x-remote-user',
-  groupsHeader: 'x-remote-groups',
-  emailHeader: 'x-remote-email',
-  nameHeader: 'x-remote-name',
-  autoCreateUsers: true,
-  defaultRole: 'vpn-user',
-  requireGroups: [],
-  mapGroupsToRoles: {}
-});
+const vpnConfig = vpnTrustRules.readConfig(get(Meteor, 'settings.private.accounts.vpn'), process.env);
 
-// IP range checking utility
-function isIPInRange(ip, range) {
-  // Simple implementation - in production use a proper IP range library
-  if (range.includes('/')) {
-    const [network, bits] = range.split('/');
-    // Simplified check - just check if IP starts with network prefix
-    return ip.startsWith(network.split('.').slice(0, -1).join('.'));
-  }
-  return ip === range;
+if (vpnConfig.configured) {
+  log.info('VPN sign-in mode: identity headers are accepted from the proxy that presents the shared secret', {
+    secretHeader: vpnConfig.secretHeader, userHeader: vpnConfig.userHeader, autoCreateUsers: vpnConfig.autoCreateUsers
+  });
+} else {
+  log.error('VPN sign-in mode is on but no proxy secret of at least ' + vpnTrustRules.MINIMUM_SECRET_LENGTH +
+    ' characters is configured (settings.private.accounts.vpn.proxySecret or VPN_PROXY_SECRET). Identity headers will be ignored.');
 }
 
-// VPN authentication middleware
-WebApp.connectHandlers.use((req, res, next) => {
-  const clientIP = req.headers['x-forwarded-for']?.split(',')[0] || req.connection.remoteAddress;
-  
-  // Check if request is from VPN network
-  const isVPN = vpnConfig.networks.some(network => isIPInRange(clientIP, network));
-  
-  if (isVPN) {
-    // Extract user information from headers
-    const vpnUser = req.headers[vpnConfig.userHeader];
-    const vpnGroups = req.headers[vpnConfig.groupsHeader]?.split(',') || [];
-    const vpnEmail = req.headers[vpnConfig.emailHeader];
-    const vpnName = req.headers[vpnConfig.nameHeader];
-    
-    if (vpnUser) {
-      // Check required groups
-      if (vpnConfig.requireGroups.length > 0) {
-        const hasRequiredGroup = vpnConfig.requireGroups.some(group => vpnGroups.includes(group));
-        if (!hasRequiredGroup) {
-          res.writeHead(403, { 'Content-Type': 'text/plain' });
-          res.end('Access denied: Missing required group membership');
-          return;
-        }
-      }
-      
-      // Set VPN user context
-      req.vpnContext = {
-        username: vpnUser,
-        groups: vpnGroups,
-        email: vpnEmail,
-        name: vpnName,
-        ip: clientIP
-      };
-      
-      // Auto-create or update user if enabled
-      if (vpnConfig.autoCreateUsers) {
-        Meteor.defer(() => {
-          createOrUpdateVPNUser(req.vpnContext);
-        });
-      }
-      
-      // Add VPN authentication headers to response
-      res.setHeader('X-VPN-Authenticated', 'true');
-      res.setHeader('X-VPN-User', vpnUser);
+// Create the account the proxy vouches for, or bring it up to date.
+async function createOrUpdateVpnUser(identity) {
+  const roles = vpnTrustRules.rolesForGroups(identity.groups, vpnConfig);
+  const existing = await Meteor.users.findOneAsync({ 'services.vpn.username': identity.username }, { fields: { _id: 1, emails: 1 } });
+
+  if (existing) {
+    const updates = {
+      'services.vpn.lastSeenAt': new Date(),
+      'services.vpn.groups': identity.groups
+    };
+    if (identity.name) {
+      updates['profile.name'] = identity.name;
     }
+    const modifier = { $set: updates };
+    if (roles.length > 0) {
+      modifier.$addToSet = { roles: { $each: roles } };
+    }
+    await Meteor.users.updateAsync({ _id: existing._id }, modifier);
+    log.debug('Updated VPN account', { userId: existing._id });
+    return existing._id;
   }
-  
+
+  if (!vpnConfig.autoCreateUsers) {
+    log.info('No account for this VPN user and autoCreateUsers is off; nothing created');
+    return null;
+  }
+  const userId = await Accounts.insertUserDoc({}, {
+    username: identity.username,
+    emails: identity.email ? [{ address: identity.email, verified: true }] : undefined,
+    profile: { name: identity.name || identity.username, source: 'vpn' },
+    roles: roles,
+    services: {
+      vpn: { username: identity.username, groups: identity.groups, createdAt: new Date(), lastSeenAt: new Date() }
+    }
+  });
+  log.info('Created VPN account', { userId: userId });
+  return userId;
+}
+
+WebApp.connectHandlers.use(function(req, res, next) {
+  const identity = vpnTrustRules.identityFromHeaders(req.headers, vpnConfig);
+  if (!identity) {
+    // No trusted identity on this request. Say so only when someone sent the
+    // identity header without the proxy's secret.
+    if (get(req, ['headers', vpnConfig.userHeader])) {
+      log.warn('Ignored a VPN identity header on a request without the proxy secret');
+    }
+    next();
+    return;
+  }
+
+  req.vpnContext = identity;
+  createOrUpdateVpnUser(identity).catch(function(error) {
+    log.error('Could not create or update the VPN account', { message: get(error, 'message') });
+  });
   next();
 });
 
-// Create or update VPN user
-async function createOrUpdateVPNUser(vpnContext) {
-  try {
-    let user = Meteor.users.findOne({ 'services.vpn.username': vpnContext.username });
-    
-    if (user) {
-      // Update existing user
-      const updates = {
-        'services.vpn.lastLoginAt': new Date(),
-        'services.vpn.lastIP': vpnContext.ip,
-        'services.vpn.groups': vpnContext.groups
-      };
-      
-      if (vpnContext.email && !user.emails) {
-        updates.emails = [{ address: vpnContext.email, verified: true }];
-      }
-      
-      if (vpnContext.name) {
-        updates['profile.name'] = vpnContext.name;
-      }
-      
-      Meteor.users.update(user._id, { $set: updates });
-      
-      // Update roles based on groups
-      updateUserRoles(user._id, vpnContext.groups);
-    } else {
-      // Create new user
-      const userId = Accounts.insertUserDoc({}, {
-        username: vpnContext.username,
-        emails: vpnContext.email ? [{ address: vpnContext.email, verified: true }] : undefined,
-        profile: {
-          name: vpnContext.name || vpnContext.username,
-          source: 'vpn'
-        },
-        services: {
-          vpn: {
-            username: vpnContext.username,
-            groups: vpnContext.groups,
-            createdAt: new Date(),
-            lastLoginAt: new Date(),
-            lastIP: vpnContext.ip
-          }
-        }
-      });
-      
-      // Assign default role
-      if (vpnConfig.defaultRole && Package['alanning:roles']) {
-        Roles.addUsersToRoles(userId, [vpnConfig.defaultRole]);
-      }
-      
-      // Map groups to roles
-      updateUserRoles(userId, vpnContext.groups);
-      
-      console.log(`Created VPN user: ${vpnContext.username} (${userId})`);
-    }
-  } catch (error) {
-    console.error('Error creating/updating VPN user:', error);
-  }
-}
-
-// Update user roles based on VPN groups
-function updateUserRoles(userId, groups) {
-  if (!Package['alanning:roles'] || !vpnConfig.mapGroupsToRoles) return;
-  
-  const rolesToAdd = [];
-  
-  // Map VPN groups to application roles
-  groups.forEach(group => {
-    const mappedRole = vpnConfig.mapGroupsToRoles[group];
-    if (mappedRole) {
-      if (Array.isArray(mappedRole)) {
-        rolesToAdd.push(...mappedRole);
-      } else {
-        rolesToAdd.push(mappedRole);
-      }
-    }
-  });
-  
-  if (rolesToAdd.length > 0) {
-    Roles.addUsersToRoles(userId, rolesToAdd);
-  }
-}
-
-// Custom login handler for VPN authentication
-Accounts.registerLoginHandler('vpn', (loginRequest) => {
-  // Check if this is a VPN login request
-  if (!loginRequest.vpn) {
+// A DDP connection carries none of the proxy's headers, so nothing a browser
+// sends in a login request can prove a VPN identity. Refuse.
+Accounts.registerLoginHandler('vpn', function(loginRequest) {
+  if (!loginRequest || loginRequest.vpn === undefined) {
     return undefined; // Let other handlers try
   }
-  
-  const { username, ip } = loginRequest.vpn;
-  
-  // Verify request is from VPN network
-  const isVPN = vpnConfig.networks.some(network => isIPInRange(ip, network));
-  if (!isVPN) {
-    throw new Meteor.Error('vpn-network-required', 'Login must be from VPN network');
-  }
-  
-  // Find user
-  const user = Meteor.users.findOne({ 'services.vpn.username': username });
-  if (!user) {
-    throw new Meteor.Error('vpn-user-not-found', 'VPN user not found');
-  }
-  
-  // Update last login
-  Meteor.users.update(user._id, {
-    $set: {
-      'services.vpn.lastLoginAt': new Date(),
-      'services.vpn.lastIP': ip
-    }
-  });
-  
-  return { userId: user._id };
+  log.warn('Refused a VPN login request: identity cannot be asserted by the browser');
+  throw new Meteor.Error('vpn-login-unavailable', 'VPN sign-in cannot be requested this way.');
 });
 
-// Methods for VPN authentication
 Meteor.methods({
   'vpn.getCurrentUser': function() {
-    // This would be called by client to get VPN user info
-    const connection = this.connection;
-    const headers = connection.httpHeaders;
-    
-    const vpnUser = headers[vpnConfig.userHeader];
-    if (vpnUser) {
-      return {
-        username: vpnUser,
-        groups: headers[vpnConfig.groupsHeader]?.split(',') || [],
-        email: headers[vpnConfig.emailHeader],
-        name: headers[vpnConfig.nameHeader]
-      };
-    }
-    
+    // Identity headers do not reach a DDP connection; there is nothing to report.
     return null;
   },
-  
+
   'vpn.login': function() {
-    // Automatic login for VPN users
-    const connection = this.connection;
-    const vpnUser = connection.httpHeaders[vpnConfig.userHeader];
-    
-    if (!vpnUser) {
-      throw new Meteor.Error('no-vpn-user', 'No VPN user detected');
-    }
-    
-    // Use custom login handler
-    const result = Accounts._loginMethod(this, 'vpn', [{ 
-      vpn: { 
-        username: vpnUser,
-        ip: connection.clientAddress
-      } 
-    }]);
-    
-    return result;
+    log.warn('Refused vpn.login: identity cannot be established on a DDP connection');
+    throw new Meteor.Error('vpn-login-unavailable', 'VPN sign-in cannot be requested this way.');
   }
 });
 
-// Publish VPN user status
 Meteor.publish('vpn.status', function() {
-  const connection = this.connection;
-  const vpnUser = connection?.httpHeaders?.[vpnConfig.userHeader];
-  
-  if (vpnUser) {
-    this.added('vpn_status', 'current', {
-      authenticated: true,
-      username: vpnUser,
-      groups: connection.httpHeaders[vpnConfig.groupsHeader]?.split(',') || []
-    });
-  } else {
-    this.added('vpn_status', 'current', {
-      authenticated: false
-    });
-  }
-  
+  this.added('vpn_status', 'current', { authenticated: false });
   this.ready();
 });
 
-console.log('VPN authentication middleware loaded');
+log.info('VPN authentication middleware loaded');
