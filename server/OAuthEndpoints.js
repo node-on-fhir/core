@@ -94,6 +94,26 @@ import { InboundRequests } from '/imports/lib/schemas/SimpleSchemas/InboundReque
 import inboundRequestRedaction from '/server/lib/inboundRequestRedaction.js';
 import tokenClientAuthentication from '/server/lib/tokenClientAuthentication.js';
 import { SecurityAudit } from '/server/SecurityAudit.js';
+import httpRateLimits from '/server/lib/httpRateLimits.js';
+
+// One budget per client address for each OAuth route (security sweep
+// 2026-12-22, M-4; server/lib/httpRateLimits.js). Sends 429 and returns true
+// when the caller has spent its budget.
+const oauthAddressLimiter = httpRateLimits.createAddressLimiter();
+function oauthRateLimited(route, req, res) {
+  const limit = httpRateLimits.oauthLimitFor(route, get(Meteor, 'settings.private'));
+  if (oauthAddressLimiter.take('oauth:' + route, SecurityAudit.clientAddress(req), limit)) {
+    return false;
+  }
+  log.warn('OAuth request refused: rate limit reached', { route: route });
+  if (!res.headersSent) {
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Retry-After', String(Math.ceil(limit.intervalMs / 1000)));
+    res.status(429).json({ error: 'too_many_requests', error_description: 'Too many requests; try again later.' }).end();
+  }
+  return true;
+}
 import authorizationCodeRules from '/server/lib/authorizationCodeRules.js';
 import clientAssertionClaims from '/server/lib/clientAssertionClaims.js';
 import patientAuthorizationRules from '/server/lib/patientAuthorizationRules.js';
@@ -231,6 +251,7 @@ WebApp.handlers.get("/oauth/registration", async (req, res) => {
 WebApp.handlers.post("/oauth/registration", async (req, res) => {
 
   log.info('POST /oauth/registration');
+  if (oauthRateLimited('registration', req, res)) { return; }
 
   saveToInboundTrafficLog(req);
 
@@ -821,6 +842,7 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
 // SMART on FHIR 2.x requires support for both methods
 async function handleAuthorize(req, res, method) {
   log.info(method + " /oauth/authorize");
+  if (oauthRateLimited('authorize', req, res)) { return; }
 
   if (process.env.DEBUG_OAUTH) {
     log.debug('OAuth authorize request', {
@@ -995,6 +1017,7 @@ WebApp.handlers.post("/oauth/authorize", async (req, res) => {
 
 WebApp.handlers.post("/oauth/token", async (req, res) => {
   log.info("POST /oauth/token");
+  if (oauthRateLimited('token', req, res)) { return; }
 
   if (process.env.DEBUG_OAUTH) {
     log.debug('OAuth token request', {
@@ -1985,6 +2008,7 @@ async function identifyIntrospectionCaller(req) {
 WebApp.handlers.post("/authorizations/introspect", async (req, res) => {
 
   log.info("POST /authorizations/introspect");
+  if (oauthRateLimited('introspect', req, res)) { return; }
 
   saveToInboundTrafficLog(req);
 
@@ -2151,6 +2175,7 @@ WebApp.handlers.get("/authorizations/revoke", async (req, res) => {
 WebApp.handlers.post("/authorizations/revoke", async (req, res) => {
 
   log.info("POST /authorizations/revoke");
+  if (oauthRateLimited('revoke', req, res)) { return; }
 
   saveToInboundTrafficLog(req);
 
@@ -2202,6 +2227,7 @@ WebApp.handlers.post("/authorizations/revoke", async (req, res) => {
 WebApp.handlers.get("/oauth/getIdentity", async (req, res) => {
 
   log.info("GET /oauth/getIdentity");
+  if (oauthRateLimited('identity', req, res)) { return; }
 
   saveToInboundTrafficLog(req);
 

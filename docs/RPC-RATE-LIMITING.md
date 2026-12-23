@@ -66,3 +66,48 @@ the number of instances. Idle counters are evicted, and the table is capped.
 
 Code: `imports/lib/rpcRateLimiter.js` (pure, unit tested by
 `npm run test:rpc-rate-limiter`).
+
+## HTTP endpoints that are not server methods
+
+The OAuth endpoints and the FHIR API are plain HTTP handlers, so the pipeline
+above does not cover them. They are limited per client address by
+`server/lib/httpRateLimits.js` (security sweep 2026-12-22, M-4). A refused
+request gets HTTP `429`; the OAuth endpoints also send `Retry-After`.
+
+### OAuth endpoints
+
+| Route key | Endpoint | Default per address |
+|-----------|----------|---------------------|
+| `token` | `POST /oauth/token` | 120 a minute |
+| `registration` | `POST /oauth/registration` | 30 a minute |
+| `authorize` | `GET` and `POST /oauth/authorize` | 120 a minute |
+| `introspect` | `POST /authorizations/introspect` | 300 a minute |
+| `revoke` | `POST /authorizations/revoke` | 120 a minute |
+| `identity` | `GET /oauth/getIdentity` | 120 a minute |
+
+```json
+{
+  "private": {
+    "fhir": {
+      "oauthRateLimits": {
+        "token": { "calls": 600, "intervalMs": 60000 },
+        "registration": false
+      }
+    }
+  }
+}
+```
+
+A route set to `false` or `0` is not limited; `"oauthRateLimits": false` switches
+every OAuth limit off. A value that cannot be read falls back to the default,
+it does not switch the limit off. A conformance run (Inferno) or a test suite
+that issues tokens in bulk from one address needs a higher `token` and
+`registration` limit, as `settings/settings.honeycomb.tdd.json` sets.
+
+### FHIR API
+
+`settings.private.fhir.rateLimit` (`tokensPerInterval`, `interval`), default
+1000 an hour. The budget is per client address; it used to be one bucket
+shared by every caller.
+
+Both use the client-address rule described above (`HTTP_FORWARDED_COUNT`).

@@ -592,7 +592,7 @@ WebApp.handlers.post("/" + fhirPath + "/ping", async (req, res) => {
   res.setHeader('Content-type', 'application/json');
   res.setHeader("Access-Control-Allow-Methods", "PUT, POST, GET, DELETE, PATCH, OPTIONS");
 
-  const gotToken = limiter.tryRemoveTokens(1);
+  const gotToken = limiter.tryRemoveTokens(1, req);
   if (!gotToken) {
     res.status(429).json({message: "Too Many Requests - your IP is being rate limited'"});
   } else {
@@ -708,7 +708,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader("content-type", 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -757,7 +757,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
           
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -779,7 +779,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader("content-type", 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -1143,7 +1143,7 @@ if(typeof serverRouteManifest === "object"){
             log.debug('Resource Type: ' + routeResourceType);               
           }
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -1772,7 +1772,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader("content-type", 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -1852,7 +1852,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);          
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -2075,7 +2075,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -2310,7 +2310,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -2444,7 +2444,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);     
           
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -2515,7 +2515,7 @@ if(typeof serverRouteManifest === "object"){
           log.debug('Checking for chained queries (POST)....');
           log.debug('req.query', req.query);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -3002,7 +3002,7 @@ if(typeof serverRouteManifest === "object"){
     res.setHeader("content-type", 'application/fhir+json;charset=utf-8');
     res.setHeader("ETag", fhirVersion);
 
-    const gotToken = limiter.tryRemoveTokens(1);
+    const gotToken = limiter.tryRemoveTokens(1, req);
     if (!gotToken) {
       res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
       return;

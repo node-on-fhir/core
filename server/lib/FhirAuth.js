@@ -12,7 +12,7 @@ import basicAuthSecrets from './basicAuthSecrets.js';
 import storedSecrets from './storedSecrets.js';
 import clientAccessRules from './clientAccessRules.js';
 import writeAuthorization from './writeAuthorization.js';
-import { RateLimiter } from 'limiter';
+import httpRateLimits from '/server/lib/httpRateLimits.js';
 import { AccessControl } from './CaslAccessControl.js';
 
 import { OAuthClients } from '../../imports/collections/OAuthClients.js';
@@ -28,10 +28,19 @@ import { SecurityAudit } from '/server/SecurityAudit.js';
 // Rate Limiter
 // =============================================================================
 
-const rateLimitTokens = get(Meteor, 'settings.private.fhir.rateLimit.tokensPerInterval', 1000);
-const rateLimitInterval = get(Meteor, 'settings.private.fhir.rateLimit.interval', 'hour');
-const limiter = new RateLimiter({ tokensPerInterval: rateLimitTokens, interval: rateLimitInterval });
-log.info('Rate limiter configured', { tokensPerInterval: rateLimitTokens, interval: rateLimitInterval });
+// One budget per client address (security sweep 2026-12-22, M-4). This used to
+// be a single bucket shared by every caller, so one busy client could lock out
+// all the others. The settings are the ones it always read
+// (settings.private.fhir.rateLimit); the object keeps the tryRemoveTokens name
+// its callers use, and takes the request so it can tell callers apart.
+const fhirAddressLimiter = httpRateLimits.createAddressLimiter();
+const fhirRateLimit = httpRateLimits.fhirLimit(get(Meteor, 'settings.private'));
+const limiter = {
+  tryRemoveTokens(count, req) {
+    return fhirAddressLimiter.take('fhir', req ? SecurityAudit.clientAddress(req) : null, fhirRateLimit);
+  }
+};
+log.info('Rate limiter configured, per client address', { calls: fhirRateLimit.calls, intervalMs: fhirRateLimit.intervalMs });
 
 // =============================================================================
 // Access Control (role-acl)
