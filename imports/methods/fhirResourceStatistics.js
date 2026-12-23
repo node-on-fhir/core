@@ -9,6 +9,7 @@ import { get } from 'lodash';
 // guard (latent bug — it also creates indexes as a side effect); requireAuth
 // now applies (default true).
 ServerMethods.define('fhir.getResourceStatistics', {
+  allow: 'admin',
   description: 'Collect per-collection record counts, indices, and DDP publication info for all FHIR collections'
 }, async function(params, context) {
     context.log.info('fhir.getResourceStatistics - Starting resource statistics collection');

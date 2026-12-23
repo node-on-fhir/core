@@ -41,6 +41,7 @@ function cleanGoals(goals) {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('planDefinitions.create', {
+  allow: 'admin',
   description: 'Create a new FHIR PlanDefinition from whitelisted fields',
   aliases: ['createPlanDefinition'],
   schemaObject: { type: 'object' }   // arbitrary PlanDefinition payload; whitelisted field-by-field below
@@ -214,6 +215,7 @@ Meteor.ServerMethods.define('planDefinitions.create', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('planDefinitions.update', {
+  allow: 'admin',
   description: 'Update an existing FHIR PlanDefinition and bump its version',
   aliases: ['updatePlanDefinition'],
   positionalParams: ['planDefinitionId', 'planDefinitionData'],
@@ -391,6 +393,7 @@ Meteor.ServerMethods.define('planDefinitions.update', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('planDefinitions.remove', {
+  allow: 'admin',
   description: 'Remove a PlanDefinition by MongoDB _id',
   aliases: ['removePlanDefinition'],
   positionalParams: ['planDefinitionId'],

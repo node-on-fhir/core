@@ -246,6 +246,7 @@ Meteor.ServerMethods.define('schedules.search', {
 });
 
 Meteor.ServerMethods.define('schedules.debug', {
+  allow: 'admin',
   description: 'Report Schedules collection availability, counts, and sample documents for debugging',
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change (debug info should not be anonymous anyway).

@@ -285,12 +285,14 @@ export const RadiologyCatalogInitializer = {
 // true; note the guard error name changes from the nonstandard 'unauthorized'
 // to the pipeline's 'not-authorized').
 ServerMethods.define('radiologyCatalog.initialize', {
+  allow: 'admin',
   description: 'Populate PlanDefinitions with imaging order sets from the bundled radiology catalog'
 }, async function(params, context) {
   return await RadiologyCatalogInitializer.initializeRadiologyCatalog();
 });
 
 ServerMethods.define('radiologyCatalog.clear', {
+  allow: 'admin',
   description: 'Remove all imaging order-set PlanDefinitions created from the radiology catalog'
 }, async function(params, context) {
   return await RadiologyCatalogInitializer.clearRadiologyCatalog();
@@ -300,6 +302,7 @@ ServerMethods.define('radiologyCatalog.clear', {
 // catalog counts, but nothing requires it to be public — requireAuth now
 // applies (default true; behavior change noted in the migration report).
 ServerMethods.define('radiologyCatalog.stats', {
+  allow: 'authenticated',
   description: 'Report counts of imaging order-set PlanDefinitions by category'
 }, async function(params, context) {
   return await RadiologyCatalogInitializer.getCatalogStats();

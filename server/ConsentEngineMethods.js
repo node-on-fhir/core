@@ -191,6 +191,7 @@ ServerMethods.define('consents.revoke', {
 // force (server/AccessPolicy.js) and not from what is in the collection.
 
 ServerMethods.define('consentEngine.initInfrastructure', {
+  allow: 'admin',
   description: 'Seed the consent engine code systems and access control list defaults',
   aliases: ['initConsentInfrastructure']
 }, async function(params, context){
@@ -198,6 +199,7 @@ ServerMethods.define('consentEngine.initInfrastructure', {
 });
 
 ServerMethods.define('consentEngine.initCodeSystems', {
+  allow: 'admin',
   description: 'Load the bundled consent engine CodeSystem resources into the database',
   aliases: ['initConsentEngineCodeSystems']
 }, async function(params, context){
@@ -205,6 +207,7 @@ ServerMethods.define('consentEngine.initCodeSystems', {
 });
 
 ServerMethods.define('consentEngine.initAccessControlList', {
+  allow: 'admin',
   description: 'Seed the default access-policy Consent records into the Consents collection (the access list is built from the pack, not the collection)',
   aliases: ['initConsentEngineAccessControlList']
 }, async function(params, context){
@@ -212,6 +215,7 @@ ServerMethods.define('consentEngine.initAccessControlList', {
 });
 
 ServerMethods.define('consentEngine.initValueSets', {
+  allow: 'admin',
   description: 'Load the bundled consent engine ValueSet resources into the database',
   aliases: ['initConsentEngineValueSets']
 }, async function(params, context){

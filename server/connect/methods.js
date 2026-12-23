@@ -144,6 +144,7 @@ Meteor.ServerMethods.define('connect.checkEnabled', {
 // the picker feed for /patient-fetch. Core method (no dependency on which
 // hydration extension is loaded).
 Meteor.ServerMethods.define('connect.listLaunchableEndpoints', {
+  allow: 'authenticated',
   description: 'List probed Endpoints with conformance.patientLaunchable = true.',
   requireAuth: true,
   positionalParams: [],
@@ -170,6 +171,7 @@ Meteor.ServerMethods.define('connect.listLaunchableEndpoints', {
 // vendorEndpointMappers); bulk hydration stamps 'urn:honeycomb:hydration:*',
 // so this selector can never return the bulk directory imports.
 Meteor.ServerMethods.define('connect.listSandboxEndpoints', {
+  allow: 'authenticated',
   description: 'List hand-seeded sandbox Endpoints (meta.source urn:honeycomb:seed:*).',
   requireAuth: true,
   positionalParams: [],
@@ -192,6 +194,7 @@ Meteor.ServerMethods.define('connect.listSandboxEndpoints', {
 });
 
 Meteor.ServerMethods.define('connect.beginLaunch', {
+  allow: 'authenticated',
   description: 'Begin a SMART standalone patient launch against a probed Endpoint (PKCE S256).',
   requireAuth: true,
   positionalParams: ['endpointId'],
@@ -270,6 +273,7 @@ Meteor.ServerMethods.define('connect.beginLaunch', {
 });
 
 Meteor.ServerMethods.define('connect.completeLaunch', {
+  allow: 'authenticated',
   description: 'Validate launch state and exchange the authorization code server-side (token stays in memory).',
   requireAuth: true,
   positionalParams: ['code', 'state'],

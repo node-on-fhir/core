@@ -362,6 +362,7 @@ function initializeCoreServices() {
   // Set up system info methods (rpc migration: legacy names already dotted,
   // no aliases needed).
   ServerMethods.define('system.getInfo', {
+    allow: 'authenticated',
     description: 'Return server runtime information (admin only)'
     // requireAuth (default true) replaces the legacy this.userId check; the
     // admin role check below is preserved verbatim.

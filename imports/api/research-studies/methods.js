@@ -19,6 +19,7 @@ function getResearchStudies() {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('researchStudies.create', {
+  allow: 'admin',
   description: 'Create a new FHIR ResearchStudy record with version metadata',
   schemaObject: { type: 'object' }   // arbitrary ResearchStudy payload
 }, async function(params, context) {
@@ -50,6 +51,7 @@ Meteor.ServerMethods.define('researchStudies.create', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('researchStudies.update', {
+  allow: 'admin',
   description: 'Update an existing ResearchStudy record and bump its version',
   positionalParams: ['researchStudyId', 'researchStudyData'],
   schemaObject: {
@@ -99,6 +101,7 @@ Meteor.ServerMethods.define('researchStudies.update', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('researchStudies.remove', {
+  allow: 'admin',
   description: 'Remove a ResearchStudy record by MongoDB _id',
   positionalParams: ['researchStudyId'],
   schemaObject: {
@@ -132,6 +135,7 @@ Meteor.ServerMethods.define('researchStudies.remove', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('researchStudies.get', {
+  allow: 'authenticated',
   description: 'Fetch a single ResearchStudy record by MongoDB _id',
   positionalParams: ['researchStudyId'],
   schemaObject: {

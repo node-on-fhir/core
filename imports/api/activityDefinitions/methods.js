@@ -19,6 +19,7 @@ function getActivityDefinitions() {
 }
 
 Meteor.ServerMethods.define('activityDefinitions.create', {
+  allow: 'admin',
   description: 'Create a new ActivityDefinition resource',
   schemaObject: { type: 'object' }   // arbitrary FHIR ActivityDefinition shape
 }, async function(params, context){
@@ -59,6 +60,7 @@ Meteor.ServerMethods.define('activityDefinitions.create', {
 });
 
 Meteor.ServerMethods.define('activityDefinitions.update', {
+  allow: 'admin',
   description: 'Update an existing ActivityDefinition resource by id',
   positionalParams: ['activityDefinitionId', 'activityDefinitionData'],
   schemaObject: {
@@ -110,6 +112,7 @@ Meteor.ServerMethods.define('activityDefinitions.update', {
 });
 
 Meteor.ServerMethods.define('activityDefinitions.get', {
+  allow: 'authenticated',
   description: 'Fetch a single ActivityDefinition resource by id',
   positionalParams: ['activityDefinitionId'],
   schemaObject: {
@@ -140,6 +143,7 @@ Meteor.ServerMethods.define('activityDefinitions.get', {
 });
 
 Meteor.ServerMethods.define('activityDefinitions.remove', {
+  allow: 'admin',
   description: 'Delete an ActivityDefinition resource by id',
   positionalParams: ['activityDefinitionId'],
   schemaObject: {
@@ -174,6 +178,7 @@ Meteor.ServerMethods.define('activityDefinitions.remove', {
 });
 
 Meteor.ServerMethods.define('activityDefinitions.search', {
+  allow: 'authenticated',
   description: 'Search ActivityDefinition resources by name or title',
   schemaObject: { type: 'object' }   // { query, options, name, title } — all optional
 }, async function(params, context){

@@ -7,6 +7,7 @@ import { get } from 'lodash';
 import { Organizations } from '/imports/lib/schemas/SimpleSchemas/Organizations';
 
 Meteor.ServerMethods.define('organizations.create', {
+  allow: 'admin',
   description: 'Create a new Organization resource',
   phi: false,
   schemaObject: { type: 'object' }   // params IS the Organization resource
@@ -44,6 +45,7 @@ Meteor.ServerMethods.define('organizations.create', {
 });
 
 Meteor.ServerMethods.define('organizations.update', {
+  allow: 'admin',
   description: 'Replace fields of an existing Organization resource',
   phi: false,
   positionalParams: ['organizationId', 'organizationData'],
@@ -98,6 +100,7 @@ Meteor.ServerMethods.define('organizations.update', {
 });
 
 Meteor.ServerMethods.define('organizations.remove', {
+  allow: 'admin',
   description: 'Delete an Organization resource by its MongoDB _id or FHIR id',
   phi: false,
   positionalParams: ['organizationId'],
@@ -132,6 +135,7 @@ Meteor.ServerMethods.define('organizations.remove', {
 });
 
 Meteor.ServerMethods.define('organizations.get', {
+  allow: 'authenticated',
   description: 'Fetch a single Organization by its MongoDB _id or FHIR id',
   phi: false,
   positionalParams: ['organizationId'],

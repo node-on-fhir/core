@@ -24,6 +24,7 @@ import { resolveImportPatient } from '/imports/lib/resolveImportPatient.js';
 // any user whose own profile link was stale or absent — even with a patient
 // actively selected. Regression-guarded by tests/rpc/importAttachment.preview.)
 Meteor.ServerMethods.define('importAttachment.preview', {
+  allow: 'authenticated',
   description: 'Preview which patient an import would attach to (selected → profile-linked → payload-created → unlinked); side-effect-free',
   phi: false,
   schemaObject: {

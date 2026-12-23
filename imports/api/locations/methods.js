@@ -10,6 +10,7 @@ import { Locations } from '/imports/lib/schemas/SimpleSchemas/Locations';
 // no phi flag on these methods.
 
 Meteor.ServerMethods.define('locations.create', {
+  allow: 'admin',
   description: 'Create a FHIR Location resource',
   schemaObject: { type: 'object' }
 }, async function(params, context){
@@ -47,6 +48,7 @@ Meteor.ServerMethods.define('locations.create', {
 });
 
 Meteor.ServerMethods.define('locations.update', {
+  allow: 'admin',
   description: 'Update an existing FHIR Location resource',
   positionalParams: ['locationId', 'locationData'],
   schemaObject: {
@@ -100,6 +102,7 @@ Meteor.ServerMethods.define('locations.update', {
 });
 
 Meteor.ServerMethods.define('locations.remove', {
+  allow: 'admin',
   description: 'Delete a FHIR Location resource by id',
   positionalParams: ['locationId'],
   schemaObject: {
@@ -133,6 +136,7 @@ Meteor.ServerMethods.define('locations.remove', {
 });
 
 Meteor.ServerMethods.define('locations.get', {
+  allow: 'authenticated',
   description: 'Fetch a single FHIR Location resource by MongoDB _id or FHIR id',
   positionalParams: ['locationId'],
   schemaObject: {

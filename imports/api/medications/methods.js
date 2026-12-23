@@ -18,6 +18,7 @@ function getMedications() {
 }
 
 Meteor.ServerMethods.define('medications.create', {
+  allow: 'admin',
   description: 'Create a new Medication catalog entry',
   phi: false,
   schemaObject: { type: 'object' }   // params IS the Medication resource
@@ -58,6 +59,7 @@ Meteor.ServerMethods.define('medications.create', {
 });
 
 Meteor.ServerMethods.define('medications.update', {
+  allow: 'admin',
   description: 'Replace fields of an existing Medication catalog entry',
   phi: false,
   positionalParams: ['medicationId', 'medicationData'],
@@ -110,6 +112,7 @@ Meteor.ServerMethods.define('medications.update', {
 });
 
 Meteor.ServerMethods.define('medications.get', {
+  allow: 'authenticated',
   description: 'Fetch a single Medication catalog entry by its MongoDB _id',
   phi: false,
   positionalParams: ['medicationId'],
@@ -137,6 +140,7 @@ Meteor.ServerMethods.define('medications.get', {
 });
 
 Meteor.ServerMethods.define('medications.remove', {
+  allow: 'admin',
   description: 'Delete a Medication catalog entry by its MongoDB _id',
   phi: false,
   positionalParams: ['medicationId'],
@@ -168,6 +172,7 @@ Meteor.ServerMethods.define('medications.remove', {
 });
 
 Meteor.ServerMethods.define('medications.search', {
+  allow: 'authenticated',
   description: 'Search Medication catalog entries by name and query options',
   phi: false,
   schemaObject: { type: 'object' }   // params IS the legacy searchOptions object

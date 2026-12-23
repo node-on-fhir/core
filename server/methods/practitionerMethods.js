@@ -31,6 +31,7 @@ async function requirePractitionerAuthority(context, methodName) {
  * Link a practitioner ID to the current user's account
  */
 ServerMethods.define('users.linkPractitionerId', {
+  allow: 'admin',
   description: 'Link a Practitioner record to the current user account',
   positionalParams: ['practitionerId'],
   schemaObject: {
@@ -74,6 +75,7 @@ ServerMethods.define('users.linkPractitionerId', {
  * Link a practitioner role ID to the current user's account
  */
 ServerMethods.define('users.linkPractitionerRoleId', {
+  allow: 'admin',
   description: 'Link a PractitionerRole record to the current user account',
   positionalParams: ['practitionerRoleId'],
   schemaObject: {
@@ -116,6 +118,7 @@ ServerMethods.define('users.linkPractitionerRoleId', {
  * Unlink practitioner records from the current user's account
  */
 ServerMethods.define('users.unlinkPractitionerRecords', {
+  allow: 'admin',
   description: 'Remove practitioner and practitioner-role links from the current user account'
 }, async function(params, context) {
   // Remove practitioner-related fields from the user
@@ -139,6 +142,7 @@ ServerMethods.define('users.unlinkPractitionerRecords', {
  * Get practitioner-related resources for a user
  */
 ServerMethods.define('users.getPractitionerResources', {
+  allow: 'authenticated',
   description: 'Fetch the Practitioner and PractitionerRole records linked to a user account',
   // Pre-migration this only required a resolvable userId (explicit param OR
   // this.userId) — it was callable unauthenticated with an explicit userId.
@@ -259,6 +263,7 @@ ServerMethods.define('dev.linkHouseToCMO', {
  * This allows users to see intervention approvals and other practitioner-specific content
  */
 ServerMethods.define('users.setAsPractitioner', {
+  allow: 'admin',
   description: 'Set or clear the practitioner flag on the current user profile',
   positionalParams: ['isPractitioner'],
   schemaObject: {
@@ -289,6 +294,7 @@ ServerMethods.define('users.setAsPractitioner', {
  * This is for development/testing purposes only
  */
 ServerMethods.define('debug.linkCurrentUserToCMO', {
+  allow: 'admin',
   description: 'Link the current user to the configured (or default) Chief Medical Officer practitioner (debug)'
 }, async function(params, context) {
   // A development aid: never in production, and only for an account that may

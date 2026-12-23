@@ -172,6 +172,7 @@ Meteor.ServerMethods.define('rxnorm.reconciliationAssist', {
 });
 
 Meteor.ServerMethods.define('rxnorm.getCacheStats', {
+  allow: 'authenticated',
   description: 'Report the size, oldest entry, and enabled state of the local RxNorm concept cache'
 }, async function() {
   const count = await RxNormConcepts.find({}).countAsync();
@@ -184,6 +185,7 @@ Meteor.ServerMethods.define('rxnorm.getCacheStats', {
 });
 
 Meteor.ServerMethods.define('rxnorm.clearCache', {
+  allow: 'admin',
   description: 'Delete every cached RxNorm concept so subsequent lookups re-fetch from RxNav'
 }, async function(params, context) {
   const removed = await RxNormConcepts.removeAsync({});

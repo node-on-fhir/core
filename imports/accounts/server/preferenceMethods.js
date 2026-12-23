@@ -29,6 +29,7 @@ function assertRouteKey(route) {
 }
 
 ServerMethods.define('users.setHomePagePreference', {
+  allow: 'authenticated',
   description: 'Persist the preferred post-login homepage on profile.preferences.homePage',
   requireAuth: true,
   rateLimit: { calls: 10, intervalMs: 10000 },
@@ -51,6 +52,7 @@ ServerMethods.define('users.setHomePagePreference', {
 });
 
 ServerMethods.define('users.saveRoutePreferences', {
+  allow: 'authenticated',
   description: 'Persist allowlisted URL params for a route under profile.preferences.urlParams.<route>',
   requireAuth: true,
   rateLimit: { calls: 10, intervalMs: 10000 }
@@ -83,6 +85,7 @@ ServerMethods.define('users.saveRoutePreferences', {
 });
 
 ServerMethods.define('users.clearRoutePreferences', {
+  allow: 'authenticated',
   description: 'Remove saved URL params for a route from profile.preferences.urlParams',
   requireAuth: true,
   rateLimit: { calls: 10, intervalMs: 10000 },

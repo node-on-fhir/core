@@ -72,6 +72,7 @@ WebApp.handlers.post("/cds-services/{id}", async (req, res) => {
 // state.
 
 ServerMethods.define('cdsHooks.discoverServices', {
+  allow: 'authenticated',
   description: 'Proxy a CDS Hooks service discovery request to the configured CDS Hooks server',
   aliases: ['proxyDiscoverCdsServices'],
   positionalParams: ['patientId'],

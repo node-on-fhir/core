@@ -13,6 +13,7 @@ import patientHeaderProfileCore from '/imports/lib/patientHeaderProfileCore.js';
 const { PREFERENCE_PATH, normalizePreference } = patientHeaderProfileCore;
 
 Meteor.ServerMethods.define('patientHeader.savePreference', {
+  allow: 'authenticated',
   description: 'Save the signed-in user\'s patient-header display profile choice',
   phi: false,
   // preference is nested and validated by normalizePreference below.

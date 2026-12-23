@@ -10,6 +10,7 @@ import { InsurancePlans } from '/imports/lib/schemas/SimpleSchemas/InsurancePlan
 // no phi flag on these methods.
 
 Meteor.ServerMethods.define('insurancePlans.create', {
+  allow: 'admin',
   description: 'Create a FHIR InsurancePlan resource',
   schemaObject: { type: 'object' }
 }, async function(params, context){
@@ -45,6 +46,7 @@ Meteor.ServerMethods.define('insurancePlans.create', {
 });
 
 Meteor.ServerMethods.define('insurancePlans.update', {
+  allow: 'admin',
   description: 'Update an existing FHIR InsurancePlan resource',
   positionalParams: ['insurancePlanId', 'insurancePlanData'],
   schemaObject: {
@@ -91,6 +93,7 @@ Meteor.ServerMethods.define('insurancePlans.update', {
 });
 
 Meteor.ServerMethods.define('insurancePlans.remove', {
+  allow: 'admin',
   description: 'Delete a FHIR InsurancePlan resource by id',
   positionalParams: ['insurancePlanId'],
   schemaObject: {
@@ -117,6 +120,7 @@ Meteor.ServerMethods.define('insurancePlans.remove', {
 });
 
 Meteor.ServerMethods.define('insurancePlans.get', {
+  allow: 'authenticated',
   description: 'Fetch a single FHIR InsurancePlan resource by MongoDB _id or FHIR id',
   positionalParams: ['insurancePlanId'],
   schemaObject: {

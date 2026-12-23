@@ -13,6 +13,7 @@ import ServerMethods from '/imports/lib/ServerMethods.js';
 // behavior change from the pre-migration guard-less state.
 
 ServerMethods.define('assets.getText', {
+  allow: 'admin',
   description: 'Read a bundled private asset file and return its text content',
   aliases: ['getAsset'],
   positionalParams: ['path'],
@@ -31,6 +32,7 @@ ServerMethods.define('assets.getText', {
 });
 
 ServerMethods.define('certificates.fetch', {
+  allow: 'admin',
   description: 'Fetch and cache an X.509 certificate from a remote URL for OAuth validation',
   aliases: ['fetchCertificate'],
   positionalParams: ['url'],
@@ -51,6 +53,7 @@ ServerMethods.define('certificates.fetch', {
 });
 
 ServerMethods.define('geocoding.geocodeAddress', {
+  allow: 'admin',
   description: 'Geocode a postal address to latitude/longitude via the Google Maps Geocoding API',
   aliases: ['geocodeAddress'],
   positionalParams: ['address'],
