@@ -82,6 +82,7 @@
     "test:backup-code-rules": "node --test tests/unit/server/lib/backupCodeRules.test.mjs",
     "test:consent-access": "node --test tests/unit/server/lib/consentAccessRules.test.mjs",
     "test:share-rules": "node --test tests/unit/server/lib/shareRules.test.mjs",
+    "test:access-policy": "node --experimental-detect-module --test tests/unit/server/lib/consentGrants.test.mjs tests/unit/server/lib/grantConfidentialityCeiling.test.mjs tests/unit/server/lib/defaultAccessPolicy.test.mjs tests/unit/server/lib/accessPolicyPacks.test.mjs tests/unit/server/lib/accessPolicyBaselineComparison.test.mjs",
     "test:stored-secrets": "node --test tests/unit/server/lib/storedSecrets.test.mjs",
     "test:write-sanitization": "node --test tests/unit/server/lib/writeSanitization.test.mjs",
     "test:image-generation": "node --test tests/unit/server/lib/portraitPrompt.test.mjs tests/unit/server/lib/portraitHistory.test.mjs tests/unit/server/lib/patientPhotoList.test.mjs",
