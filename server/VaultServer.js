@@ -138,7 +138,10 @@ Meteor.startup(function(){
       if (allowInlineScripts) {
         BrowserPolicy.content.allowInlineScripts();
       } else {
-        BrowserPolicy.content.disallowInlineScripts();
+        // async in browser-policy-content (it re-renders the boilerplate)
+        Promise.resolve(BrowserPolicy.content.disallowInlineScripts()).catch(function(error) {
+          log.error('Could not disallow inline scripts', { message: error && error.message });
+        });
       }
       if (restrictConnect) {
         BrowserPolicy.content.disallowConnect();
