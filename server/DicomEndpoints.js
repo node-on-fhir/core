@@ -42,7 +42,7 @@ WebApp.connectHandlers.use('/api/dicom/upload', async function(req, res) {
 
   try {
     // ---- Rate Limiting ----
-    const hasTokens = await limiter.tryRemoveTokens(1);
+    const hasTokens = await limiter.tryRemoveTokens(1, req);
     if (!hasTokens) {
       console.warn('[DicomEndpoints] Rate limit exceeded for upload');
       res.writeHead(429, { 'Content-Type': 'application/json' });
@@ -265,7 +265,7 @@ WebApp.connectHandlers.use('/api/dicom/files/', async function(req, res) {
 
   try {
     // ---- Rate Limiting ----
-    const hasTokens = await limiter.tryRemoveTokens(1);
+    const hasTokens = await limiter.tryRemoveTokens(1, req);
     if (!hasTokens) {
       res.writeHead(429, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Rate limit exceeded' }));

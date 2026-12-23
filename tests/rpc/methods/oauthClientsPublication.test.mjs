@@ -12,7 +12,9 @@ import { rpcCall, BASE_URL } from '../lib/rpcClient.mjs';
 
 const WS_URL = BASE_URL.replace(/^http/, 'ws') + '/websocket';
 const FORBIDDEN = /(secret|token|assertion|^authorization_code$|^code$|code_verifier|code_challenge$|^state$|^nonce$|launch_context)/i;
-const TOKEN_METADATA = new Set(['token_endpoint_auth_method', 'access_token_created_at']);
+// Dates and settings whose names mention a token but hold no secret. The two
+// refresh_token_*_at fields are the refresh-token clocks (security sweep M-2).
+const TOKEN_METADATA = new Set(['token_endpoint_auth_method', 'access_token_created_at', 'refresh_token_issued_at', 'refresh_token_started_at']);
 const LAUNCHER_FIELDS = new Set(['client_id', 'client_name', 'description', 'launch_type', 'launch_uri', 'redirect_uris', 'logo_uri']);
 
 // Minimal DDP client: connect, optionally resume a login, subscribe to one

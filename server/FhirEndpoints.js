@@ -592,7 +592,7 @@ WebApp.handlers.post("/" + fhirPath + "/ping", async (req, res) => {
   res.setHeader('Content-type', 'application/json');
   res.setHeader("Access-Control-Allow-Methods", "PUT, POST, GET, DELETE, PATCH, OPTIONS");
 
-  const gotToken = limiter.tryRemoveTokens(1);
+  const gotToken = limiter.tryRemoveTokens(1, req);
   if (!gotToken) {
     res.status(429).json({message: "Too Many Requests - your IP is being rate limited'"});
   } else {
@@ -708,7 +708,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader("content-type", 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -757,7 +757,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
           
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -779,7 +779,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader("content-type", 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -814,65 +814,11 @@ if(typeof serverRouteManifest === "object"){
               log.debug('req.query', req.query);
               log.debug('req.params', req.params);
 
-              // AUTHENTICATION NEEDED:  BULK DATA ACCESS
-              if((req.params.id === "$export") && (authorizationContextToExport)){
-
-                log.debug(collectionName + " records: " + await Collections[collectionName].find().countAsync());
-                
-                if(["json", "application/json", "application/fhir+json", "bundle", "Bundle"].includes(get(req, 'query._outputFormat'))){
-                  let jsonPayload = [];
-
-                  await Collections[collectionName].find(defaultQuery, defaultOptions).forEach(function(record){
-
-                    // check for security labels; otherwise assume normal access patterns
-                    let recordSecurityLevel = get(record, 'meta.security[0].display', 'normal');
-                    let accessGranted = false;
-                    let permission;
-    
-                    if (get(Meteor, 'settings.private.fhir.disableAccessControl') === true) {
-                      accessGranted = true;
-                    } else {
-                      permission = acl.can(userRole).execute('access').with({'securityLevel': recordSecurityLevel}).sync().on(routeResourceType);
-                      log.debug('permission.granted: ' + permission.granted);
-    
-                      accessGranted = permission.granted;
-                    }
-    
-
-                    if(accessGranted){
-                      jsonPayload.push({
-                        fullUrl: routeResourceType + '/' + get(record, 'id'),
-                        resource: RestHelpers.prepForFhirTransfer(record)
-                      });  
-                    } 
-                  });
-    
-                  log.debug('jsonPayload', jsonPayload);
-
-                  res.setHeader('Content-disposition', 'attachment; filename=' + collectionName + ".fhir");
-                  await setProvenanceHeader(res, jsonPayload);
-
-                  // Success
-                  res.status(200).json(Bundle.generate(jsonPayload));
-                  
-                } else {
-
-                  // BULK DATA EXPORT 
-                  // what are security access patterns for bulk data?  
-
-                  let ndJsonPayload = "[";
-
-                  res.setHeader("content-type", 'application/ndjson');
-                  res.setHeader('Content-disposition', 'attachment; filename=' + collectionName + ".ndjson");
-                  
-                  await Collections[collectionName].find().forEach(function(record, index){
-                    res.write( JSON.stringify(RestHelpers.prepForFhirTransfer(record)) + "\n" );                  
-                  });  
-
-                  // Success
-                  res.status(202).json(Bundle.generate(jsonPayload));
-                }
-              } else {
+              // A whole-collection export used to branch off here. It tested a variable that
+              // was never declared, so it never ran. Bulk Data is served by server/BulkData.js
+              // (Group/$export, Patient/$ehi-export, status polling, file download).
+              // The block below is kept as a block so this change does not re-indent it.
+              {
 
                 // not exporting; just a regular read
 
@@ -1197,7 +1143,7 @@ if(typeof serverRouteManifest === "object"){
             log.debug('Resource Type: ' + routeResourceType);               
           }
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -1826,7 +1772,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader("content-type", 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -1906,7 +1852,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);          
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -2129,7 +2075,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -2364,7 +2310,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -2498,7 +2444,7 @@ if(typeof serverRouteManifest === "object"){
           res.setHeader('Content-type', 'application/fhir+json;charset=utf-8');
           res.setHeader("ETag", fhirVersion);     
           
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -2569,7 +2515,7 @@ if(typeof serverRouteManifest === "object"){
           log.debug('Checking for chained queries (POST)....');
           log.debug('req.query', req.query);
 
-          const gotToken = limiter.tryRemoveTokens(1);
+          const gotToken = limiter.tryRemoveTokens(1, req);
           if (!gotToken) {
             res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
           } else {
@@ -3056,7 +3002,7 @@ if(typeof serverRouteManifest === "object"){
     res.setHeader("content-type", 'application/fhir+json;charset=utf-8');
     res.setHeader("ETag", fhirVersion);
 
-    const gotToken = limiter.tryRemoveTokens(1);
+    const gotToken = limiter.tryRemoveTokens(1, req);
     if (!gotToken) {
       res.status(429).json({message: "429 Too Many Requests - your IP is being rate limited"});
       return;

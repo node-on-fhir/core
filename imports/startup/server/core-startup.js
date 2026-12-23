@@ -348,6 +348,10 @@ function initializeCoreServices() {
       // Publish heartbeat
       if (get(Meteor, 'settings.private.monitoring.publishHeartbeat')) {
         Meteor.publish('system.heartbeat', function() {
+          // Uptime, memory and connection count are for signed-in users only (security sweep 2026-12-22, L-5).
+          if (!this.userId) {
+            return this.ready();
+          }
           this.added('heartbeat', 'server', heartbeat);
           this.ready();
         });

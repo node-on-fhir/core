@@ -220,12 +220,17 @@
   },
   "private": {
     "modules": {
-      "PatientDirectory": true
+      "PatientDirectory": true,
+      "AuditEvents": { "enabled": true, "recordAuthenticationSuccess": false }
     },
     "pacio": {
       "autoPublish": false
     },
     "fhir": {
+      "oauthRateLimits": {
+        "registration": { "calls": 600, "intervalMs": 60000 },
+        "token": { "calls": 600, "intervalMs": 60000 }
+      },
       "disableOauth": true,
       "schemaValidation": {
         "filter": false,

@@ -182,7 +182,8 @@ test('clearance/label helpers behave as specified', () => {
   assert.equal(rankOfLabel('unrestricted'), 0);
   assert.equal(rankOfLabel('R'), 4);
   assert.equal(clearanceForRole('citizen'), 0);
-  assert.equal(clearanceForRole('totally-unknown-role'), 5);
+  // An unlisted role gets the lowest clearance (security sweep 2026-12-22, L-3; it was 5).
+  assert.equal(clearanceForRole('totally-unknown-role'), 0);
   assert.equal(labelFromContext({ securityLevel: 'restricted' }), 'restricted');
   assert.equal(labelFromContext({ confidentiality: 'normal' }), 'normal');
 });

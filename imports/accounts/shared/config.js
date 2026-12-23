@@ -163,18 +163,6 @@ export const AccountsUtils = {
     };
   },
 
-  // Generate random password
-  generatePassword(length = 12) {
-    const charset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*';
-    let password = '';
-    
-    for (let i = 0; i < length; i++) {
-      password += charset.charAt(Math.floor(Math.random() * charset.length));
-    }
-    
-    return password;
-  },
-
   // Format user display name
   getUserDisplayName(user) {
     if (!user) return 'Unknown User';
