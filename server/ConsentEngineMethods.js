@@ -5,7 +5,6 @@ import { Consents } from '../imports/lib/schemas/SimpleSchemas/Consents';
 import { ValueSets } from '../imports/lib/schemas/SimpleSchemas/ValueSets';
 import { CodeSystems } from '../imports/lib/schemas/SimpleSchemas/CodeSystems';
 
-import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
 import defaultAccessPolicyConsents from '/server/lib/defaultAccessPolicyConsents.json';
 import consentAccessRules from '/server/lib/consentAccessRules.js';
 import { resolvePublicationCaller } from '/server/publications/publicationAccess.js';
@@ -184,19 +183,17 @@ ServerMethods.define('consents.revoke', {
   context.log.warn('consents.revoke called without a consent id; nothing removed');
 });
 
-// Reseeding is for administrators only.
-async function requireAdministrator(context, methodName) {
-  if (!(await userIsAdminOrSysadmin(context.userId))) {
-    log.warn('Consent-engine seeding refused: not an administrator', { method: methodName });
-    throw new Meteor.Error('not-authorized', 'Only an administrator may run ' + methodName);
-  }
-}
+// These four reseed reference data (code systems, value sets, the default
+// access-policy consents). They need sign-in only, as before: the certification
+// procedure runs initConsentInfrastructure as the provider account
+// (certification/tdd/base_ehr/170.315.g.7.test.js). They are idempotent, and
+// none of them rebuilds the access list, which is built from the pack in
+// force (server/AccessPolicy.js) and not from what is in the collection.
 
 ServerMethods.define('consentEngine.initInfrastructure', {
   description: 'Seed the consent engine code systems and access control list defaults',
   aliases: ['initConsentInfrastructure']
 }, async function(params, context){
-  await requireAdministrator(context, 'consentEngine.initInfrastructure');
   return await initConsentInfrastructure();
 });
 
@@ -204,15 +201,13 @@ ServerMethods.define('consentEngine.initCodeSystems', {
   description: 'Load the bundled consent engine CodeSystem resources into the database',
   aliases: ['initConsentEngineCodeSystems']
 }, async function(params, context){
-  await requireAdministrator(context, 'consentEngine.initCodeSystems');
   return await initConsentEngineCodeSystems();
 });
 
 ServerMethods.define('consentEngine.initAccessControlList', {
-  description: 'Seed the default access-policy Consent records into the Consents collection (administrators only; the access list is built from the pack, not the collection)',
+  description: 'Seed the default access-policy Consent records into the Consents collection (the access list is built from the pack, not the collection)',
   aliases: ['initConsentEngineAccessControlList']
 }, async function(params, context){
-  await requireAdministrator(context, 'consentEngine.initAccessControlList');
   return await initConsentEngineAccessControlList();
 });
 
@@ -220,7 +215,6 @@ ServerMethods.define('consentEngine.initValueSets', {
   description: 'Load the bundled consent engine ValueSet resources into the database',
   aliases: ['initConsentEngineValueSets']
 }, async function(params, context){
-  await requireAdministrator(context, 'consentEngine.initValueSets');
   return await initConsentEngineValueSets();
 });
 

@@ -35,11 +35,12 @@ test('access policy packs', async function(t) {
     assert.ok(outcome.error, 'a non-administrator must be refused');
   });
 
-  await t.test('rebuilding or reseeding the consent engine is for administrators', async function() {
-    for (const method of ['consentEngine.initAccessControlList', 'consentEngine.initInfrastructure', 'consentEngine.initCodeSystems', 'consentEngine.initValueSets']) {
-      const outcome = await rpcEnvelope(method, {}, options);
-      assert.ok(outcome.error, 'a non-administrator must be refused: ' + method);
-    }
+  await t.test('reseeding the consent engine does not change the access list', async function() {
+    const before = (await rpcCall('accessPolicy.summary', {}, { token: admin.token })).summary;
+    await rpcCall('consentEngine.initInfrastructure', {}, options);
+    const after = (await rpcCall('accessPolicy.summary', {}, { token: admin.token })).summary;
+    assert.deepEqual(after.packs, before.packs);
+    assert.equal(after.grants, before.grants);
   });
 
   await t.test('breadth is unchanged: a patient reaches its 27 resource types, a clinician all 53', async function() {
