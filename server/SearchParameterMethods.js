@@ -253,6 +253,7 @@ ServerMethods.define('searchParameters.clear', {
 });
 
 ServerMethods.define('searchParameters.list', {
+  allow: 'authenticated',
   description: 'List the SearchParameter records stored in the database (id, code, base, type)',
   aliases: aliasIfFree('listSearchParameters')
 }, async function(params, context){

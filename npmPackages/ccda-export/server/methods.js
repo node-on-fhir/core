@@ -332,6 +332,7 @@ const generateVitalSignsSection = (vitalSigns = []) => {
  * Generate C-CDA document from FHIR resources
  */
 Meteor.ServerMethods.define('ccdaExport.generateCCDA', {
+  allow: 'clinician',
   description: 'Generate a C-CDA clinical document (XML or JSON) from a patient\'s FHIR resources',
   aliases: ['clinicalDocuments.generateCCDA'],
   phi: true,
@@ -356,6 +357,17 @@ Meteor.ServerMethods.define('ccdaExport.generateCCDA', {
   }
 }, async function(params, context){
     const options = params.options;
+    // CareCommons P0-3: bind the C-CDA export to a patient this caller may reach
+    // and record the read. Admin/full-access clinicians pass; others are scoped.
+    const access = Meteor.MethodAccess;
+    await access.requirePatientAccess(context, options.patientId);
+    await access.audit(context, {
+      method: 'ccdaExport.generateCCDA',
+      action: 'read',
+      patientId: options.patientId,
+      resourceType: 'Composition',
+      description: 'C-CDA export'
+    });
     context.log.info('ccdaExport.generateCCDA');
 
     try {
@@ -475,6 +487,7 @@ Meteor.ServerMethods.define('ccdaExport.validateCCDA', {
  * Get list of generated documents for a patient
  */
 Meteor.ServerMethods.define('ccdaExport.getPatientDocuments', {
+  allow: 'clinician',
   description: 'List generated/received clinical documents (DocumentReferences) for a patient',
   aliases: ['clinicalDocuments.getPatientDocuments'],
   phi: true,
@@ -486,6 +499,8 @@ Meteor.ServerMethods.define('ccdaExport.getPatientDocuments', {
   }
 }, async function(params, context){
     const patientId = params.patientId;
+    // Bind the DocumentReference lookup to a patient this caller may reach.
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
     context.log.debug('ccdaExport.getPatientDocuments', { patientId });
 
     // Get documents from DocumentReference collection if available
@@ -516,6 +531,7 @@ Meteor.ServerMethods.define('ccdaExport.getPatientDocuments', {
  * larger step and is intentionally not done here.
  */
 Meteor.ServerMethods.define('ccdaExport.receiveCCDA', {
+  allow: 'clinician',
   description: 'Receive, validate, and store an inbound C-CDA document as a DocumentReference (ONC §170.315(b)(1))',
   aliases: ['clinicalDocuments.receiveCCDA'],
   phi: true,
@@ -571,6 +587,16 @@ Meteor.ServerMethods.define('ccdaExport.receiveCCDA', {
     const docType = get(doc, 'code.code', '34133-9'); // default: Summary of episode note
     const patientRef = receivedPatient.id || context.userId;
 
+    // Bind to the inbound document's subject patient when one is resolvable;
+    // otherwise the clinician `allow` gate stands and the unbound receive is flagged.
+    const access = Meteor.MethodAccess;
+    const boundToSubject = access.rules.isPlainId(receivedPatient.id);
+    if (boundToSubject) {
+      await access.requirePatientAccess(context, receivedPatient.id);
+    } else {
+      log.warn('[ccdaExport.receiveCCDA] inbound C-CDA has no resolvable subject patient; clinician-gated receive only (not patient-bound)');
+    }
+
     // Store the received document (display path — appears in ClinicalDocumentsList/Detail)
     const documentId = await storeDocumentReference({
       patientId: patientRef,
@@ -578,6 +604,16 @@ Meteor.ServerMethods.define('ccdaExport.receiveCCDA', {
       format: 'xml',
       content: xmlString,
       userId: context.userId
+    });
+
+    // Access audit for the inbound-document create (patient-data write).
+    await access.audit(context, {
+      method: 'ccdaExport.receiveCCDA',
+      action: 'create',
+      patientId: patientRef,
+      resourceType: 'DocumentReference',
+      resourceId: documentId,
+      description: boundToSubject ? 'Inbound C-CDA received (patient-bound)' : 'Inbound C-CDA received (unbound subject)'
     });
 
     // Audit the receive (reuse the generation audit logger)

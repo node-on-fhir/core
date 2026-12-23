@@ -16,6 +16,7 @@ import ServerMethods from '/imports/lib/ServerMethods.js';
 // change from the pre-migration guard-less state.
 
 ServerMethods.define('debug.listApprovalCommunications', {
+  allow: 'admin',
   description: 'List all intervention-approval Communication records (debug)',
   phi: true    // patient Communication content
 }, async function(params, context) {
@@ -42,6 +43,7 @@ ServerMethods.define('debug.listApprovalCommunications', {
 });
 
 ServerMethods.define('debug.deleteCommunicationDirect', {
+  allow: 'admin',
   description: 'Delete a single Communication record by _id or FHIR id (debug)',
   phi: true,   // patient Communication records
   positionalParams: ['commId'],
@@ -97,6 +99,7 @@ ServerMethods.define('debug.deleteCommunicationDirect', {
 });
 
 ServerMethods.define('debug.cleanupApprovalCommunications', {
+  allow: 'admin',
   description: 'Delete completed, stale, or orphaned intervention-approval Communications (debug)',
   phi: true    // patient Communication records
 }, async function(params, context) {

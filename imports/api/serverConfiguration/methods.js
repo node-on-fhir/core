@@ -45,6 +45,7 @@ Meteor.ServerMethods.define('serverConfiguration.checkAccess', {
 // Which algorithm each signing flow uses now, and what it could be switched
 // to. Admin or sysadmin.
 Meteor.ServerMethods.define('serverConfiguration.getSigningAlgorithms', {
+  allow: 'admin',
   description: 'List each signing flow with its current algorithm and the algorithms it can be switched to (admin or sysadmin)',
   phi: false,
   schemaObject: { type: 'object', additionalProperties: false }

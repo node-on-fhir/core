@@ -125,6 +125,7 @@ Meteor.ServerMethods.define('auditEvents.remove', {
 });
 
 Meteor.ServerMethods.define('auditEvents.findOne', {
+  allow: 'admin',
   description: 'Fetch a single AuditEvent resource by id',
   positionalParams: ['auditEventId'],
   schemaObject: {

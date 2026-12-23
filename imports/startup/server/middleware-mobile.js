@@ -340,6 +340,7 @@ async function generateMobileTokens(user, deviceInfo) {
 // deliberately NOT converted — see the residual Meteor.methods block below.)
 
 ServerMethods.define('mobile.registerDevice', {
+  allow: 'authenticated',   // self-service: handler scopes every write to context.userId
   description: 'Register or update a mobile device record for the signed-in user',
   schemaObject: {
     type: 'object',
@@ -373,6 +374,7 @@ ServerMethods.define('mobile.registerDevice', {
 });
 
 ServerMethods.define('mobile.updatePushToken', {
+  allow: 'authenticated',   // self-service: handler scopes every write to context.userId
   description: 'Update the push notification token for one of the signed-in user devices',
   positionalParams: ['deviceId', 'pushToken'],
   schemaObject: {
@@ -396,6 +398,7 @@ ServerMethods.define('mobile.updatePushToken', {
 });
 
 ServerMethods.define('mobile.getActiveDevices', {
+  allow: 'authenticated',   // self-service: handler reads only tokens for context.userId
   description: 'List the signed-in user devices that hold active mobile access tokens'
 }, async function(params, context) {
     // Get all active tokens for user
@@ -429,6 +432,7 @@ ServerMethods.define('mobile.getActiveDevices', {
 });
 
 ServerMethods.define('mobile.revokeDevice', {
+  allow: 'authenticated',   // self-service: handler scopes the revoke to context.userId
   description: 'Revoke all mobile auth tokens for one of the signed-in user devices',
   positionalParams: ['deviceId'],
   schemaObject: {

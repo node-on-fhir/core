@@ -11,6 +11,7 @@ import { get } from 'lodash';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 
 ServerMethods.define('debug.getCommunicationsInfo', {
+  allow: 'admin',
   description: 'Report Communication counts and per-record summaries for the current practitioner (debug)',
   phi: true    // patient Communication content and recipients
 }, async function(params, context) {

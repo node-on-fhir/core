@@ -104,6 +104,7 @@ ServerMethods.define('cdsHooks.discoverServices', {
 });
 
 ServerMethods.define('cdsHooks.fetchHook', {
+  allow: 'authenticated',
   description: 'Invoke a discovered CDS Hooks service with patient context and prefetch data',
   aliases: ['proxyFetchCdsHook'],
   phi: true,   // forwards the selected Patient resource as prefetch data
