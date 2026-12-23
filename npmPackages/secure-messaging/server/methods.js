@@ -12,6 +12,42 @@ import { Random } from 'meteor/random';
 // content / inbox). verifyDirectAddress was guard-less (validates a Direct
 // address + cert, no patient data) and checkSmtpRelay was guard-less (settings
 // check returning a boolean, never leaks the relay) -> requireAuth: false, no PHI.
+//
+// CareCommons security assessment 2026-12-23, NF-13: markAsRead updated
+// whatever Communication id the caller sent, and getThread had no caller
+// binding at all. Both now act only on messages the caller is a party to, the
+// same binding getInbox uses (partySelector below). Every method declares its
+// access class; verifyDirectAddress and checkSmtpRelay now require sign-in
+// (every route that calls them does).
+
+function methodAccess() {
+  const access = Meteor.MethodAccess;
+  if (!access) {
+    throw new Meteor.Error('not-authorized', 'Access control is not available on this server.');
+  }
+  return access;
+}
+
+// "This caller is a party to the message": they sent it, they are a named
+// recipient, or it is filed under their own messages. Built only from the
+// signed-in user's id.
+function partySelector(userId) {
+  if (typeof userId !== 'string' || userId.length === 0) {
+    throw new Meteor.Error('not-authorized', 'You must be signed in.');
+  }
+  return {
+    $or: [
+      { 'sender.reference': `Practitioner/${userId}` },
+      { 'recipient.reference': `Practitioner/${userId}` },
+      { 'subject.reference': `Patient/${userId}` }
+    ]
+  };
+}
+
+function communicationsCollection() {
+  const Communications = get(global, 'Collections.Communications');
+  return (Communications && typeof Communications.find === 'function') ? Communications : null;
+}
 
 /**
  * Send a secure message (Direct or Patient Portal)
@@ -19,6 +55,7 @@ import { Random } from 'meteor/random';
 Meteor.ServerMethods.define('secureMessaging.send', {
   description: 'Send a secure Direct or patient-portal message as a FHIR Communication resource',
   phi: true,
+  allow: 'authenticated',
   positionalParams: ['messageData'],
   schemaObject: {
     type: 'object',
@@ -41,8 +78,27 @@ Meteor.ServerMethods.define('secureMessaging.send', {
     required: ['messageData']
   }
 }, async function(params, context){
-    const messageData = params.messageData;
+    const messageData = params.messageData || {};
     context.log.info('secureMessaging.send');
+
+    // The message is stored: every field copied into it must be plain text.
+    ['to', 'subject', 'body'].forEach(function(field) {
+      if (typeof messageData[field] !== 'string' || messageData[field].length === 0) {
+        throw new Meteor.Error('invalid-params', field + ' must be a non-empty string.');
+      }
+    });
+    if (messageData.to.length > 320 || messageData.subject.length > 1000 || messageData.body.length > 1000000) {
+      throw new Meteor.Error('invalid-params', 'The message is too long.');
+    }
+    if (!['direct', 'patient'].includes(messageData.type)) {
+      throw new Meteor.Error('invalid-params', 'type must be "direct" or "patient".');
+    }
+    const attachments = messageData.attachments === undefined || messageData.attachments === null ? [] : messageData.attachments;
+    if (!Array.isArray(attachments) || attachments.length > 20 || attachments.some(function(attachment) {
+      return typeof attachment !== 'string' || attachment.length === 0 || attachment.length > 2000;
+    })) {
+      throw new Meteor.Error('invalid-params', 'attachments must be a list of at most 20 URLs.');
+    }
 
     // Create FHIR Communication resource
     const communication = {
@@ -97,8 +153,8 @@ Meteor.ServerMethods.define('secureMessaging.send', {
     }
     
     // Handle attachments
-    if (messageData.attachments && messageData.attachments.length > 0) {
-      for (let attachment of messageData.attachments) {
+    if (attachments.length > 0) {
+      for (let attachment of attachments) {
         communication.payload.push({
           contentAttachment: {
             url: attachment,
@@ -114,7 +170,7 @@ Meteor.ServerMethods.define('secureMessaging.send', {
       const Communications = await global.Collections.Communications;
       if (Communications && typeof Communications.insertAsync === 'function') {
         communicationId = await Communications.insertAsync(communication);
-        console.log('Created Communication:', communicationId);
+        context.log.debug('Created Communication', { communicationId });
       }
     } else {
       // Fallback if collection not available
@@ -151,6 +207,7 @@ Meteor.ServerMethods.define('secureMessaging.send', {
 Meteor.ServerMethods.define('secureMessaging.getInbox', {
   description: 'Return the current user\'s secure-messaging inbox (FHIR Communications), filtered by type/status',
   phi: true,
+  allow: 'authenticated',
   positionalParams: ['options'],
   schemaObject: {
     type: 'object',
@@ -170,21 +227,20 @@ Meteor.ServerMethods.define('secureMessaging.getInbox', {
     const options = params.options || {};
     context.log.info('secureMessaging.getInbox');
 
-    const query = {
-      $or: [
-        { 'sender.reference': `Practitioner/${context.userId}` },
-        { 'recipient.reference': `Practitioner/${context.userId}` },
-        { 'subject.reference': `Patient/${context.userId}` }
-      ]
-    };
-    
-    if (options.type && options.type !== 'all') {
+    const query = partySelector(context.userId);
+
+    if (options.type === 'direct' || options.type === 'patient') {
       query['category.coding.code'] = options.type === 'direct' ? 'notification' : 'instruction';
     }
-    
-    if (options.status && options.status !== 'all') {
+
+    // A status filter is a plain string or nothing; never a client object.
+    if (typeof options.status === 'string' && options.status !== 'all' && /^[a-z-]{1,32}$/.test(options.status)) {
       query.status = options.status;
     }
+
+    // Paging is clamped on the server; client numbers never reach Mongo as given.
+    const limit = Number.isInteger(options.limit) && options.limit > 0 ? Math.min(options.limit, 200) : 50;
+    const skip = Number.isInteger(options.offset) && options.offset > 0 ? Math.min(options.offset, 100000) : 0;
     
     if (global.Collections?.Communications) {
       const Communications = global.Collections.Communications;
@@ -194,8 +250,8 @@ Meteor.ServerMethods.define('secureMessaging.getInbox', {
       if (Communications && typeof Communications.find === 'function') {
         const messages = await Communications.find(query, {
           sort: { sent: -1 },
-          limit: options.limit || 50,
-          skip: options.offset || 0
+          limit: limit,
+          skip: skip
         }).fetchAsync();
 
         return messages;
@@ -212,6 +268,7 @@ Meteor.ServerMethods.define('secureMessaging.getInbox', {
 Meteor.ServerMethods.define('secureMessaging.markAsRead', {
   description: 'Mark a secure message as read and emit a Direct MDN when applicable',
   phi: true,
+  allow: 'authenticated',
   positionalParams: ['messageId'],
   schemaObject: {
     type: 'object',
@@ -220,29 +277,39 @@ Meteor.ServerMethods.define('secureMessaging.markAsRead', {
   }
 }, async function(params, context){
     const messageId = params.messageId;
-    context.log.info('secureMessaging.markAsRead', { messageId });
+    context.log.info('secureMessaging.markAsRead');
 
-    if (global.Collections?.Communications) {
-      const Communications = await global.Collections.Communications;
-      if (Communications && typeof Communications.updateAsync === 'function') {
-        await Communications.updateAsync(messageId, {
-          $set: {
-            status: 'completed',
-            'extension': [{
-              url: 'http://hl7.org/fhir/StructureDefinition/communication-read-timestamp',
-              valueDateTime: new Date().toISOString()
-            }]
-          }
-        });
-        
-        // Create read receipt if Direct message
-        const message = await Communications.findOneAsync(messageId);
-        if (message?.category?.[0]?.coding?.[0]?.code === 'notification') {
-          await sendMDN(message, 'displayed');
-        }
-      }
+    methodAccess().assertPlainId(messageId, 'messageId');
+
+    const Communications = communicationsCollection();
+    if (!Communications) {
+      context.log.warn('secureMessaging.markAsRead: Communications collection not available');
+      throw new Meteor.Error('collection-not-found', 'Communications collection not available');
     }
-    
+
+    // Only a party to the message may mark it: the primary key AND the same
+    // caller binding the inbox uses. Someone else's message is "not found".
+    const ownMessage = { $and: [{ _id: messageId }, partySelector(context.userId)] };
+    const message = await Communications.findOneAsync(ownMessage);
+    if (!message) {
+      throw new Meteor.Error('not-found', 'Message not found.');
+    }
+
+    await Communications.updateAsync(ownMessage, {
+      $set: {
+        status: 'completed',
+        'extension': [{
+          url: 'http://hl7.org/fhir/StructureDefinition/communication-read-timestamp',
+          valueDateTime: new Date().toISOString()
+        }]
+      }
+    });
+
+    // Create read receipt if Direct message
+    if (message?.category?.[0]?.coding?.[0]?.code === 'notification') {
+      await sendMDN(message, 'displayed');
+    }
+
     return { success: true };
 });
 
@@ -251,9 +318,9 @@ Meteor.ServerMethods.define('secureMessaging.markAsRead', {
  */
 Meteor.ServerMethods.define('secureMessaging.verifyDirectAddress', {
   description: 'Validate a Direct address format and verify its X.509 certificate',
-  // Guard-less pre-migration; validates a supplied Direct address + public cert
-  // check, no patient data. Public.
-  requireAuth: false,
+  // Validates a supplied Direct address format (the certificate check is a
+  // demonstration stub); no patient data. Signed-in users only.
+  allow: 'authenticated',
   phi: false,
   positionalParams: ['directAddress'],
   schemaObject: {
@@ -264,6 +331,10 @@ Meteor.ServerMethods.define('secureMessaging.verifyDirectAddress', {
 }, async function(params, context){
     const directAddress = params.directAddress;
     context.log.info('secureMessaging.verifyDirectAddress');
+
+    if (typeof directAddress !== 'string' || directAddress.length > 320) {
+      throw new Meteor.Error('invalid-address', 'Invalid Direct address format');
+    }
 
     // Validate Direct address format
     const directPattern = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.direct\.[a-zA-Z]{2,}$/;
@@ -292,8 +363,9 @@ Meteor.ServerMethods.define('secureMessaging.verifyDirectAddress', {
  * Get message thread
  */
 Meteor.ServerMethods.define('secureMessaging.getThread', {
-  description: 'Return all messages (FHIR Communications) belonging to a thread',
+  description: 'Return the messages (FHIR Communications) in a thread that the caller is a party to',
   phi: true,
+  allow: 'authenticated',
   positionalParams: ['threadId'],
   schemaObject: {
     type: 'object',
@@ -302,22 +374,27 @@ Meteor.ServerMethods.define('secureMessaging.getThread', {
   }
 }, async function(params, context){
     const threadId = params.threadId;
-    context.log.info('secureMessaging.getThread', { threadId });
+    context.log.info('secureMessaging.getThread');
 
-    if (global.Collections?.Communications) {
-      const Communications = await global.Collections.Communications;
-      if (Communications && typeof Communications.findAsync === 'function') {
-        const messages = await Communications.findAsync({
-          'partOf.reference': `Communication/${threadId}`
-        }, {
-          sort: { sent: 1 }
-        }).fetchAsync();
-        
-        return messages;
-      }
+    methodAccess().assertPlainId(threadId, 'threadId');
+
+    const Communications = communicationsCollection();
+    if (!Communications) {
+      context.log.warn('secureMessaging.getThread: Communications collection not available');
+      return [];
     }
 
-    return [];
+    // Thread members the caller sent, received, or that are filed under their
+    // own messages; never the rest of someone else's thread.
+    return await Communications.find({
+      $and: [
+        { 'partOf.reference': `Communication/${threadId}` },
+        partySelector(context.userId)
+      ]
+    }, {
+      sort: { sent: 1 },
+      limit: 200
+    }).fetchAsync();
 });
 
 /**
@@ -328,9 +405,9 @@ Meteor.ServerMethods.define('secureMessaging.getThread', {
  */
 Meteor.ServerMethods.define('secureMessaging.checkSmtpRelay', {
   description: 'Report whether an SMTP relay is configured without leaking the relay settings',
-  // Public by design (settings-gated check): returns only a boolean so the UI
-  // can render its relay state before auth resolves; never exposes credentials.
-  requireAuth: false
+  // Settings-gated check: returns only a boolean, never the relay settings.
+  // Signed-in users only (the only caller is the signed-in messaging page).
+  allow: 'authenticated'
 }, async function(){
     const smtp = get(Meteor, 'settings.private.email.smtp', {});
     const host = get(smtp, 'host', '');
@@ -338,7 +415,6 @@ Meteor.ServerMethods.define('secureMessaging.checkSmtpRelay', {
     const password = get(smtp, 'password', '');
     const configured = !!process.env.MAIL_URL ||
       (!!host && !!username && username !== 'YOUR_SMTP_USERNAME' && !!password);
-    console.log('[secureMessaging.checkSmtpRelay] configured:', configured);
     return { configured: configured };
 });
 
@@ -351,12 +427,7 @@ async function sendDirectMessage(communication, messageData) {
     // 3. Send via SMTP with TLS
     // 4. Request MDN if configured
     
-    console.log('Sending Direct message:', {
-      to: messageData.to,
-      subject: messageData.subject,
-      encrypted: messageData.encrypted,
-      mdn: messageData.requestMDN
-    });
+    console.log('Sending Direct message (simulated)'); // phi-audit: ok
     
     // Simulate Direct protocol send
     const result = {
@@ -404,7 +475,7 @@ async function sendMDN(message, disposition) {
     }]
   };
   
-  console.log('Sending MDN:', mdn);
+  console.log('MDN prepared (simulated send)'); // phi-audit: ok
   return mdn;
 }
 

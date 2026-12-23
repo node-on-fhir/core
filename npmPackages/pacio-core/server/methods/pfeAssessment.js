@@ -6,6 +6,7 @@
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 import { Random } from 'meteor/random';
+import { methodAccess, patientIdFromReference } from '../methodAccess.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('pfeAssessment') : console);
 
@@ -19,6 +20,9 @@ const PROMIS10_QUESTIONNAIRE_URL = 'http://loinc.org/q/61577-3';
 Meteor.ServerMethods.define('pacio.pfeAssessment.submitResponse', {
   description: 'Store a PFE QuestionnaireResponse and generate its derived Observations',
   phi: true,
+  // Signed-in callers; the handler binds the response's subject (and any
+  // stored response it would replace) to a patient the caller may reach.
+  allow: 'authenticated',
   positionalParams: ['questionnaireResponse'],
   schemaObject: {
     type: 'object',
@@ -29,6 +33,17 @@ Meteor.ServerMethods.define('pacio.pfeAssessment.submitResponse', {
     const questionnaireResponse = params.questionnaireResponse;
 
     context.log.info('pfeAssessment.submitResponse Submitting PFE assessment');
+
+    // The assessment is filed under subject.reference: that must be a patient
+    // this caller may reach. The document must not carry Mongo operator keys,
+    // and a client-chosen id must be a plain string.
+    const access = methodAccess();
+    access.assertNoOperators(questionnaireResponse, 'questionnaireResponse');
+    const subjectPatientId = patientIdFromReference(get(questionnaireResponse, 'subject.reference'));
+    await access.requirePatientAccess(context, subjectPatientId);
+    if (get(questionnaireResponse, 'id') !== undefined) {
+      access.assertPlainId(questionnaireResponse.id, 'questionnaireResponse.id');
+    }
 
     // Ensure the QR has required fields
     const qr = {
@@ -62,6 +77,10 @@ Meteor.ServerMethods.define('pacio.pfeAssessment.submitResponse', {
       // it as a replacement rather than failing on the duplicate primary key.
       const existing = await QuestionnaireResponses.findOneAsync({ _id: qr._id });
       if (existing) {
+        // Replacing a stored response: it must already belong to a patient
+        // the caller may reach (a client-chosen id is not a way to overwrite
+        // someone else's assessment).
+        await access.requireRecordAccess(context, existing);
         await QuestionnaireResponses.updateAsync({ _id: qr._id }, { $set: qr });
         console.log('[pacio.pfeAssessment.submitResponse] Replaced existing QR:', qr._id);
       } else {
@@ -82,6 +101,16 @@ Meteor.ServerMethods.define('pacio.pfeAssessment.submitResponse', {
       } else {
         console.warn('[pacio.pfeAssessment.submitResponse] Observations collection not available; skipped derived observations');
       }
+
+      await access.audit(context, {
+        method: 'pacio.pfeAssessment.submitResponse',
+        action: existing ? 'update' : 'create',
+        patientId: subjectPatientId,
+        resourceType: 'QuestionnaireResponse',
+        resourceId: qr._id,
+        count: observations.length,
+        description: 'PFE assessment submitted (' + observations.length + ' derived observations)'
+      });
 
       return {
         questionnaireResponseId: qr._id,
@@ -104,6 +133,8 @@ Meteor.ServerMethods.define('pacio.pfeAssessment.submitResponse', {
 Meteor.ServerMethods.define('pacio.pfeAssessment.getAssessments', {
   description: 'Fetch a patient\'s PFE QuestionnaireResponses, newest first',
   phi: true,
+  // Signed-in callers; the handler binds patientId to the caller's patient access.
+  allow: 'authenticated',
   positionalParams: ['patientId'],
   schemaObject: {
     type: 'object',
@@ -115,6 +146,9 @@ Meteor.ServerMethods.define('pacio.pfeAssessment.getAssessments', {
 
     context.log.debug('pfeAssessment.getAssessments Fetching for patient', { patientId });
 
+    const access = methodAccess();
+    await access.requirePatientAccess(context, patientId);
+
     const QuestionnaireResponses = get(global, 'Collections.QuestionnaireResponses');
     if (!QuestionnaireResponses) {
       return [];
@@ -124,7 +158,16 @@ Meteor.ServerMethods.define('pacio.pfeAssessment.getAssessments', {
       'subject.reference': { $in: ['Patient/' + patientId, 'urn:uuid:' + patientId] }
     };
 
-    return await QuestionnaireResponses.find(query, { sort: { authored: -1 } }).fetchAsync();
+    const assessments = await QuestionnaireResponses.find(query, { sort: { authored: -1 } }).fetchAsync();
+    await access.audit(context, {
+      method: 'pacio.pfeAssessment.getAssessments',
+      action: 'read',
+      patientId: patientId,
+      resourceType: 'QuestionnaireResponse',
+      count: assessments.length,
+      description: 'PFE assessments read (' + assessments.length + ')'
+    });
+    return assessments;
 });
 
 /**
@@ -133,6 +176,9 @@ Meteor.ServerMethods.define('pacio.pfeAssessment.getAssessments', {
 Meteor.ServerMethods.define('pacio.pfeAssessment.generateBundle', {
   description: 'Build a transaction Bundle of a patient\'s PFE responses and derived Observations',
   phi: true,
+  // Signed-in callers; the handler binds patientId to the caller's patient
+  // access and audits the export.
+  allow: 'authenticated',
   positionalParams: ['patientId'],
   schemaObject: {
     type: 'object',
@@ -143,6 +189,9 @@ Meteor.ServerMethods.define('pacio.pfeAssessment.generateBundle', {
     const patientId = params.patientId;
 
     context.log.debug('pfeAssessment.generateBundle Generating bundle for patient', { patientId });
+
+    const access = methodAccess();
+    await access.requirePatientAccess(context, patientId);
 
     const patientRef = 'Patient/' + patientId;
     const entries = [];
@@ -187,6 +236,15 @@ Meteor.ServerMethods.define('pacio.pfeAssessment.generateBundle', {
       timestamp: new Date().toISOString(),
       entry: entries
     };
+
+    await access.audit(context, {
+      method: 'pacio.pfeAssessment.generateBundle',
+      action: 'read',
+      patientId: patientId,
+      resourceType: 'Bundle',
+      count: entries.length,
+      description: 'PFE assessment bundle generated (' + entries.length + ' resources)'
+    });
 
     return bundle;
 });

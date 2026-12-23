@@ -79,6 +79,7 @@
     "test:write-authorization": "node --test tests/unit/server/lib/writeAuthorization.test.mjs",
     "test:patient-link-rules": "node --test tests/unit/server/lib/patientLinkRules.test.mjs",
     "test:publication-rules": "node --test tests/unit/server/lib/publicationRules.test.mjs",
+    "test:method-access-rules": "node --test tests/unit/server/lib/methodAccessRules.test.mjs",
     "test:backup-code-rules": "node --test tests/unit/server/lib/backupCodeRules.test.mjs",
     "test:consent-access": "node --test tests/unit/server/lib/consentAccessRules.test.mjs",
     "test:share-rules": "node --test tests/unit/server/lib/shareRules.test.mjs",

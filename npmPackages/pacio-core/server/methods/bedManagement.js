@@ -3,20 +3,42 @@
 import { Meteor } from 'meteor/meteor';
 import { Random } from 'meteor/random';
 import { Beds, BedSchema } from '../../lib/collections/BedsCollection';
+import { methodAccess } from '../methodAccess.js';
+
+// What a patient search returns: enough to recognise and pick a patient
+// (name, identifiers, birth date, gender), not the whole record.
+const PATIENT_SEARCH_FIELDS = {
+  _id: 1,
+  id: 1,
+  resourceType: 1,
+  name: 1,
+  identifier: 1,
+  birthDate: 1,
+  gender: 1
+};
 
 const log = (Meteor.Logger ? Meteor.Logger.for('bedManagement') : console);
 
 Meteor.ServerMethods.define('pacio.searchPatients', {
   description: 'Search patients by name or identifier for bed assignment',
   phi: true,
+  // A roster search across all patients: clinicians and administrators only
+  // (the same people the pacio.patients publication shows the roster to).
+  allow: 'clinician',
   positionalParams: ['searchText'],
   schemaObject: {
     type: 'object',
-    properties: { searchText: { type: 'string' } },
+    properties: { searchText: { type: 'string', maxLength: 100 } },
     required: ['searchText']
   }
 }, async function(params, context) {
-    const searchText = params.searchText;
+    const access = methodAccess();
+    const caller = await access.requireClinician(context, 'Searching the patient roster');
+
+    const searchText = String(params.searchText || '').trim();
+    if (searchText.length < 2) {
+      return [];
+    }
 
     const Patients = await global.Collections.Patients;
     if (!Patients) {
@@ -24,7 +46,8 @@ Meteor.ServerMethods.define('pacio.searchPatients', {
       return [];
     }
 
-    const searchRegex = new RegExp(searchText, 'i');
+    // The text is matched literally, never as a pattern.
+    const searchRegex = new RegExp(access.escapeRegExp(searchText), 'i');
     const query = {
       $or: [
         { 'name.text': searchRegex },
@@ -34,15 +57,32 @@ Meteor.ServerMethods.define('pacio.searchPatients', {
       ]
     };
 
-    return await Patients.find(query, {
+    // Limited to the patients this caller may see (every patient for an
+    // administrator, and for a clinician while practitionerFullAccess is on).
+    const selector = access.patientScopedSelector(caller, undefined, query, { patientCollection: true });
+
+    const results = await Patients.find(selector, {
       limit: 50,
-      sort: { 'name.family': 1, 'name.given': 1 }
+      sort: { 'name.family': 1, 'name.given': 1 },
+      fields: PATIENT_SEARCH_FIELDS
     }).fetchAsync();
+
+    await access.audit(context, {
+      method: 'pacio.searchPatients',
+      action: 'read',
+      resourceType: 'Patient',
+      count: results.length,
+      description: 'Patient roster search (' + results.length + ' matches)'
+    });
+
+    return results;
 });
 
 Meteor.ServerMethods.define('pacio.assignPatientToBed', {
   description: 'Assign a patient to a bed, opening an inpatient Encounter',
   phi: true,
+  // Admission is a clinical action: clinicians and administrators, audited.
+  allow: 'clinician',
   positionalParams: ['bedId', 'patientId', 'additionalInfo'],
   // patientId is intentionally loose (accepts string ids and legacy Mongo
   // ObjectID shapes — see the coercion block below).
@@ -62,6 +102,10 @@ Meteor.ServerMethods.define('pacio.assignPatientToBed', {
 
     context.log.debug('assignPatientToBed called', { bedId, patientIdType: typeof patientId });
 
+    const access = methodAccess();
+    access.assertPlainId(bedId, 'bedId');
+    access.assertNoOperators(additionalInfo, 'additionalInfo');
+
     // Convert patientId to string if it's a MongoDB ObjectID
     let patientIdString = patientId;
     if (typeof patientId === 'object' && patientId !== null) {
@@ -78,6 +122,7 @@ Meteor.ServerMethods.define('pacio.assignPatientToBed', {
     }
 
     log.debug('patientIdString after conversion:', { patientIdString });
+    access.assertPlainId(patientIdString, 'patientId');
 
     // Check if bed exists and is available
     const bed = await Beds.findOneAsync({ _id: bedId });
@@ -213,6 +258,14 @@ Meteor.ServerMethods.define('pacio.assignPatientToBed', {
       );
 
       log.phi('Bed assigned to patient', { bedId: bed.bedId, patientName, patientIdString }, { action: 'update' });
+      await access.audit(context, {
+        method: 'pacio.assignPatientToBed',
+        action: 'create',
+        patientId: String(patient.id || patientIdString),
+        resourceType: 'Encounter',
+        resourceId: encounterId || undefined,
+        description: 'Patient admitted to a bed' + (encounterId ? ' (inpatient Encounter opened)' : '')
+      });
       return { success: true, bedId: bedId };
 
     } catch (error) {
@@ -224,6 +277,8 @@ Meteor.ServerMethods.define('pacio.assignPatientToBed', {
 Meteor.ServerMethods.define('pacio.releaseBed', {
   description: 'Release a bed (set to cleaning) and close its associated Encounter',
   phi: true,
+  // Discharge is a clinical action: clinicians and administrators, audited.
+  allow: 'clinician',
   positionalParams: ['bedId'],
   schemaObject: {
     type: 'object',
@@ -233,10 +288,14 @@ Meteor.ServerMethods.define('pacio.releaseBed', {
 }, async function(params, context) {
     const bedId = params.bedId;
 
+    const access = methodAccess();
+    access.assertPlainId(bedId, 'bedId');
+
     try {
       // Close the Encounter associated with this bed (set period.end + finished)
       const bed = await Beds.findOneAsync({ _id: bedId });
       const encounterId = bed && bed.encounterId;
+      const dischargedPatientId = bed && typeof bed.patientId === 'string' ? bed.patientId : undefined;
       if (encounterId) {
         const Encounters = global.Collections && global.Collections.Encounters;
         if (Encounters) {
@@ -286,6 +345,14 @@ Meteor.ServerMethods.define('pacio.releaseBed', {
       );
 
       console.log(`Bed ${bedId} released and set to cleaning status`);
+      await access.audit(context, {
+        method: 'pacio.releaseBed',
+        action: 'update',
+        patientId: dischargedPatientId,
+        resourceType: 'Encounter',
+        resourceId: typeof encounterId === 'string' ? encounterId : undefined,
+        description: 'Bed released' + (encounterId ? ' (inpatient Encounter closed)' : '')
+      });
       return { success: true };
 
     } catch (error) {
@@ -297,6 +364,8 @@ Meteor.ServerMethods.define('pacio.releaseBed', {
 Meteor.ServerMethods.define('pacio.updateBedStatus', {
   description: 'Update a bed\'s status flag',
   phi: false,
+  // Bed-board housekeeping: clinicians and administrators.
+  allow: 'clinician',
   positionalParams: ['bedId', 'newStatus'],
   schemaObject: {
     type: 'object',
@@ -333,6 +402,8 @@ Meteor.ServerMethods.define('pacio.updateBedStatus', {
 Meteor.ServerMethods.define('pacio.createBed', {
   description: 'Create a new bed record',
   phi: false,
+  // Facility configuration: administrators.
+  allow: 'admin',
   positionalParams: ['bedData'],
   schemaObject: {
     type: 'object',
@@ -341,6 +412,7 @@ Meteor.ServerMethods.define('pacio.createBed', {
   }
 }, async function(params, context) {
     const bedData = params.bedData;
+    methodAccess().assertNoOperators(bedData, 'bedData');
 
     // Validate the data against our schema
     try {
@@ -369,9 +441,10 @@ Meteor.ServerMethods.define('pacio.createBed', {
 
 Meteor.ServerMethods.define('pacio.getGoogleMapsApiKey', {
   description: 'Return the configured Google Maps API key for the facility map',
-  // Public by pre-migration design: facility location is public information and
-  // the method explicitly required no authentication.
-  requireAuth: false,
+  // Signed-in callers only: the key used to be handed to anonymous callers.
+  // (A browser Maps key is necessarily visible to signed-in users of the map
+  // page; restrict it by HTTP referrer in the Google Cloud console.)
+  allow: 'authenticated',
   phi: false
 }, async function() {
     // Get Google Maps API key, preferring environment variable over placeholder
@@ -387,7 +460,8 @@ Meteor.ServerMethods.define('pacio.getGoogleMapsApiKey', {
                Meteor.settings?.private?.googleMapsApiKey || 
                Meteor.settings?.google?.mapsApiKey;
                
-      console.log('Settings value:', apiKey ? apiKey.substring(0, 10) + '...' : 'Not found');
+      // Never log the key, or any part of it.
+      console.log('Settings value:', apiKey ? 'Found' : 'Not found');
                
       // If the settings value is the placeholder, ignore it
       if (apiKey === 'YOUR_GOOGLE_MAPS_API_KEY_HERE') {
@@ -407,6 +481,8 @@ Meteor.ServerMethods.define('pacio.getGoogleMapsApiKey', {
 
 Meteor.ServerMethods.define('pacio.updateFacilityName', {
   description: 'Stamp the configured facility name onto every bed record',
+  // Facility configuration, rewrites every bed record: administrators.
+  allow: 'admin',
   phi: false
 }, async function(params, context) {
     const facilityName = Meteor.settings?.public?.pacio?.facilityName || "Rainbow's End Medical Home";
@@ -434,9 +510,11 @@ Meteor.ServerMethods.define('pacio.updateFacilityName', {
 
 Meteor.ServerMethods.define('pacio.checkBeds', {
   description: 'Report the bed count, seeding sample beds when the collection is empty',
-  // Public by pre-migration design: explicitly no-auth debugging/bootstrap helper.
-  requireAuth: false,
-  phi: false
+  // A debugging / bootstrap helper that seeds data and returns bed records
+  // (which carry occupant names and MRNs): administrators only. It used to
+  // answer anonymous callers.
+  allow: 'admin',
+  phi: true
 }, async function() {
     const count = await Beds.find({}).countAsync();
     console.log(`Total beds in collection: ${count}`);

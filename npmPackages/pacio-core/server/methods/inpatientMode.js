@@ -16,8 +16,10 @@ import { get, set } from 'lodash';
 Meteor.ServerMethods.define('pacio.getInpatientMode', {
   description: 'Read the facility inpatient-mode flag from server settings',
   // Public by pre-migration design: read-only flag consumed by the client to
-  // orient UI (bed/admission workflows) before auth state resolves.
+  // orient UI (bed/admission workflows) before auth state resolves. Returns a
+  // single boolean about the facility; nothing sensitive.
   requireAuth: false,
+  allow: 'public',
   phi: false
 }, async function() {
   // TODO(server-config-db): when a persisted ServerConfiguration collection
@@ -29,6 +31,8 @@ Meteor.ServerMethods.define('pacio.getInpatientMode', {
 
 Meteor.ServerMethods.define('pacio.setInpatientMode', {
   description: 'Toggle the facility inpatient-mode flag in server settings',
+  // Server configuration: administrators.
+  allow: 'admin',
   phi: false,
   positionalParams: ['enabled'],
   schemaObject: {

@@ -6,6 +6,7 @@
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 import { Random } from 'meteor/random';
+import { methodAccess, authorizeImportedResource } from '../methodAccess.js';
 
 /**
  * Export a PFE transaction Bundle for specific assessments.
@@ -13,6 +14,9 @@ import { Random } from 'meteor/random';
 Meteor.ServerMethods.define('pacio.pfeExchange.exportBundle', {
   description: 'Export a PFE transaction Bundle of a patient\'s assessment resources',
   phi: true,
+  // Signed-in callers; the handler binds patientId to the caller's patient
+  // access and audits the export.
+  allow: 'authenticated',
   positionalParams: ['patientId', 'assessmentIds'],
   schemaObject: {
     type: 'object',
@@ -27,6 +31,15 @@ Meteor.ServerMethods.define('pacio.pfeExchange.exportBundle', {
     const assessmentIds = params.assessmentIds;
 
     context.log.debug('pfeExchange.exportBundle Exporting for patient', { patientId });
+
+    const access = methodAccess();
+    await access.requirePatientAccess(context, patientId);
+    if (assessmentIds !== undefined && assessmentIds !== null) {
+      if (!Array.isArray(assessmentIds)) {
+        throw new Meteor.Error('invalid-params', 'assessmentIds must be a list of ids.');
+      }
+      assessmentIds.forEach(function(assessmentId) { access.assertPlainId(assessmentId, 'assessmentIds'); });
+    }
 
     const entries = [];
     const patientRef = 'Patient/' + patientId;
@@ -103,6 +116,14 @@ Meteor.ServerMethods.define('pacio.pfeExchange.exportBundle', {
     };
 
     context.log.info('pfeExchange.exportBundle Bundle created', { entryCount: entries.length });
+    await access.audit(context, {
+      method: 'pacio.pfeExchange.exportBundle',
+      action: 'read',
+      patientId: patientId,
+      resourceType: 'Bundle',
+      count: entries.length,
+      description: 'PFE exchange bundle exported (' + entries.length + ' resources)'
+    });
     return bundle;
 });
 
@@ -112,6 +133,10 @@ Meteor.ServerMethods.define('pacio.pfeExchange.exportBundle', {
 Meteor.ServerMethods.define('pacio.pfeExchange.importBundle', {
   description: 'Import a PFE transaction Bundle, upserting its resources into local collections',
   phi: true,
+  // Signed-in callers; each entry is authorized in the handler
+  // (authorizeImportedResource): clinicians import for any patient, anyone
+  // else only into their own record, and the import is audited.
+  allow: 'authenticated',
   positionalParams: ['bundleJson'],
   schemaObject: {
     type: 'object',
@@ -127,23 +152,20 @@ Meteor.ServerMethods.define('pacio.pfeExchange.importBundle', {
       throw new Meteor.Error('invalid-resource', 'Expected a Bundle resource');
     }
 
-    const entries = get(bundleJson, 'entry', []);
+    const access = methodAccess();
+    const caller = await access.requireCaller(context);
+
+    const entries = Array.isArray(get(bundleJson, 'entry')) ? bundleJson.entry : [];
     let importedCount = 0;
     const errors = [];
     const importedResources = [];
+    const patientIds = [];
 
     for (let i = 0; i < entries.length; i++) {
       const resource = get(entries[i], 'resource');
-      if (!resource) continue;
+      if (!resource || typeof resource !== 'object') continue;
 
-      const resourceType = get(resource, 'resourceType');
-      const collectionName = resourceType + 's';
-      const collection = get(global, 'Collections.' + collectionName);
-
-      if (!collection) {
-        errors.push('Collection not found: ' + collectionName);
-        continue;
-      }
+      const resourceType = String(get(resource, 'resourceType', 'unknown')).slice(0, 60);
 
       try {
         if (!resource._id && resource.id) {
@@ -154,9 +176,12 @@ Meteor.ServerMethods.define('pacio.pfeExchange.importBundle', {
           resource.id = resource._id;
         }
 
+        // Known resource type, no operator keys, and a record this caller may write.
+        const collection = await authorizeImportedResource(access, caller, resource);
+
         // Tag as imported
-        if (!resource.meta) resource.meta = {};
-        if (!resource.meta.tag) resource.meta.tag = [];
+        if (!resource.meta || typeof resource.meta !== 'object') resource.meta = {};
+        if (!Array.isArray(resource.meta.tag)) resource.meta.tag = [];
         resource.meta.tag.push({
           system: 'http://hl7.org/fhir/us/pacio-pfe',
           code: 'imported',
@@ -164,23 +189,36 @@ Meteor.ServerMethods.define('pacio.pfeExchange.importBundle', {
         });
         resource.meta.lastUpdated = new Date().toISOString();
 
-        if (typeof collection.updateAsync === 'function') {
-          await collection.updateAsync(
-            { _id: resource._id },
-            { $set: resource },
-            { upsert: true }
-          );
-        }
+        await collection.updateAsync(
+          { _id: resource._id },
+          { $set: resource },
+          { upsert: true }
+        );
 
         importedCount++;
         importedResources.push({
           resourceType: resourceType,
           id: resource._id
         });
+        const aboutPatientId = resourceType === 'Patient' ? resource._id : access.patientIdOfRecord(resource);
+        if (aboutPatientId && !patientIds.includes(aboutPatientId)) {
+          patientIds.push(aboutPatientId);
+        }
       } catch (error) {
-        errors.push(resourceType + '/' + resource._id + ': ' + error.message);
+        context.log.warn('pfeExchange.importBundle entry not imported', { resourceType: resourceType, reason: get(error, 'reason', error.message) });
+        errors.push(resourceType + '/' + String(get(resource, '_id', '')).slice(0, 80) + ': ' + get(error, 'reason', error.message));
       }
     }
+
+    await access.audit(context, {
+      method: 'pacio.pfeExchange.importBundle',
+      action: 'create',
+      patientId: patientIds.length === 1 ? patientIds[0] : undefined,
+      resourceType: 'Bundle',
+      count: importedCount,
+      description: 'PFE exchange bundle imported (' + importedCount + ' resources, ' + errors.length + ' refused or failed, '
+        + patientIds.length + ' patient(s))'
+    });
 
     context.log.info('pfeExchange.importBundle Imported resources', { importedCount });
     return {

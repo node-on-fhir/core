@@ -26,6 +26,7 @@ import {
   flattenCatalogPlanDefinition,
   CATALOG_USE_CONTEXTS
 } from '../lib/CatalogPlanDefinitionBuilder.js';
+import { methodAccess } from './methodAccess.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('order-catalog') : console);
 
@@ -90,6 +91,13 @@ function requireCatalogType(catalogType) {
 // returns only a boolean/key-suffix (never the key) -> requireAuth: false. The
 // rest had `this.userId` guards -> requireAuth (default true). All are terminology
 // (UMLS/RxNorm/CPT) — NOT patient data — so phi: false throughout.
+//
+// CareCommons security assessment 2026-12-23 (review alongside NF-11): any
+// signed-in user could replace or delete the server's UMLS key and rewrite the
+// shared order catalog, and anyone at all could read the key's last four
+// characters. Key management and catalog hydration are now administrator
+// operations; the key status needs sign-in and shows the suffix to
+// administrators only; the terminology searches stay open to signed-in users.
 
 // ---------------------------------------------------------------------------
 // BYOK key management (key never returned to the client)
@@ -97,20 +105,23 @@ function requireCatalogType(catalogType) {
 
 Meteor.ServerMethods.define('orderCatalog.checkUmlsSetting', {
   description: 'Report whether a UMLS API key is configured (and its source/suffix) without leaking the key',
-  // Public by design: returns only a configured boolean + last-4 suffix so the
-  // Order Catalog panel can render its BYOK state before auth resolves.
-  requireAuth: false
-}, async function(){
+  // Returns a configured boolean and where the key came from; the last-4
+  // suffix goes to administrators only.
+  allow: 'authenticated'
+}, async function(params, context){
     const resolved = await getUmlsApiKey();
+    const caller = await methodAccess().resolveCaller(context);
+    const isAdministrator = !!(caller && caller.isAdministrator);
     return {
       configured: !!resolved.apiKey,
       source: resolved.source,
-      keySuffix: resolved.apiKey ? resolved.apiKey.slice(-4) : ''
+      keySuffix: (isAdministrator && resolved.apiKey) ? resolved.apiKey.slice(-4) : ''
     };
 });
 
 Meteor.ServerMethods.define('orderCatalog.saveUmlsApiKey', {
   description: 'Persist a user-supplied UMLS API key into ServerConfiguration',
+  allow: 'admin',
   positionalParams: ['apiKey'],
   schemaObject: {
     type: 'object',
@@ -119,7 +130,11 @@ Meteor.ServerMethods.define('orderCatalog.saveUmlsApiKey', {
   }
 }, async function(params, context){
     const apiKey = params.apiKey;
+    await methodAccess().requireAdmin(context, 'Saving the UMLS API key');
 
+    if (typeof apiKey !== 'string' || apiKey.length > 512) {
+      throw new Meteor.Error('invalid-key', 'API key must be a string');
+    }
     if (!apiKey.trim()) {
       throw new Meteor.Error('invalid-key', 'API key must not be empty');
     }
@@ -145,8 +160,10 @@ Meteor.ServerMethods.define('orderCatalog.saveUmlsApiKey', {
 });
 
 Meteor.ServerMethods.define('orderCatalog.clearUmlsApiKey', {
-  description: 'Remove the stored UMLS API key from ServerConfiguration and re-resolve remaining sources'
-}, async function(){
+  description: 'Remove the stored UMLS API key from ServerConfiguration and re-resolve remaining sources',
+  allow: 'admin'
+}, async function(params, context){
+    await methodAccess().requireAdmin(context, 'Clearing the UMLS API key');
     const ServerConfiguration = get(global, 'Collections.ServerConfiguration');
     if (!ServerConfiguration) {
       throw new Meteor.Error('collection-not-found', 'ServerConfiguration collection not available');
@@ -165,8 +182,10 @@ Meteor.ServerMethods.define('orderCatalog.clearUmlsApiKey', {
 });
 
 Meteor.ServerMethods.define('orderCatalog.testUmlsConnection', {
-  description: 'Probe the UMLS REST API with the configured key to confirm connectivity'
-}, async function(){
+  description: 'Probe the UMLS REST API with the configured key to confirm connectivity',
+  allow: 'admin'
+}, async function(params, context){
+    await methodAccess().requireAdmin(context, 'Testing the UMLS connection');
     const resolved = await requireUmlsApiKey();
 
     const url = UMLS_BASE + '/search/current?string=aspirin&pageSize=1&apiKey=' +
@@ -202,6 +221,7 @@ Meteor.ServerMethods.define('orderCatalog.testUmlsConnection', {
 // clinical/branded drugs (SCD/SBD) and packs.
 Meteor.ServerMethods.define('orderCatalog.searchRxNorm', {
   description: 'Search RxNorm (public RxNav API) for orderable clinical/branded drug concepts',
+  allow: 'authenticated',
   positionalParams: ['searchTerm'],
   schemaObject: {
     type: 'object',
@@ -211,6 +231,9 @@ Meteor.ServerMethods.define('orderCatalog.searchRxNorm', {
 }, async function(params, context){
     const searchTerm = params.searchTerm;
 
+    if (typeof searchTerm !== 'string' || searchTerm.length > 200) {
+      throw new Meteor.Error('invalid-search', 'Search term must be a short string');
+    }
     if (!searchTerm.trim()) {
       throw new Meteor.Error('invalid-search', 'Search term must not be empty');
     }
@@ -254,6 +277,7 @@ Meteor.ServerMethods.define('orderCatalog.searchRxNorm', {
 // this requires a configured UMLS API key (settings-gated feature pattern).
 Meteor.ServerMethods.define('orderCatalog.searchCptCodes', {
   description: 'Search CPT procedure codes via the UMLS REST API (requires a configured UMLS key)',
+  allow: 'authenticated',
   positionalParams: ['searchTerm'],
   schemaObject: {
     type: 'object',
@@ -263,6 +287,9 @@ Meteor.ServerMethods.define('orderCatalog.searchCptCodes', {
 }, async function(params, context){
     const searchTerm = params.searchTerm;
 
+    if (typeof searchTerm !== 'string' || searchTerm.length > 200) {
+      throw new Meteor.Error('invalid-search', 'Search term must be a short string');
+    }
     if (!searchTerm.trim()) {
       throw new Meteor.Error('invalid-search', 'Search term must not be empty');
     }
@@ -311,6 +338,7 @@ Meteor.ServerMethods.define('orderCatalog.searchCptCodes', {
 
 Meteor.ServerMethods.define('orderCatalog.hydrateCatalogItems', {
   description: 'Upsert selected medication/procedure concepts into the order catalog as PlanDefinitions',
+  allow: 'admin',
   positionalParams: ['items', 'catalogType'],
   schemaObject: {
     type: 'object',
@@ -324,6 +352,15 @@ Meteor.ServerMethods.define('orderCatalog.hydrateCatalogItems', {
     const items = params.items;
     const catalogType = params.catalogType;
     requireCatalogType(catalogType);
+
+    // The shared catalog is server configuration; items are copied into the
+    // stored PlanDefinitions, so they may not carry Mongo operators.
+    const access = methodAccess();
+    await access.requireAdmin(context, 'Adding items to the order catalog');
+    if (!Array.isArray(items) || items.length > 500) {
+      throw new Meteor.Error('invalid-params', 'items must be a list of at most 500 catalog items.');
+    }
+    access.assertNoOperators(items, 'items');
 
     if (items.length === 0) {
       throw new Meteor.Error('nothing-to-hydrate', 'No catalog items supplied');
@@ -345,7 +382,7 @@ Meteor.ServerMethods.define('orderCatalog.hydrateCatalogItems', {
     for (const item of items) {
       const planDefinition = build(item);
       if (!planDefinition) {
-        errors.push({ item: item, error: 'Missing code — could not build PlanDefinition' });
+        errors.push({ item: get(item, 'rxcui', get(item, 'code', '')), error: 'Missing code — could not build PlanDefinition' });
         continue;
       }
 

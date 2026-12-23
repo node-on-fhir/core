@@ -8,9 +8,23 @@
 // `updateIdentifiersWithVerification` method (invoked via
 // `this.updateIdentifiersWithVerification`, not `Meteor.call`) is not an RPC —
 // converted to a module-level helper (it never used `this`).
+//
+// CareCommons security assessment 2026-12-23, NF-12: startIdentityVerification
+// and getVerificationStatus acted on whatever patientId the caller sent. Both
+// now bind it to the caller (their own record, or any record for a clinician /
+// administrator, which is audited), as completeIdentityVerification already
+// bound its session. getProviderStatus (provider configuration and its
+// warnings) is no longer public.
 import { Meteor } from 'meteor/meteor';
 import { Mongo } from 'meteor/mongo';
 import { identityProofing } from '../identity-providers/IdentityProofing';
+import { methodAccess, patientsCollection, findPatientByPlainId } from '../methodAccess.js';
+
+// One collection object for the proofing sessions. It used to be constructed
+// inside each handler, which throws on the second call in a process.
+const Sessions = new Mongo.Collection('identityProofingSessions');
+
+const PROVIDERS = ['mock', 'idme', 'loginGov', 'clear', 'auth0', 'verato', 'onfido', 'jumio'];
 
 // Former method 'updateIdentifiersWithVerification' — a pure helper that was
 // registered in the Meteor.methods map only so completeIdentityVerification
@@ -39,6 +53,7 @@ Meteor.ServerMethods.define('patientMatching.startIdentityVerification', {
   description: 'Start an enhanced identity verification session with an external provider',
   aliases: ['PatientMatching.startIdentityVerification'],
   phi: true,
+  allow: 'authenticated',
   positionalParams: ['options'],
   schemaObject: {
     type: 'object',
@@ -57,29 +72,37 @@ Meteor.ServerMethods.define('patientMatching.startIdentityVerification', {
   }
 }, async function(params, context){
   const options = params.options || {};
-  const { patientId, requiredIAL, provider = 'idme' } = options;
-
-  // Get patient data
-  const Patients = Meteor.Collections?.Patients;
-  if (!Patients) {
-    throw new Meteor.Error(500, 'Patients collection not available');
+  const { patientId, requiredIAL } = options;
+  const provider = options.provider === undefined ? 'idme' : options.provider;
+  if (typeof provider !== 'string' || !PROVIDERS.includes(provider)) {
+    throw new Meteor.Error('invalid-params', 'Unknown identity provider.');
   }
 
-  const patient = await Patients.findOneAsync(patientId);
+  // The patient must be one this caller may reach
+  const access = methodAccess();
+  await access.requirePatientAccess(context, patientId);
+  const patient = await findPatientByPlainId(patientId);
   if (!patient) {
     throw new Meteor.Error(404, 'Patient not found');
   }
+  await access.audit(context, {
+    method: 'patientMatching.startIdentityVerification',
+    action: 'execute',
+    patientId: patient._id,
+    resourceType: 'Patient',
+    resourceId: patient._id,
+    description: 'Identity verification session started (' + provider + ')'
+  });
 
   try {
     // Start identity proofing session
     const proofingService = new identityProofing.constructor(provider);
     const session = await proofingService.startProofingSession(patient, requiredIAL);
 
-    // Store session for callback
-    const Sessions = new Mongo.Collection('identityProofingSessions');
+    // Store session for callback (keyed to the record's primary key)
     await Sessions.insertAsync({
       ...session,
-      patientId,
+      patientId: patient._id,
       userId: context.userId,
       createdAt: new Date()
     });
@@ -103,6 +126,7 @@ Meteor.ServerMethods.define('patientMatching.completeIdentityVerification', {
   description: 'Complete an identity verification session after the provider callback and stamp verified attributes',
   aliases: ['PatientMatching.completeIdentityVerification'],
   phi: true,
+  allow: 'authenticated',
   positionalParams: ['sessionId', 'authorizationCode'],
   schemaObject: {
     type: 'object',
@@ -115,7 +139,9 @@ Meteor.ServerMethods.define('patientMatching.completeIdentityVerification', {
 }, async function(params, context){
   const { sessionId, authorizationCode } = params;
 
-  const Sessions = new Mongo.Collection('identityProofingSessions');
+  const access = methodAccess();
+  access.assertPlainId(sessionId, 'sessionId');
+  access.assertPlainId(authorizationCode, 'authorizationCode');
   const session = await Sessions.findOneAsync({ sessionId });
 
   if (!session) {
@@ -125,6 +151,9 @@ Meteor.ServerMethods.define('patientMatching.completeIdentityVerification', {
   if (session.userId !== context.userId) {
     throw new Meteor.Error('not-authorized', 'Not authorized for this session');
   }
+  // The session's patient must still be one this caller may reach
+  await access.requirePatientAccess(context, session.patientId);
+  const Patients = patientsCollection();
 
   try {
     const proofingService = new identityProofing.constructor(session.provider);
@@ -132,23 +161,30 @@ Meteor.ServerMethods.define('patientMatching.completeIdentityVerification', {
 
     // Update patient record with verified identity
     if (result.verified) {
-      const Patients = Meteor.Collections?.Patients;
-      await Patients.updateAsync(session.patientId, {
+      await Patients.updateAsync({ _id: session.patientId }, {
         $set: {
           'extension': [{
             url: 'http://hl7.org/fhir/us/identity-matching/StructureDefinition/identity-assurance-level',
             valueCode: result.achievedIAL
           }],
           'identifier': updateIdentifiersWithVerification(
-            await Patients.findOneAsync(session.patientId),
-            result.verifiedAttributes
+            (await Patients.findOneAsync({ _id: session.patientId })) || {},
+            result.verifiedAttributes || {}
           )
         }
+      });
+      await access.audit(context, {
+        method: 'patientMatching.completeIdentityVerification',
+        action: 'update',
+        patientId: session.patientId,
+        resourceType: 'Patient',
+        resourceId: session.patientId,
+        description: 'Identity assurance level recorded on the patient record'
       });
     }
 
     // Update session
-    await Sessions.updateAsync(session._id, {
+    await Sessions.updateAsync({ _id: session._id }, {
       $set: {
         completed: true,
         result,
@@ -170,6 +206,7 @@ Meteor.ServerMethods.define('patientMatching.getVerificationStatus', {
   description: 'Report the current identity assurance level and verified identifiers for a patient',
   aliases: ['PatientMatching.getVerificationStatus'],
   phi: true,
+  allow: 'authenticated',
   positionalParams: ['patientId'],
   schemaObject: {
     type: 'object',
@@ -179,12 +216,22 @@ Meteor.ServerMethods.define('patientMatching.getVerificationStatus', {
 }, async function(params, context){
   const { patientId } = params;
 
-  const Patients = Meteor.Collections?.Patients;
-  const patient = await Patients.findOneAsync(patientId);
+  // The patient must be one this caller may reach
+  const access = methodAccess();
+  await access.requirePatientAccess(context, patientId);
+  const patient = await findPatientByPlainId(patientId);
 
   if (!patient) {
     throw new Meteor.Error(404, 'Patient not found');
   }
+  await access.audit(context, {
+    method: 'patientMatching.getVerificationStatus',
+    action: 'read',
+    patientId: patient._id,
+    resourceType: 'Patient',
+    resourceId: patient._id,
+    description: 'Identity verification status read'
+  });
 
   // Extract IAL from extensions
   const ialExtension = patient.extension?.find(
@@ -217,9 +264,9 @@ Meteor.ServerMethods.define('patientMatching.getVerificationStatus', {
 Meteor.ServerMethods.define('patientMatching.getProviderStatus', {
   description: 'Report configured identity providers, the active provider, and configuration warnings',
   aliases: ['PatientMatching.getProviderStatus'],
-  // No guard historically; reports only settings-derived provider config
-  // (never secrets) — kept public so a pre-login setup screen can read it.
-  requireAuth: false
+  // Reports settings-derived provider configuration and its warnings (never
+  // secrets). The only caller is the signed-in /identity-assurance page.
+  allow: 'authenticated'
 }, async function(){
   const warnings = [];
   const availableProviders = [];

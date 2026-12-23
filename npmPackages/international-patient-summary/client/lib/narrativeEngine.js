@@ -20,7 +20,7 @@ import { Session } from 'meteor/session';
 import { get } from 'lodash';
 
 export async function generateNarrative(config) {
-  console.log('[narrativeEngine] generateNarrative with config:', config);
+  console.log('[narrativeEngine] generateNarrative', { provider: config.provider, model: config.model });
 
   // Collect IPS data and build the prompt.
   const ipsDataForPrompt = await collectIPSData();
@@ -50,6 +50,18 @@ export async function generateNarrative(config) {
     + '- The model needs more specific prompting\n\n'
     + 'Original response: ' + narrative + '\n\n'
     + 'You may want to try a different model or check your data.';
+}
+
+// The patient whose record the prompt is built from. The server binds every
+// outbound generation to this id: the caller must have access to that patient.
+// MongoDB _id of the selected patient first; the Session id only when the
+// full record is not in Session.
+export function currentNarrativePatientId() {
+  const selectedPatientMongoId = get(Session.get('selectedPatient'), '_id');
+  if (selectedPatientMongoId) {
+    return selectedPatientMongoId;
+  }
+  return Session.get('selectedPatientId') || null;
 }
 
 export async function collectIPSData() {
@@ -489,7 +501,8 @@ ${prompt}
         provider: config.model.includes('gpt') ? 'openai' : 'anthropic',
         model: config.model,
         apiKey: config.apiKey,
-        prompt: prompt
+        prompt: prompt,
+        patientId: currentNarrativePatientId()
       }
     });
   }
@@ -502,7 +515,8 @@ ${prompt}
       params: {
         model: config.model,
         endpoint: config.endpoint,
-        prompt: prompt
+        prompt: prompt,
+        patientId: currentNarrativePatientId()
       }
     });
   }
@@ -516,7 +530,8 @@ ${prompt}
         model: config.model,
         endpoint: config.endpoint,
         apiKey: config.apiKey,
-        prompt: prompt
+        prompt: prompt,
+        patientId: currentNarrativePatientId()
       }
     });
   }

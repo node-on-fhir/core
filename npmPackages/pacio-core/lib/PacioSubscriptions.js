@@ -89,348 +89,151 @@ if(Meteor.isServer){
   const pacioAutoPublish = get(Meteor, 'settings.private.pacio.autoPublish', false);
 
   if(pacioAutoPublish){
-  // Define all PACIO PHI publications
+  // PACIO PHI publications (pacio.<Collection>), one per resource type.
+  //
+  // Each resolves the subscriber on the server and publishes only records
+  // about patients that subscriber may see (Meteor.MethodAccess
+  // patientScopedSelector). The clinicianId and clientSecretOrBearerToken
+  // arguments the client still sends are ignored: who is asking is read from
+  // the connection (this.userId), never from an argument.
+  // (CareCommons security assessment 2026-12-23, NF-4: these published any
+  // patient's records to any connection, signed in or not.)
 
-  Meteor.publish('pacio.AuditEvents', function(patientId, clinicianId, clientSecretOrBearerToken){
+  // Who is subscribing: { access, caller }, or null (publish nothing).
+  async function resolveSubscriber(publication, publicationName) {
+    if (!publication.userId) {
+      return null;
+    }
+    const access = Meteor.MethodAccess;
+    if (!access) {
+      log.error('Access control is not available on this server; publishing nothing', { publication: publicationName });
+      return null;
+    }
+    const caller = await access.resolveCaller(publication.userId);
+    if (!caller) {
+      log.debug('No caller resolved; publishing nothing', { publication: publicationName });
+      return null;
+    }
+    return { access: access, caller: caller };
+  }
+
+  function plainPatientId(patientId) {
+    return (typeof patientId === 'string' && patientId.length > 0) ? patientId : undefined;
+  }
+
+  // Patient-scoped resources: [collection name, sort]
+  const patientScopedPublications = [
+    ['AllergyIntolerances', { date: -1 }],
+    ['CarePlans', { created: -1 }],
+    ['CareTeams', { name: 1 }],
+    ['Compositions', { date: -1 }],
+    ['Conditions', { recordedDate: -1 }],
+    ['Consents', { dateTime: -1 }],
+    ['DocumentReferences', { date: -1 }],
+    ['Goals', { startDate: -1 }],
+    ['Immunizations', { occurrenceDateTime: -1 }],
+    ['Lists', { date: -1 }],
+    ['MedicationAdministrations', { effectiveDateTime: -1 }],
+    ['MedicationRequests', { authoredOn: -1 }],
+    ['MedicationStatements', { effectiveDateTime: -1 }],
+    ['NutritionOrders', { dateTime: -1 }],
+    ['Observations', { effectiveDateTime: -1 }],
+    ['Procedures', { performedDateTime: -1 }],
+    ['QuestionnaireResponses', { authored: -1 }],
+    ['ServiceRequests', { authoredOn: -1 }]
+  ];
+
+  patientScopedPublications.forEach(function(entry) {
+    const collectionName = entry[0];
+    const sort = entry[1];
+    const publicationName = 'pacio.' + collectionName;
+
+    Meteor.publish(publicationName, async function(patientId){
+      if (patientId !== undefined && patientId !== null && typeof patientId !== 'string') {
+        log.warn(publicationName + ' refused: patientId is not a plain string');
+        return this.ready();
+      }
+      const subscriber = await resolveSubscriber(this, publicationName);
+      if (!subscriber) {
+        return this.ready();
+      }
+      const collection = Meteor.Collections && Meteor.Collections[collectionName];
+      if (!collection) {
+        log.warn(collectionName + ' collection not yet initialized');
+        return this.ready();
+      }
+
+      log.debug(publicationName + ' publishing for patient', { patientId });
+      return collection.find(
+        subscriber.access.patientScopedSelector(subscriber.caller, plainPatientId(patientId)),
+        subscriber.access.findOptions(undefined, undefined, sort)
+      );
+    });
+  });
+
+  // The audit trail: administrators see it all; anyone else sees only the
+  // events recorded about one patient they may see (and must name that patient).
+  Meteor.publish('pacio.AuditEvents', async function(patientId){
+    if (patientId !== undefined && patientId !== null && typeof patientId !== 'string') {
+      log.warn('pacio.AuditEvents refused: patientId is not a plain string');
+      return this.ready();
+    }
+    const subscriber = await resolveSubscriber(this, 'pacio.AuditEvents');
+    if (!subscriber) {
+      return this.ready();
+    }
     const AuditEvents = Meteor.Collections && Meteor.Collections.AuditEvents;
     if (!AuditEvents) {
       log.warn('AuditEvents collection not yet initialized');
       return this.ready();
     }
-    
-    const query = {};
-    // if (patientId) {
-    //   query['patient.reference'] = `Patient/${patientId}`;
-    // }
-    
-    log.debug('pacio.AuditEvents publishing for patient', { patientId, query });
-    return AuditEvents.find(query, { sort: { date: -1 } });
-  });
-  
-  Meteor.publish('pacio.AllergyIntolerances', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const AllergyIntolerances = Meteor.Collections && Meteor.Collections.AllergyIntolerances;
-    if (!AllergyIntolerances) {
-      log.warn('AllergyIntolerances collection not yet initialized');
+
+    const options = subscriber.access.findOptions(undefined, undefined, { recorded: -1 });
+    if (subscriber.caller.isAdministrator) {
+      return AuditEvents.find({}, options);
+    }
+    if (!plainPatientId(patientId)) {
       return this.ready();
     }
-    
-    const query = {};
-    if (patientId) {
-      query['patient.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.AllergyIntolerances publishing for patient', { patientId, query });
-    return AllergyIntolerances.find(query, { sort: { date: -1 } });
+    return AuditEvents.find(
+      subscriber.access.patientScopedSelector(subscriber.caller, patientId, {}, { paths: ['entity.what.reference'] }),
+      options
+    );
   });
 
-  Meteor.publish('pacio.CarePlans', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const CarePlans = Meteor.Collections && Meteor.Collections.CarePlans;
-    if (!CarePlans) {
-      log.warn('CarePlans collection not yet initialized');
+  // Locations describe facilities, not patients: any signed-in account.
+  Meteor.publish('pacio.Locations', function(){
+    if (!this.userId) {
       return this.ready();
     }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.CarePlans publishing for patient', { patientId, query });
-    return CarePlans.find(query, { sort: { created: -1 } });
-  });
-
-  Meteor.publish('pacio.CareTeams', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const CareTeams = Meteor.Collections && Meteor.Collections.CareTeams;
-    if (!CareTeams) {
-      log.warn('CareTeams collection not yet initialized');
-      return this.ready();
-    }
-
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-
-    log.debug('pacio.CareTeams publishing for patient', { patientId, query });
-    return CareTeams.find(query, { sort: { name: 1 } });
-  });
-
-  Meteor.publish('pacio.Compositions', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const Compositions = Meteor.Collections && Meteor.Collections.Compositions;
-    if (!Compositions) {
-      log.warn('Compositions collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.Compositions publishing for patient', { patientId, query });
-    return Compositions.find(query, { sort: { date: -1 } });
-  });
-
-  Meteor.publish('pacio.Conditions', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const Conditions = Meteor.Collections && Meteor.Collections.Conditions;
-    if (!Conditions) {
-      log.warn('Conditions collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.Conditions publishing for patient', { patientId, query });
-    return Conditions.find(query, { sort: { recordedDate: -1 } });
-  });
-
-  Meteor.publish('pacio.Consents', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const Consents = Meteor.Collections && Meteor.Collections.Consents;
-    if (!Consents) {
-      log.warn('Consents collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['patient.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.Consents publishing for patient', { patientId, query });
-    return Consents.find(query, { sort: { dateTime: -1 } });
-  });
-
-  Meteor.publish('pacio.DocumentReferences', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const DocumentReferences = Meteor.Collections && Meteor.Collections.DocumentReferences;
-    if (!DocumentReferences) {
-      log.warn('DocumentReferences collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.DocumentReferences publishing for patient', { patientId, query });
-    return DocumentReferences.find(query, { sort: { date: -1 } });
-  });
-
-  Meteor.publish('pacio.Goals', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const Goals = Meteor.Collections && Meteor.Collections.Goals;
-    if (!Goals) {
-      log.warn('Goals collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.Goals publishing for patient', { patientId, query });
-    return Goals.find(query, { sort: { startDate: -1 } });
-  });
-
-  Meteor.publish('pacio.Immunizations', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const Immunizations = Meteor.Collections && Meteor.Collections.Immunizations;
-    if (!Immunizations) {
-      log.warn('Immunizations collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['patient.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.Immunizations publishing for patient', { patientId, query });
-    return Immunizations.find(query, { sort: { occurrenceDateTime: -1 } });
-  });
-
-  Meteor.publish('pacio.Lists', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const Lists = Meteor.Collections && Meteor.Collections.Lists;
-    if (!Lists) {
-      log.warn('Lists collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.Lists publishing for patient', { patientId, query });
-    return Lists.find(query, { sort: { date: -1 } });
-  });
-
-    Meteor.publish('pacio.Locations', function(patientId, clinicianId, clientSecretOrBearerToken){
     const Locations = Meteor.Collections && Meteor.Collections.Locations;
     if (!Locations) {
       log.warn('Locations collection not yet initialized');
       return this.ready();
     }
-    
-    const query = {};
-    // if (patientId) {
-    //   query['subject.reference'] = `Patient/${patientId}`;
-    // }
-    
-    log.debug('pacio.Locations publishing for patient', { patientId, query });
-    return Locations.find(query, { sort: { date: -1 } });
+    return Locations.find({}, { limit: 1000 });
   });
 
-  Meteor.publish('pacio.MedicationAdministrations', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const MedicationAdministrations = Meteor.Collections && Meteor.Collections.MedicationAdministrations;
-    if (!MedicationAdministrations) {
-      log.warn('MedicationAdministrations collection not yet initialized');
+  Meteor.publish('pacio.Patients', async function(patientId){
+    if (patientId !== undefined && patientId !== null && typeof patientId !== 'string') {
+      log.warn('pacio.Patients refused: patientId is not a plain string'); // phi-audit: ok
       return this.ready();
     }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.MedicationAdministrations publishing for patient', { patientId, query });
-    return MedicationAdministrations.find(query, { sort: { effectiveDateTime: -1 } });
-  });
-
-  Meteor.publish('pacio.MedicationRequests', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const MedicationRequests = Meteor.Collections && Meteor.Collections.MedicationRequests;
-    if (!MedicationRequests) {
-      log.warn('MedicationRequests collection not yet initialized');
+    const subscriber = await resolveSubscriber(this, 'pacio.Patients');
+    if (!subscriber) {
       return this.ready();
     }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.MedicationRequests publishing for patient', { patientId, query });
-    return MedicationRequests.find(query, { sort: { authoredOn: -1 } });
-  });
-
-  Meteor.publish('pacio.MedicationStatements', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const MedicationStatements = Meteor.Collections && Meteor.Collections.MedicationStatements;
-    if (!MedicationStatements) {
-      log.warn('MedicationStatements collection not yet initialized');
-      return this.ready();
-    }
-
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-
-    log.debug('pacio.MedicationStatements publishing for patient', { patientId, query });
-    return MedicationStatements.find(query, { sort: { effectiveDateTime: -1 } });
-  });
-
-  Meteor.publish('pacio.NutritionOrders', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const NutritionOrders = Meteor.Collections && Meteor.Collections.NutritionOrders;
-    if (!NutritionOrders) {
-      log.warn('NutritionOrders collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['patient.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.NutritionOrders publishing for patient', { patientId, query });
-    return NutritionOrders.find(query, { sort: { dateTime: -1 } });
-  });
-
-  Meteor.publish('pacio.Observations', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const Observations = Meteor.Collections && Meteor.Collections.Observations;
-    if (!Observations) {
-      log.warn('Observations collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.Observations publishing for patient', { patientId, query });
-    return Observations.find(query, { sort: { effectiveDateTime: -1 } });
-  });
-
-  Meteor.publish('pacio.Procedures', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const Procedures = Meteor.Collections && Meteor.Collections.Procedures;
-    if (!Procedures) {
-      log.warn('Procedures collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.Procedures publishing for patient', { patientId, query });
-    return Procedures.find(query, { sort: { performedDateTime: -1 } });
-  });
-
-  Meteor.publish('pacio.QuestionnaireResponses', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const QuestionnaireResponses = Meteor.Collections && Meteor.Collections.QuestionnaireResponses;
-    if (!QuestionnaireResponses) {
-      log.warn('QuestionnaireResponses collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.QuestionnaireResponses publishing for patient', { patientId, query });
-    return QuestionnaireResponses.find(query, { sort: { authored: -1 } });
-  });
-
-  Meteor.publish('pacio.ServiceRequests', function(patientId, clinicianId, clientSecretOrBearerToken){
-    const ServiceRequests = Meteor.Collections && Meteor.Collections.ServiceRequests;
-    if (!ServiceRequests) {
-      log.warn('ServiceRequests collection not yet initialized');
-      return this.ready();
-    }
-    
-    const query = {};
-    if (patientId) {
-      query['subject.reference'] = `Patient/${patientId}`;
-    }
-    
-    log.debug('pacio.ServiceRequests publishing for patient', { patientId, query });
-    return ServiceRequests.find(query, { sort: { authoredOn: -1 } });
-  });
-
-  Meteor.publish('pacio.Patients', function(patientId, clinicianId, clientSecretOrBearerToken){
     const Patients = Meteor.Collections && Meteor.Collections.Patients;
     if (!Patients) {
       log.warn('Patients collection not yet initialized'); // phi-audit: ok
       return this.ready();
     }
 
-    let patientsQuery = {};
-    if(patientId){
-      patientsQuery = { $or: [
-        {"_id": patientId},
-        {"id": patientId},
-        {"id": "Patient/" + patientId},
-        {"id": "urn:uuid:Patient/" + patientId},
-        {"id": { $regex: ".*Patient/" + patientId}}
-      ]}
-    }
-
-    log.debug('pacio.Patients publishing for patient', { patientId, query: patientsQuery });
-    return Patients.find(patientsQuery);
+    log.debug('pacio.Patients publishing for patient', { patientId });
+    return Patients.find(
+      subscriber.access.patientScopedSelector(subscriber.caller, plainPatientId(patientId), {}, { patientCollection: true }),
+      subscriber.access.findOptions()
+    );
   });
 
   } else {

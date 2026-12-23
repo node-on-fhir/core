@@ -158,7 +158,8 @@ export function ExamRoomPage() {
   const userId = useTracker(() => Meteor.userId());
   const user = useTracker(() => Meteor.user());
 
-  // Check if Google Maps API key is configured
+  // Check if Google Maps API key is configured. The server only answers a
+  // signed-in caller, so ask once someone is signed in (and again on sign-in).
   useEffect(function() {
     async function checkMapApiKey() {
       try {
@@ -171,8 +172,13 @@ export function ExamRoomPage() {
         setHasMapApiKey(false);
       }
     }
-    checkMapApiKey();
-  }, []);
+    if (userId) {
+      checkMapApiKey();
+    } else {
+      console.log('[ExamRoomPage] Not signed in; map key not requested');
+      setHasMapApiKey(false);
+    }
+  }, [userId]);
 
   // Rotate through quotes
   useEffect(() => {

@@ -61,7 +61,17 @@ export function getCorsConfig() {
   }
 
   // Default matches the historical DicomEndpoints behavior (always-on, '*')
-  // so zero-config development setups keep working.
+  // so zero-config development setups keep working. The HTTP APIs authenticate
+  // with a bearer token or key the caller must already hold, never a cookie,
+  // and no Access-Control-Allow-Credentials header is sent, so '*' does not
+  // hand a foreign page anyone's session; SMART apps and the Inferno test kit
+  // rely on it. A production deployment that knows its client origins should
+  // still list them (CareCommons security assessment 2026-12-23, CORE).
+  if (Meteor.isProduction) {
+    log.warn('CORS allows any origin: no Meteor.settings.private.cors is configured. List the client origins this deployment serves in Meteor.settings.private.cors.allowedOrigins.');
+  } else {
+    log.debug('CORS allows any origin (no Meteor.settings.private.cors configured)');
+  }
   _resolvedConfig = {
     enabled: true,
     allowedOrigins: ['*']

@@ -30,6 +30,78 @@ async function findScreeningResponse(QuestionnaireResponses, serviceRequestId, q
   );
 }
 
+// -----------------------------------------------------------------------------
+// Access (CareCommons security assessment 2026-12-23, NF-8 and the by-id
+// cluster). Every method below is `allow: 'clinician'` (clinicians and
+// administrators), enforced by the pipeline before the handler runs: ordering,
+// screening, performing, reading, signing, worklists and statistics are staff
+// work, and no patient-facing page calls into this file. Inside a handler the
+// ids the client sent are bound to the caller through the host helper, which
+// follows the deployment's own rule (an administrator, and a clinician while
+// settings.private.accessControl.practitionerFullAccess is on, reach any
+// patient), and ordering, signing, cancelling and deleting leave an audit event.
+// -----------------------------------------------------------------------------
+
+function methodAccess() {
+  const access = Meteor.MethodAccess;
+  if (!access) {
+    throw new Meteor.Error('not-authorized', 'Access control is not available on this server.');
+  }
+  return access;
+}
+
+// Load a stored record by its _id and check the caller may reach the patient
+// it is about. Throws not-found when there is no such record.
+async function requireStoredRecord(context, collection, recordId, label) {
+  const access = methodAccess();
+  access.assertPlainId(recordId, label + ' id');
+  const record = await collection.findOneAsync({ _id: recordId });
+  if (!record) {
+    throw new Meteor.Error('not-found', label + ' not found');
+  }
+  await access.requireRecordAccess(context, record);
+  return record;
+}
+
+function serviceRequestsCollection() {
+  return Meteor.Collections?.ServiceRequests || global.Collections?.ServiceRequests || null;
+}
+
+// The same check for a record that may legitimately not exist yet (the viewer
+// signs a study that has no order, for instance). Returns the record or null.
+async function checkStoredRecordIfPresent(context, collection, recordId, label) {
+  const access = methodAccess();
+  access.assertPlainId(recordId, label + ' id');
+  if (!collection) {
+    return null;
+  }
+  const record = await collection.findOneAsync({ _id: recordId });
+  if (record) {
+    await access.requireRecordAccess(context, record);
+  }
+  return record || null;
+}
+
+// The caller as the author / performer / signer of a record. Always derived
+// from the signed-in account on the server, never from anything the client
+// sent. An account linked to a Practitioner is referenced as that
+// Practitioner; one that is not is still named, by a logical reference to the
+// account, so a signed record never lacks a signer.
+async function callerReference(userId) {
+  const user = await Meteor.users.findOneAsync({ _id: userId }, { fields: { practitionerId: 1, 'profile.name': 1, username: 1 } });
+  if (user && typeof user.practitionerId === 'string' && user.practitionerId.length > 0) {
+    return { reference: `Practitioner/${user.practitionerId}` };
+  }
+  const profileName = get(user, 'profile.name');
+  const display = typeof profileName === 'string' && profileName.length > 0
+    ? profileName
+    : [get(user, 'profile.name.given', ''), get(user, 'profile.name.family', '')].join(' ').trim() || get(user, 'username') || 'Signed-in user';
+  return {
+    identifier: { system: 'urn:honeycomb:user', value: String(userId) },
+    display: String(display).slice(0, 200)
+  };
+}
+
 // Author must be a Reference object or absent — `author: null` fails R4B
 // schema validation when settings.private.fhir.schemaValidation.validate is on.
 async function getAuthorReference(userId) {
@@ -62,6 +134,7 @@ async function getAuthorReference(userId) {
 // =============================================================================
 
 Meteor.ServerMethods.define('radiology.createImagingOrder', {
+  allow: 'clinician',
   description: 'Create a radiology imaging order (ServiceRequest) for a patient',
   phi: true,
   positionalParams: ['orderData'],
@@ -91,6 +164,9 @@ Meteor.ServerMethods.define('radiology.createImagingOrder', {
 }, async function(params, context){
     const orderData = get(params, 'orderData');
     log.debug('Creating order for patient:', { patientId: orderData.patientId });
+
+    const access = methodAccess();
+    await access.requirePatientAccess(context, orderData.patientId);
 
     // Build ServiceRequest (profiled for radiology workflow)
     const serviceRequest = {
@@ -179,10 +255,20 @@ Meteor.ServerMethods.define('radiology.createImagingOrder', {
     const result = await ServiceRequests.insertAsync(serviceRequest);
     console.log('[radiology.createImagingOrder] Created ServiceRequest:', result);
 
+    await access.audit(context, {
+      method: 'radiology.createImagingOrder',
+      action: 'create',
+      patientId: orderData.patientId,
+      resourceType: 'ServiceRequest',
+      resourceId: String(result),
+      description: 'Imaging order placed'
+    });
+
     return result;
 });
 
 Meteor.ServerMethods.define('radiology.getOrdersByEncounter', {
+  allow: 'clinician',
   description: 'List imaging orders (ServiceRequests) for an encounter',
   phi: true,
   positionalParams: ['encounterId'],
@@ -200,10 +286,14 @@ Meteor.ServerMethods.define('radiology.getOrdersByEncounter', {
       throw new Meteor.Error('collection-not-found', 'ServiceRequests collection not available');
     }
 
-    const orders = await ServiceRequests.find({
+    const access = methodAccess();
+    access.assertPlainId(encounterId, 'encounterId');
+    const caller = await access.requireClinician(context, 'Listing imaging orders');
+
+    const orders = await ServiceRequests.find(access.patientScopedSelector(caller, undefined, {
       'encounter.reference': `Encounter/${encounterId}`,
       'category.coding.code': '363679005'
-    }).fetchAsync();
+    }), access.findOptions(undefined, 500, { authoredOn: -1 })).fetchAsync();
 
     return orders;
 });
@@ -213,10 +303,10 @@ Meteor.ServerMethods.define('radiology.getOrdersByEncounter', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('radiology.getSafetyQuestionnaire', {
+  allow: 'authenticated',
   description: 'Fetch the active pre-imaging safety Questionnaire for a modality',
-  // Public by design (pre-migration behavior — no auth guard): returns a
-  // Questionnaire template, no patient data.
-  requireAuth: false,
+  // Any signed-in account: returns a Questionnaire template, no patient data.
+  // (Was requireAuth:false; nothing calls it before sign-in.)
   positionalParams: ['modality'],
   schemaObject: {
     type: 'object',
@@ -245,6 +335,7 @@ Meteor.ServerMethods.define('radiology.getSafetyQuestionnaire', {
 });
 
 Meteor.ServerMethods.define('radiology.beginSafetyScreening', {
+  allow: 'clinician',
   description: 'Find-or-create the in-progress safety-screening QuestionnaireResponse draft for an order',
   phi: true,
   positionalParams: ['screeningData'],
@@ -274,8 +365,15 @@ Meteor.ServerMethods.define('radiology.beginSafetyScreening', {
       throw new Meteor.Error('collection-not-found', 'QuestionnaireResponses collection not available');
     }
 
+    const access = methodAccess();
+    access.assertPlainId(questionnaireId, 'questionnaireId');
+    access.assertNoOperators(screeningData.items, 'items');
+    await access.requirePatientAccess(context, screeningData.patientId);
+    await checkStoredRecordIfPresent(context, serviceRequestsCollection(), screeningData.serviceRequestId, 'ServiceRequest');
+
     const existing = await findScreeningResponse(QuestionnaireResponses, screeningData.serviceRequestId, questionnaireId);
     if (existing) {
+      await access.requireRecordAccess(context, existing);
       console.log('[radiology.beginSafetyScreening] Found existing screening:', existing._id, '(' + existing.status + ')');
       return existing;
     }
@@ -313,6 +411,7 @@ Meteor.ServerMethods.define('radiology.beginSafetyScreening', {
 });
 
 Meteor.ServerMethods.define('radiology.patchSafetyScreening', {
+  allow: 'clinician',
   description: 'Patch the answers on an in-progress safety-screening QuestionnaireResponse draft',
   phi: true,
   positionalParams: ['patchData'],
@@ -337,10 +436,8 @@ Meteor.ServerMethods.define('radiology.patchSafetyScreening', {
       throw new Meteor.Error('collection-not-found', 'QuestionnaireResponses collection not available');
     }
 
-    const existing = await QuestionnaireResponses.findOneAsync({ _id: patchData.questionnaireResponseId });
-    if (!existing) {
-      throw new Meteor.Error('not-found', 'QuestionnaireResponse not found');
-    }
+    methodAccess().assertNoOperators(patchData.items, 'items');
+    const existing = await requireStoredRecord(context, QuestionnaireResponses, patchData.questionnaireResponseId, 'QuestionnaireResponse');
 
     if (existing.status !== 'in-progress') {
       console.log('[radiology.patchSafetyScreening] Skipping patch, response status is:', existing.status);
@@ -356,6 +453,7 @@ Meteor.ServerMethods.define('radiology.patchSafetyScreening', {
 });
 
 Meteor.ServerMethods.define('radiology.submitSafetyScreening', {
+  allow: 'clinician',
   description: 'Complete a safety-screening QuestionnaireResponse (idempotent) and advance the order',
   phi: true,
   positionalParams: ['screeningData'],
@@ -388,15 +486,25 @@ Meteor.ServerMethods.define('radiology.submitSafetyScreening', {
       throw new Meteor.Error('collection-not-found', 'Required collections not available');
     }
 
+    const access = methodAccess();
+    access.assertPlainId(screeningData.questionnaireId, 'questionnaireId');
+    access.assertNoOperators(screeningData.items, 'items');
+    await access.requirePatientAccess(context, screeningData.patientId);
+    await checkStoredRecordIfPresent(context, ServiceRequests, screeningData.serviceRequestId, 'ServiceRequest');
+
     const authorReference = await getAuthorReference(context.userId);
 
     // Resolve the target response: explicit id from the client, else lookup
     let existing = null;
     if (screeningData.questionnaireResponseId) {
+      access.assertPlainId(screeningData.questionnaireResponseId, 'questionnaireResponseId');
       existing = await QuestionnaireResponses.findOneAsync({ _id: screeningData.questionnaireResponseId });
     }
     if (!existing) {
       existing = await findScreeningResponse(QuestionnaireResponses, screeningData.serviceRequestId, screeningData.questionnaireId);
+    }
+    if (existing) {
+      await access.requireRecordAccess(context, existing);
     }
 
     let responseId;
@@ -484,11 +592,21 @@ Meteor.ServerMethods.define('radiology.submitSafetyScreening', {
       console.log('[radiology.submitSafetyScreening] ServiceRequest not found, skipping status update:', screeningData.serviceRequestId);
     }
 
+    await access.audit(context, {
+      method: 'radiology.submitSafetyScreening',
+      action: 'update',
+      patientId: screeningData.patientId,
+      resourceType: 'QuestionnaireResponse',
+      resourceId: String(responseId),
+      description: 'Pre-imaging safety screening completed'
+    });
+
     console.log('[radiology.submitSafetyScreening] Screening complete, QuestionnaireResponse:', responseId);
     return responseId;
 });
 
 Meteor.ServerMethods.define('radiology.startProcedure', {
+  allow: 'clinician',
   description: 'Start an imaging Procedure for an order and advance the ServiceRequest to in-progress',
   phi: true,
   positionalParams: ['procedureData'],
@@ -520,6 +638,12 @@ Meteor.ServerMethods.define('radiology.startProcedure', {
       throw new Meteor.Error('collection-not-found', 'Procedures collection not available');
     }
 
+    const access = methodAccess();
+    const order = await checkStoredRecordIfPresent(context, ServiceRequests, procedureData.serviceRequestId, 'ServiceRequest');
+    // The procedure is filed under the patient the stored order is about.
+    const procedurePatientId = (order && access.patientIdOfRecord(order)) || procedureData.patientId;
+    await access.requirePatientAccess(context, procedurePatientId);
+
     // Get performer from user's practitioner
     const user = await Meteor.users.findOneAsync({ _id: context.userId });
     const performerReference = user?.practitionerId
@@ -539,7 +663,7 @@ Meteor.ServerMethods.define('radiology.startProcedure', {
         }],
         text: procedureData.modalityDisplay || procedureData.modality
       },
-      subject: { reference: `Patient/${procedureData.patientId}` },
+      subject: { reference: `Patient/${procedurePatientId}` },
       performedPeriod: {
         start: new Date().toISOString()
       }
@@ -572,6 +696,15 @@ Meteor.ServerMethods.define('radiology.startProcedure', {
     const result = await Procedures.insertAsync(procedure);
     console.log('[radiology.startProcedure] Created Procedure:', result);
 
+    await access.audit(context, {
+      method: 'radiology.startProcedure',
+      action: 'create',
+      patientId: procedurePatientId,
+      resourceType: 'Procedure',
+      resourceId: String(result),
+      description: 'Imaging procedure started'
+    });
+
     // Advance ServiceRequest status to in-progress
     if (ServiceRequests) {
       await ServiceRequests.updateAsync(
@@ -584,6 +717,7 @@ Meteor.ServerMethods.define('radiology.startProcedure', {
 });
 
 Meteor.ServerMethods.define('radiology.completeProcedure', {
+  allow: 'clinician',
   description: 'Complete an imaging Procedure and create/update its ImagingStudy',
   phi: true,
   positionalParams: ['completionData'],
@@ -619,6 +753,16 @@ Meteor.ServerMethods.define('radiology.completeProcedure', {
       throw new Meteor.Error('collection-not-found', 'Required collections not available');
     }
 
+    const access = methodAccess();
+    const storedProcedure = await checkStoredRecordIfPresent(context, Procedures, completionData.procedureId, 'Procedure');
+    const storedOrder = await checkStoredRecordIfPresent(context, ServiceRequests, completionData.serviceRequestId, 'ServiceRequest');
+    // A new ImagingStudy is filed under the patient the stored procedure (or
+    // order) is about; the client's patientId is the fallback.
+    const completionPatientId = (storedProcedure && access.patientIdOfRecord(storedProcedure))
+      || (storedOrder && access.patientIdOfRecord(storedOrder))
+      || completionData.patientId;
+    await access.requirePatientAccess(context, completionPatientId);
+
     // Update Procedure to completed
     await Procedures.updateAsync(
       { _id: completionData.procedureId },
@@ -639,6 +783,7 @@ Meteor.ServerMethods.define('radiology.completeProcedure', {
     let imagingStudyId;
 
     if (existingImagingStudy) {
+      await access.requireRecordAccess(context, existingImagingStudy);
       // Update existing ImagingStudy — preserve DICOM data (series, gridfsFileIds, etc.)
       const updateFields = {
         procedureReference: { reference: `Procedure/${completionData.procedureId}` },
@@ -686,7 +831,7 @@ Meteor.ServerMethods.define('radiology.completeProcedure', {
         resourceType: 'ImagingStudy',
         id: Random.id(),
         status: 'available',
-        subject: { reference: `Patient/${completionData.patientId}` },
+        subject: { reference: `Patient/${completionPatientId}` },
         started: new Date().toISOString(),
         basedOn: [{ reference: serviceRequestRef }],
         procedureReference: { reference: `Procedure/${completionData.procedureId}` },
@@ -720,6 +865,15 @@ Meteor.ServerMethods.define('radiology.completeProcedure', {
 
     console.log('[radiology.completeProcedure] Completed procedure:', completionData.procedureId);
 
+    await access.audit(context, {
+      method: 'radiology.completeProcedure',
+      action: 'update',
+      patientId: completionPatientId,
+      resourceType: 'Procedure',
+      resourceId: completionData.procedureId,
+      description: 'Imaging procedure completed'
+    });
+
     return {
       procedureId: completionData.procedureId,
       imagingStudyId: imagingStudyId
@@ -727,6 +881,7 @@ Meteor.ServerMethods.define('radiology.completeProcedure', {
 });
 
 Meteor.ServerMethods.define('radiology.cancelServiceRequest', {
+  allow: 'clinician',
   description: 'Cancel (revoke) an imaging order ServiceRequest',
   phi: true,
   positionalParams: ['cancelData'],
@@ -750,21 +905,29 @@ Meteor.ServerMethods.define('radiology.cancelServiceRequest', {
       throw new Meteor.Error('collection-not-found', 'ServiceRequests collection not available');
     }
 
-    const existing = await ServiceRequests.findOneAsync({ _id: cancelData.serviceRequestId });
-    if (!existing) {
-      throw new Meteor.Error('not-found', 'ServiceRequest not found');
-    }
+    const access = methodAccess();
+    const existing = await requireStoredRecord(context, ServiceRequests, cancelData.serviceRequestId, 'ServiceRequest');
 
     await ServiceRequests.updateAsync(
-      { _id: cancelData.serviceRequestId },
+      { _id: existing._id },
       { $set: { status: 'revoked' } }
     );
+
+    await access.audit(context, {
+      method: 'radiology.cancelServiceRequest',
+      action: 'update',
+      patientId: access.patientIdOfRecord(existing) || undefined,
+      resourceType: 'ServiceRequest',
+      resourceId: String(existing._id),
+      description: 'Imaging order revoked'
+    });
 
     console.log('[radiology.cancelServiceRequest] Revoked:', cancelData.serviceRequestId);
     return cancelData.serviceRequestId;
 });
 
 Meteor.ServerMethods.define('radiology.hardDeleteServiceRequest', {
+  allow: 'clinician',
   description: 'Permanently delete an imaging order ServiceRequest from the database',
   phi: true,
   positionalParams: ['deleteData'],
@@ -788,12 +951,27 @@ Meteor.ServerMethods.define('radiology.hardDeleteServiceRequest', {
       throw new Meteor.Error('collection-not-found', 'ServiceRequests collection not available');
     }
 
-    const existing = await ServiceRequests.findOneAsync({ _id: deleteData.serviceRequestId });
-    if (!existing) {
-      throw new Meteor.Error('not-found', 'ServiceRequest not found');
-    }
+    // Clinician or administrator (the pipeline's `allow: 'clinician'`): the
+    // control sits in the technologist's worklist for removing a mis-entered
+    // order, so an administrator-only rule would take it away from the people
+    // who use it. The record of who deleted which order is the audit event.
+    const access = methodAccess();
+    const existing = await requireStoredRecord(context, ServiceRequests, deleteData.serviceRequestId, 'ServiceRequest');
 
-    await ServiceRequests.removeAsync({ _id: deleteData.serviceRequestId });
+    let removed = 0;
+    try {
+      removed = await ServiceRequests.removeAsync({ _id: existing._id });
+    } finally {
+      await access.audit(context, {
+        method: 'radiology.hardDeleteServiceRequest',
+        action: 'delete',
+        patientId: access.patientIdOfRecord(existing) || undefined,
+        resourceType: 'ServiceRequest',
+        resourceId: String(existing._id),
+        success: removed > 0,
+        description: 'Imaging order permanently deleted (status was ' + String(get(existing, 'status', 'unknown')).slice(0, 40) + ')'
+      });
+    }
 
     console.log('[radiology.hardDeleteServiceRequest] Deleted:', deleteData.serviceRequestId);
     return deleteData.serviceRequestId;
@@ -804,6 +982,7 @@ Meteor.ServerMethods.define('radiology.hardDeleteServiceRequest', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('radiology.getReadingWorklist', {
+  allow: 'clinician',
   description: 'List available ImagingStudies that still need a final diagnostic report',
   phi: true
 }, async function(params, context){
@@ -816,10 +995,14 @@ Meteor.ServerMethods.define('radiology.getReadingWorklist', {
       throw new Meteor.Error('collection-not-found', 'Required collections not available');
     }
 
-    // Get all available imaging studies
-    const studies = await ImagingStudies.find({
-      status: 'available'
-    }).fetchAsync();
+    const access = methodAccess();
+    const caller = await access.requireClinician(context, 'The reading worklist');
+
+    // Available imaging studies for the patients this caller may reach
+    const studies = await ImagingStudies.find(
+      access.patientScopedSelector(caller, undefined, { status: 'available' }),
+      access.findOptions(undefined, 500, { started: -1 })
+    ).fetchAsync();
 
     // Filter out studies that already have final reports
     const studyIds = studies.map(s => s._id);
@@ -834,10 +1017,19 @@ Meteor.ServerMethods.define('radiology.getReadingWorklist', {
 
     const unreportedStudies = studies.filter(s => !reportedStudyIds.has(s._id));
 
+    await access.audit(context, {
+      method: 'radiology.getReadingWorklist',
+      action: 'read',
+      resourceType: 'ImagingStudy',
+      count: unreportedStudies.length,
+      description: 'Reading worklist listed'
+    });
+
     return unreportedStudies;
 });
 
 Meteor.ServerMethods.define('radiology.addFinding', {
+  allow: 'clinician',
   description: 'Add a radiology finding (Observation) derived from an ImagingStudy',
   phi: true,
   positionalParams: ['findingData'],
@@ -871,11 +1063,16 @@ Meteor.ServerMethods.define('radiology.addFinding', {
       throw new Meteor.Error('collection-not-found', 'Observations collection not available');
     }
 
-    // Get performer from user's practitioner
-    const user = await Meteor.users.findOneAsync({ _id: context.userId });
-    const performerReference = user?.practitionerId
-      ? [{ reference: `Practitioner/${user.practitionerId}` }]
-      : [];
+    const access = methodAccess();
+    const ImagingStudies = Meteor.Collections?.ImagingStudies || global.Collections?.ImagingStudies;
+    const study = await checkStoredRecordIfPresent(context, ImagingStudies, findingData.imagingStudyId, 'ImagingStudy');
+    // A finding is filed under the patient the stored study is about; the
+    // client's patientId is used only when the study is not stored here.
+    const findingPatientId = (study && access.patientIdOfRecord(study)) || findingData.patientId;
+    await access.requirePatientAccess(context, findingPatientId);
+
+    // The performer is the caller, from the signed-in account.
+    const performerReference = [await callerReference(context.userId)];
 
     const observation = {
       resourceType: 'Observation',
@@ -896,7 +1093,7 @@ Meteor.ServerMethods.define('radiology.addFinding', {
         }],
         text: findingData.codeDisplay || findingData.code
       },
-      subject: { reference: `Patient/${findingData.patientId}` },
+      subject: { reference: `Patient/${findingPatientId}` },
       effectiveDateTime: new Date().toISOString(),
       performer: performerReference,
       derivedFrom: [{ reference: `ImagingStudy/${findingData.imagingStudyId}` }]
@@ -929,10 +1126,20 @@ Meteor.ServerMethods.define('radiology.addFinding', {
     const result = await Observations.insertAsync(observation);
     console.log('[radiology.addFinding] Created Observation:', result);
 
+    await access.audit(context, {
+      method: 'radiology.addFinding',
+      action: 'create',
+      patientId: findingPatientId,
+      resourceType: 'Observation',
+      resourceId: String(result),
+      description: 'Radiology finding recorded'
+    });
+
     return result;
 });
 
 Meteor.ServerMethods.define('radiology.signReport', {
+  allow: 'clinician',
   description: 'Sign/finalize a radiology DiagnosticReport for an ImagingStudy',
   phi: true,
   positionalParams: ['reportData'],
@@ -968,11 +1175,24 @@ Meteor.ServerMethods.define('radiology.signReport', {
       throw new Meteor.Error('collection-not-found', 'Required collections not available');
     }
 
-    // Get interpreter from user's practitioner
-    const user = await Meteor.users.findOneAsync({ _id: context.userId });
-    const interpreterReference = user?.practitionerId
-      ? [{ reference: `Practitioner/${user.practitionerId}` }]
-      : [];
+    const access = methodAccess();
+    access.assertPlainId(reportData.serviceRequestId, 'serviceRequestId');
+    access.assertPlainId(reportData.procedureId, 'procedureId');
+    if (!reportData.observationIds.every(function(id) { return access.rules.isPlainId(id); })) {
+      throw new Meteor.Error('invalid-params', 'observationIds must be plain strings.');
+    }
+    access.assertNoOperators(reportData.conclusionCodes, 'conclusionCodes');
+
+    const ImagingStudies = Meteor.Collections?.ImagingStudies || global.Collections?.ImagingStudies;
+    const study = await checkStoredRecordIfPresent(context, ImagingStudies, reportData.imagingStudyId, 'ImagingStudy');
+    // The report is about the patient the stored study is about; the client's
+    // patientId is used only when the study is not stored here.
+    const reportPatientId = (study && access.patientIdOfRecord(study)) || reportData.patientId;
+    await access.requirePatientAccess(context, reportPatientId);
+
+    // The signer is the caller, from the signed-in account. Nothing the client
+    // sends can name a different interpreter.
+    const interpreterReference = [await callerReference(context.userId)];
 
     const report = {
       resourceType: 'DiagnosticReport',
@@ -994,7 +1214,7 @@ Meteor.ServerMethods.define('radiology.signReport', {
         }],
         text: 'Diagnostic imaging report'
       },
-      subject: { reference: `Patient/${reportData.patientId}` },
+      subject: { reference: `Patient/${reportPatientId}` },
       basedOn: [{ reference: `ServiceRequest/${reportData.serviceRequestId}` }],
       effectiveDateTime: new Date().toISOString(),
       issued: new Date().toISOString(),
@@ -1031,6 +1251,7 @@ Meteor.ServerMethods.define('radiology.signReport', {
 
     let reportId;
     if (existingReport) {
+      await access.requireRecordAccess(context, existingReport);
       // Update existing report
       reportId = existingReport._id;
       report.id = reportId;
@@ -1058,11 +1279,27 @@ Meteor.ServerMethods.define('radiology.signReport', {
       console.log('[radiology.signReport] Created new DiagnosticReport:', reportId);
     }
 
-    // Link report to Procedure
-    await Procedures.updateAsync(
-      { _id: reportData.procedureId },
-      { $set: { report: [{ reference: `DiagnosticReport/${reportId}` }] } }
-    );
+    // Link report to Procedure (only a procedure this caller may reach; the
+    // viewer passes the study id here when there is no procedure, which
+    // matches nothing).
+    const procedure = await checkStoredRecordIfPresent(context, Procedures, reportData.procedureId, 'Procedure');
+    if (procedure) {
+      await Procedures.updateAsync(
+        { _id: procedure._id },
+        { $set: { report: [{ reference: `DiagnosticReport/${reportId}` }] } }
+      );
+    } else {
+      log.debug('signReport: no stored Procedure to link the report to');
+    }
+
+    await access.audit(context, {
+      method: 'radiology.signReport',
+      action: existingReport ? 'update' : 'create',
+      patientId: reportPatientId,
+      resourceType: 'DiagnosticReport',
+      resourceId: String(reportId),
+      description: 'Radiology report signed (final)'
+    });
 
     return reportId;
 });
@@ -1072,6 +1309,7 @@ Meteor.ServerMethods.define('radiology.signReport', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('radiology.calculateTurnaroundTime', {
+  allow: 'clinician',
   description: 'Compute the order-to-report turnaround time for a completed radiology report',
   phi: true,
   positionalParams: ['serviceRequestId', 'diagnosticReportId'],
@@ -1095,12 +1333,18 @@ Meteor.ServerMethods.define('radiology.calculateTurnaroundTime', {
       throw new Meteor.Error('collection-not-found', 'Required collections not available');
     }
 
+    const access = methodAccess();
+    access.assertPlainId(serviceRequestId, 'serviceRequestId');
+    access.assertPlainId(diagnosticReportId, 'diagnosticReportId');
+
     const order = await ServiceRequests.findOneAsync({ _id: serviceRequestId });
     const report = await DiagnosticReports.findOneAsync({ _id: diagnosticReportId });
 
     if (!order || !report) {
       throw new Meteor.Error('not-found', 'Order or report not found');
     }
+    await access.requireRecordAccess(context, order);
+    await access.requireRecordAccess(context, report);
 
     const orderTime = new Date(order.authoredOn);
     const reportTime = new Date(report.issued);
@@ -1122,6 +1366,7 @@ Meteor.ServerMethods.define('radiology.calculateTurnaroundTime', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('radiology.getTechWorklist', {
+  allow: 'clinician',
   description: 'List imaging orders enriched with in-progress Procedure status for the tech worklist',
   phi: true
 }, async function(params, context){
@@ -1134,17 +1379,21 @@ Meteor.ServerMethods.define('radiology.getTechWorklist', {
       throw new Meteor.Error('collection-not-found', 'ServiceRequests collection not available');
     }
 
-    // Get all imaging orders (not just active, for the "All" tab)
-    const orders = await ServiceRequests.find({
+    const access = methodAccess();
+    const caller = await access.requireClinician(context, 'The technologist worklist');
+
+    // Imaging orders (not just active, for the "All" tab) for the patients
+    // this caller may reach
+    const orders = await ServiceRequests.find(access.patientScopedSelector(caller, undefined, {
       'category.coding.code': '363679005'
-    }, { sort: { authoredOn: -1 }, limit: 200 }).fetchAsync();
+    }), { sort: { authoredOn: -1 }, limit: 200 }).fetchAsync();
 
     // Get in-progress procedures to annotate orders
     let procedureMap = {};
     if (Procedures) {
-      const procedures = await Procedures.find({
+      const procedures = await Procedures.find(access.patientScopedSelector(caller, undefined, {
         status: 'in-progress'
-      }).fetchAsync();
+      }), { limit: 1000 }).fetchAsync();
 
       procedures.forEach(function(proc) {
         const basedOn = get(proc, 'basedOn.0.reference', '');
@@ -1169,6 +1418,14 @@ Meteor.ServerMethods.define('radiology.getTechWorklist', {
       };
     });
 
+    await access.audit(context, {
+      method: 'radiology.getTechWorklist',
+      action: 'read',
+      resourceType: 'ServiceRequest',
+      count: enriched.length,
+      description: 'Technologist worklist listed'
+    });
+
     return enriched;
 });
 
@@ -1177,6 +1434,7 @@ Meteor.ServerMethods.define('radiology.getTechWorklist', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('radiology.getDepartmentStatistics', {
+  allow: 'clinician',
   description: 'Return real-time radiology department counts by order/report/resource status',
   // Was guard-less pre-migration; requireAuth now applies (default true) — it
   // aggregates counts across patient-scoped collections. phi:true defensively
@@ -1284,6 +1542,7 @@ Meteor.ServerMethods.define('radiology.getDepartmentStatistics', {
 });
 
 Meteor.ServerMethods.define('radiology.generateMonthlyMeasureReport', {
+  allow: 'clinician',
   description: 'Generate a monthly radiology-department MeasureReport for the given year and month',
   positionalParams: ['year', 'month'],
   schemaObject: {
@@ -1306,7 +1565,14 @@ Meteor.ServerMethods.define('radiology.generateMonthlyMeasureReport', {
     const periodEnd = new Date(year, month, 0, 23, 59, 59, 999);
 
     // Get current stats snapshot
-    const stats = await Meteor.callAsync('radiology.getDepartmentStatistics');
+    // Through the ServerMethods pipeline as the calling user: a nested
+    // Meteor.callAsync carries no user when the outer call arrived over /api/rpc.
+    const stats = await Meteor.ServerMethods.invoke('radiology.getDepartmentStatistics', {}, {
+      userId: context.userId,
+      role: context.role,
+      scopes: context.scopes || [],
+      ip: context.ip
+    });
 
     // Create MeasureReport
     const measureReport = {
@@ -1446,6 +1712,7 @@ Meteor.ServerMethods.define('radiology.generateMonthlyMeasureReport', {
 });
 
 Meteor.ServerMethods.define('radiology.getMonthlyHistory', {
+  allow: 'clinician',
   description: 'List the last N monthly radiology-department MeasureReports',
   // Was guard-less pre-migration; requireAuth now applies (default true) — it
   // reads department MeasureReports (aggregate summaries, no direct PHI).
@@ -1456,7 +1723,7 @@ Meteor.ServerMethods.define('radiology.getMonthlyHistory', {
   }
 }, async function(params, context){
     const months = get(params, 'months');
-    const limit = months || 6;
+    const limit = Number.isInteger(months) && months > 0 ? Math.min(months, 120) : 6;
 
     console.log(`[radiology.getMonthlyHistory] Fetching last ${limit} months`);
 
@@ -1476,6 +1743,7 @@ Meteor.ServerMethods.define('radiology.getMonthlyHistory', {
 });
 
 Meteor.ServerMethods.define('radiology.getEnrichedReadingWorklist', {
+  allow: 'clinician',
   description: 'List ImagingStudies enriched with order priority/reason and reading status for the radiologist worklist',
   phi: true
 }, async function(params, context){
@@ -1489,8 +1757,11 @@ Meteor.ServerMethods.define('radiology.getEnrichedReadingWorklist', {
       throw new Meteor.Error('collection-not-found', 'ImagingStudies collection not available');
     }
 
-    // Get all imaging studies
-    const studies = await ImagingStudies.find({}, {
+    const access = methodAccess();
+    const caller = await access.requireClinician(context, 'The reading worklist');
+
+    // Imaging studies for the patients this caller may reach
+    const studies = await ImagingStudies.find(access.patientScopedSelector(caller, undefined, {}), {
       sort: { started: -1 },
       limit: 200
     }).fetchAsync();
@@ -1549,6 +1820,14 @@ Meteor.ServerMethods.define('radiology.getEnrichedReadingWorklist', {
         _readingStatus: readingStatus,
         _reportStatus: reportStatus
       };
+    });
+
+    await access.audit(context, {
+      method: 'radiology.getEnrichedReadingWorklist',
+      action: 'read',
+      resourceType: 'ImagingStudy',
+      count: enriched.length,
+      description: 'Reading worklist listed'
     });
 
     return enriched;

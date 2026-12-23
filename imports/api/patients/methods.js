@@ -6,7 +6,8 @@ import { get } from 'lodash';
 import { Patients } from '../../lib/schemas/SimpleSchemas/Patients';
 import { DocumentReferences } from '../../lib/schemas/SimpleSchemas/DocumentReferences';
 import { resolvePatientForPhotoWrite } from './photoAccess.js';
-import { recordPatientCreator } from './patientOwnership.js';
+import { recordPatientCreator, patientWasCreatedFor } from './patientOwnership.js';
+import MethodAccess from '/server/rpc/methodAccess.js';
 import patientLinkRules from '/server/lib/patientLinkRules.js';
 import portraitHistoryModule from '../../../server/lib/portraitHistory.js';
 const { buildPortraitDocumentReference } = portraitHistoryModule;
@@ -187,6 +188,28 @@ Meteor.ServerMethods.define('patients.insert', {
   }
 });
 
+// The Patient record a caller may change, found by its Mongo _id alone
+// (CareCommons security assessment 2026-12-23, CC-2). A caller may change a
+// record when the record is in their own patient set, when it was created for
+// their account, or when they are a clinician / administrator. The last case
+// reaches other people's records, so the caller is told whether to audit it.
+async function resolvePatientForWrite(context, mongoId, what) {
+  MethodAccess.assertPlainId(mongoId, 'patient _id');
+  const caller = await MethodAccess.requireCaller(context);
+  const patient = await Patients.findOneAsync({ _id: mongoId });
+  if (!patient) {
+    return { caller: caller, patient: null, ownRecord: false };
+  }
+  const ownRecord = caller.memberPatientIds.includes(patient._id)
+    || (typeof patient.id === 'string' && caller.memberPatientIds.includes(patient.id))
+    || await patientWasCreatedFor(caller.userId, patient);
+  if (!ownRecord && !caller.fullAccess) {
+    context.log.warn('[' + what + '] refused: record is outside the caller\'s patient set'); // phi-audit: ok
+    throw new Meteor.Error('not-authorized', 'You do not have access to that patient record.');
+  }
+  return { caller: caller, patient: patient, ownRecord: ownRecord };
+}
+
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('patients.update', {
   description: 'Update an existing FHIR Patient record with sanitized demographic data',
@@ -198,8 +221,28 @@ Meteor.ServerMethods.define('patients.update', {
     required: ['selector', 'modifier']
   }
 }, async function(params, context) {
-  const selector = params.selector;
-  const modifier = params.modifier;
+  // The wire shape is unchanged ({ selector: { _id }, modifier: { $set } }),
+  // but neither part reaches Mongo as sent: the selector must name one record
+  // by its _id, and the only modifier is a $set, rebuilt below from a fixed
+  // list of demographic fields (CC-2; this method used to pass both through).
+  const selectorKeys = Object.keys(params.selector || {});
+  if (selectorKeys.length !== 1 || selectorKeys[0] !== '_id') {
+    throw new Meteor.Error('invalid-params', 'patients.update takes a selector of exactly { _id }.');
+  }
+  const modifierKeys = Object.keys(params.modifier || {});
+  if (modifierKeys.length !== 1 || modifierKeys[0] !== '$set'
+    || !params.modifier.$set || typeof params.modifier.$set !== 'object' || Array.isArray(params.modifier.$set)) {
+    throw new Meteor.Error('invalid-params', 'patients.update takes a modifier of exactly { $set: { ...fields } }.');
+  }
+  MethodAccess.assertNoOperators(params.modifier.$set, 'modifier.$set');
+
+  const target = await resolvePatientForWrite(context, params.selector._id, 'patients.update');
+  if (!target.patient) {
+    context.log.info('[patients.update] No patient with that _id; nothing updated'); // phi-audit: ok
+    return 0;
+  }
+  const selector = { _id: target.patient._id };
+  const modifier = { $set: params.modifier.$set };
 
   // If we're doing a $set operation, clean the data
   if (modifier.$set) {
@@ -271,6 +314,15 @@ Meteor.ServerMethods.define('patients.update', {
     log.phi('[patients.update] Updating with', modifier, { action: 'update' });
     const result = await Patients.updateAsync(selector, modifier);
     context.log.info('[patients.update] Updated patient', { result: result }); // phi-audit: ok
+    if (!target.ownRecord) {
+      await MethodAccess.audit(context, {
+        method: 'patients.update', action: 'update', roles: target.caller.roles,
+        patientId: target.patient._id, resourceType: 'Patient', resourceId: target.patient._id,
+        description: 'Demographics updated by a clinician or administrator'
+      });
+    } else {
+      context.log.debug('[patients.update] Own record; no cross-patient audit event'); // phi-audit: ok
+    }
     return result;
   } catch (error) {
     context.log.error('[patients.update] Error', { message: error.message }); // phi-audit: ok
@@ -377,11 +429,24 @@ Meteor.ServerMethods.define('patients.remove', {
     throw new Meteor.Error('not-allowed', 'Patient deletion is restricted in production mode');
   }
 
+  // Only a record the caller may reach (their own, one created for them, or
+  // any record for a clinician / administrator); every removal is audited.
+  const target = await resolvePatientForWrite(context, patientId, 'patients.remove');
+  if (!target.patient) {
+    context.log.info('[patients.remove] No patient with that _id; nothing removed'); // phi-audit: ok
+    return 0;
+  }
+
   try {
     // IMPORTANT: Use _id only for lookups per CLAUDE.md anti-pattern guidelines
     // Never use $or logic which can cause ID collisions
-    const result = await Patients.removeAsync({ _id: patientId });
+    const result = await Patients.removeAsync({ _id: target.patient._id });
     log.debug('[patients.remove] Removed patient with _id', { patientId, result });
+    await MethodAccess.audit(context, {
+      method: 'patients.remove', action: 'delete', roles: target.caller.roles,
+      patientId: target.patient._id, resourceType: 'Patient', resourceId: target.patient._id,
+      description: target.ownRecord ? 'Patient record removed by its own account' : 'Patient record removed by a clinician or administrator'
+    });
     return result;
   } catch (error) {
     context.log.error('[patients.remove] Error', { message: error.message }); // phi-audit: ok

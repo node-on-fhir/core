@@ -6,6 +6,7 @@
 // seeds/cleans a throwaway patient. Nothing here runs on a production boot.
 
 import { Meteor } from 'meteor/meteor';
+import { testFixturesEnabled } from '/server/rpc/testFixtureGate.js';
 import { Random } from 'meteor/random';
 import { get, set, unset } from 'lodash';
 import ServerMethods from '/imports/lib/ServerMethods.js';
@@ -22,7 +23,7 @@ let savedSettings = null;
 let failWith = '';
 let lastCall = null;
 
-if (Meteor.isDevelopment || process.env.TEST_RUN) {
+if (testFixturesEnabled()) {
   ServerMethods.define('rpcTest.imageGenerationFixture', {
     description: 'Install/remove a fake image provider and seed/clean a test patient (dev/test fixture).',
     requireAuth: true,

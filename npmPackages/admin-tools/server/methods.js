@@ -3,6 +3,7 @@
 import { Meteor } from 'meteor/meteor';
 import { check, Match } from 'meteor/check';
 import { get } from 'lodash';
+import { methodAccess } from './methodAccess.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('methods') : console);
 
@@ -28,10 +29,43 @@ const FHIR_RESOURCE_TYPES = [
 // admin dashboard is operator-facing). They are database-admin / destructive
 // (dropCollection) operations, so requireAuth now defaults to true (behavior
 // change noted: previously callable without login). The checkXSetting methods
-// stay requireAuth:false — lightweight settings probes consumed by the gated
-// pages before auth resolves, matching the settings-gated-feature pattern.
+// were requireAuth:false (see below for what they are now).
+//
+// CareCommons security assessment 2026-12-23 (NF-5): requireAuth alone let any
+// signed-in account (a self-registered patient included) read and empty any
+// collection. Every method here is now `allow: 'admin'` (admin / sysadmin),
+// enforced by the pipeline before the handler runs. The three checkXSetting
+// probes return one boolean each and are `allow: 'authenticated'`: the pages
+// that call them sit behind sign-in, and Meteor.rpc sends the stored login
+// token on mount, so nothing here needs to be public.
+
+// Run another registered method as the calling user, through the full
+// ServerMethods pipeline (sign-in, the target's own `allow`, param validation,
+// PHI audit). Meteor.callAsync is not used: nested inside a handler it inherits
+// the caller's userId only when the outer call arrived over DDP; when the outer
+// call arrived over /api/rpc there is no DDP invocation to inherit from, so the
+// target runs with userId null and no connection (inProcess). Neither is a
+// dependable way to carry the caller's identity, so the identity is passed
+// explicitly. A name that is not in the ServerMethods registry is refused.
+async function invokeAsCaller(methodName, methodParams, context) {
+  if (typeof methodName !== 'string' || methodName.length === 0 || methodName.length > 200) {
+    throw new Meteor.Error('invalid-params', 'methodName must be a plain string.');
+  }
+  const entry = Meteor.ServerMethods.get(methodName);
+  if (!entry) {
+    throw new Meteor.Error('not-found', 'Method ' + methodName + ' is not defined');
+  }
+  return await Meteor.ServerMethods.invoke(methodName, methodParams || {}, {
+    userId: context.userId,
+    role: context.role,
+    scopes: context.scopes || [],
+    ip: context.ip,
+    userAgent: context.userAgent
+  });
+}
 
 Meteor.ServerMethods.define('adminTools.getCollectionStats', {
+  allow: 'admin',
   description: 'Get document counts and FHIR flags for all registered collections'
 }, async function(params, context) {
     const stats = [];
@@ -86,6 +120,8 @@ Meteor.ServerMethods.define('adminTools.getCollectionStats', {
  * Get sample documents from a collection
  */
 Meteor.ServerMethods.define('adminTools.getCollectionDocuments', {
+  allow: 'admin',
+  phi: true,
   description: 'Fetch sample documents from a named collection',
   positionalParams: ['collectionName', 'options'],
   schemaObject: {
@@ -104,15 +140,18 @@ Meteor.ServerMethods.define('adminTools.getCollectionDocuments', {
     const options = params.options;
 
     const collections = global.Collections || Meteor.Collections || {};
-    const collection = collections[collectionName];
+    const collection = Object.prototype.hasOwnProperty.call(collections, collectionName) ? collections[collectionName] : null;
 
     if (!collection) {
       throw new Meteor.Error('collection-not-found', 'Collection not found: ' + collectionName);
     }
 
+    // Clamp what the client asked for; never hand client options to Mongo.
+    const requestedLimit = Number(get(options, 'limit', 5));
+    const requestedSkip = Number(get(options, 'skip', 0));
     const queryOptions = {
-      limit: get(options, 'limit', 5),
-      skip: get(options, 'skip', 0),
+      limit: Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 5,
+      skip: Number.isInteger(requestedSkip) && requestedSkip > 0 ? requestedSkip : 0,
       sort: { _id: -1 }  // Most recent first
     };
 
@@ -127,6 +166,13 @@ Meteor.ServerMethods.define('adminTools.getCollectionDocuments', {
       }
 
       context.log.info('Returning documents', { count: documents.length, collectionName });
+      await methodAccess().audit(context, {
+        method: 'adminTools.getCollectionDocuments',
+        action: 'read',
+        resourceType: collectionName,
+        count: documents.length,
+        description: 'Administrator read raw documents from ' + collectionName
+      });
       return documents;
     } catch (error) {
       context.log.error('getCollectionDocuments error', { message: error.message });
@@ -135,12 +181,13 @@ Meteor.ServerMethods.define('adminTools.getCollectionDocuments', {
 });
 
 /**
- * Get server-side session/connection info. Public: read-only diagnostic that
- * intentionally works pre-login (reports whether a user is attached).
+ * Get server-side session/connection info. Administrator-only diagnostic: it
+ * returns the request headers the server saw, and nothing in the client calls
+ * it before sign-in.
  */
 Meteor.ServerMethods.define('adminTools.getConnectionInfo', {
-  description: 'Report the caller server-side connection and session info',
-  requireAuth: false
+  allow: 'admin',
+  description: 'Report the caller server-side connection and session info'
 }, function(params, context) {
     return {
       connectionId: context.connection ? context.connection.id : null,
@@ -154,6 +201,7 @@ Meteor.ServerMethods.define('adminTools.getConnectionInfo', {
  * Drop all documents from a collection (destructive)
  */
 Meteor.ServerMethods.define('adminTools.dropCollection', {
+  allow: 'admin',
   description: 'Remove every document from a named collection',
   positionalParams: ['collectionName'],
   schemaObject: {
@@ -165,7 +213,7 @@ Meteor.ServerMethods.define('adminTools.dropCollection', {
     const collectionName = params.collectionName;
 
     const collections = global.Collections || Meteor.Collections || {};
-    const collection = collections[collectionName];
+    const collection = Object.prototype.hasOwnProperty.call(collections, collectionName) ? collections[collectionName] : null;
 
     if (!collection) {
       throw new Meteor.Error('collection-not-found', 'Collection not found: ' + collectionName);
@@ -190,6 +238,13 @@ Meteor.ServerMethods.define('adminTools.dropCollection', {
       }
 
       context.log.info('Dropped documents', { count: countBefore, collectionName });
+      await methodAccess().audit(context, {
+        method: 'adminTools.dropCollection',
+        action: 'delete',
+        resourceType: collectionName,
+        count: countBefore,
+        description: 'Administrator removed every document from ' + collectionName
+      });
 
       return {
         success: true,
@@ -198,6 +253,13 @@ Meteor.ServerMethods.define('adminTools.dropCollection', {
       };
     } catch (error) {
       context.log.error('dropCollection error', { message: error.message });
+      await methodAccess().audit(context, {
+        method: 'adminTools.dropCollection',
+        action: 'delete',
+        resourceType: collectionName,
+        success: false,
+        description: 'Removing every document from ' + collectionName + ' failed'
+      });
       throw new Meteor.Error('drop-error', 'Error dropping collection: ' + error.message);
     }
 });
@@ -207,6 +269,7 @@ Meteor.ServerMethods.define('adminTools.dropCollection', {
  * own admin methods that can be called generically.
  */
 Meteor.ServerMethods.define('adminTools.executeMethod', {
+  allow: 'admin',
   description: 'Invoke another registered admin method by name',
   positionalParams: ['methodName', 'params'],
   schemaObject: {
@@ -220,9 +283,18 @@ Meteor.ServerMethods.define('adminTools.executeMethod', {
 
     context.log.info('Executing method', { methodName });
 
+    // Recorded before the target runs, so an attempt is on the trail even when
+    // the target refuses or fails. Method name only, never the params.
+    await methodAccess().audit(context, {
+      method: 'adminTools.executeMethod',
+      action: 'execute',
+      description: 'Administrator ran ' + String(methodName).slice(0, 200) + ' from the database admin page'
+    });
+
     try {
-      // Use Meteor's internal method invocation
-      const result = await Meteor.callAsync(methodName, methodParams || {});
+      // The target runs as the calling user through the normal pipeline, so its
+      // own access rule still applies (see invokeAsCaller above).
+      const result = await invokeAsCaller(methodName, methodParams, context);
 
       context.log.info('Method completed', { methodName });
 
@@ -233,6 +305,10 @@ Meteor.ServerMethods.define('adminTools.executeMethod', {
       };
     } catch (error) {
       context.log.error('executeMethod error', { methodName, message: error.message });
+      // A refusal by the target's own gate stays a refusal for the caller.
+      if (error && (error.error === 'not-authorized' || error.error === 'not-found' || error.error === 'invalid-params')) {
+        throw error;
+      }
       throw new Meteor.Error('method-error', 'Error executing method: ' + error.message);
     }
 });
@@ -242,6 +318,7 @@ Meteor.ServerMethods.define('adminTools.executeMethod', {
  * override with specific implementations.
  */
 Meteor.ServerMethods.define('adminTools.initializeCollection', {
+  allow: 'admin',
   description: 'Run the resource-specific initializer for a named collection',
   positionalParams: ['collectionName'],
   schemaObject: {
@@ -253,7 +330,7 @@ Meteor.ServerMethods.define('adminTools.initializeCollection', {
     const collectionName = params.collectionName;
 
     const collections = global.Collections || Meteor.Collections || {};
-    const collection = collections[collectionName];
+    const collection = Object.prototype.hasOwnProperty.call(collections, collectionName) ? collections[collectionName] : null;
 
     if (!collection) {
       throw new Meteor.Error('collection-not-found', 'Collection not found: ' + collectionName);
@@ -264,8 +341,14 @@ Meteor.ServerMethods.define('adminTools.initializeCollection', {
 
     try {
       // Try to call the specific initializer if it exists
-      const result = await Meteor.callAsync(specificMethodName);
+      const result = await invokeAsCaller(specificMethodName, {}, context);
       context.log.info('Called initializer', { specificMethodName });
+      await methodAccess().audit(context, {
+        method: 'adminTools.initializeCollection',
+        action: 'execute',
+        resourceType: collectionName,
+        description: 'Administrator ran ' + specificMethodName
+      });
       return {
         success: true,
         collection: collectionName,
@@ -274,7 +357,7 @@ Meteor.ServerMethods.define('adminTools.initializeCollection', {
       };
     } catch (error) {
       // If specific method doesn't exist, return info
-      if (error.error === 404 || error.message.includes('not found')) {
+      if (error.error === 404 || error.error === 'not-found' || String(error.message || '').includes('not found')) {
         context.log.info('No specific initializer', { collectionName });
         return {
           success: false,
@@ -288,11 +371,11 @@ Meteor.ServerMethods.define('adminTools.initializeCollection', {
 
 /**
  * Check whether patient archival is allowed via server-side private settings.
- * Public: lightweight settings probe consumed by the gated page before auth.
+ * Any signed-in account: returns one boolean, nothing else.
  */
 Meteor.ServerMethods.define('adminTools.checkArchivalSetting', {
   description: 'Report whether patient archival is enabled in server settings',
-  requireAuth: false
+  allow: 'authenticated'
 }, async function() {
     const allowArchival = get(Meteor, 'settings.private.allowPatientArchival', false);
     log.debug('adminTools.checkArchivalSetting allowPatientArchival', { allowArchival });
@@ -301,11 +384,11 @@ Meteor.ServerMethods.define('adminTools.checkArchivalSetting', {
 
 /**
  * Check whether patient renaming is allowed via server-side private settings.
- * Public: lightweight settings probe consumed by the gated page before auth.
+ * Any signed-in account: returns one boolean, nothing else.
  */
 Meteor.ServerMethods.define('adminTools.checkRenameSetting', {
   description: 'Report whether patient renaming is enabled in server settings',
-  requireAuth: false
+  allow: 'authenticated'
 }, async function() {
     const allowRename = get(Meteor, 'settings.private.allowPatientRename', false);
     log.debug('adminTools.checkRenameSetting allowPatientRename', { allowRename });
@@ -314,11 +397,11 @@ Meteor.ServerMethods.define('adminTools.checkRenameSetting', {
 
 /**
  * Check whether patient anonymization is allowed via server-side private settings.
- * Public: lightweight settings probe consumed by the gated page before auth.
+ * Any signed-in account: returns one boolean, nothing else.
  */
 Meteor.ServerMethods.define('adminTools.checkAnonymizationSetting', {
   description: 'Report whether patient anonymization is enabled in server settings',
-  requireAuth: false
+  allow: 'authenticated'
 }, async function() {
     const allowAnonymization = get(Meteor, 'settings.private.allowPatientAnonymization', false);
     log.debug('adminTools.checkAnonymizationSetting allowPatientAnonymization', { allowAnonymization });

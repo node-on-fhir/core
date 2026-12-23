@@ -3,8 +3,27 @@ import { Meteor } from 'meteor/meteor';
 import { check, Match } from 'meteor/check';
 import { Random } from 'meteor/random';
 import { get, set } from 'lodash';
-import { HTTP } from '../lib/httpClient';
+import { fetch } from 'meteor/fetch';
+import { promises as dnsPromises } from 'dns';
 import { resolveBundleReferences } from '../lib/BundleReferenceResolver.js';
+import importWriteRules from '../lib/importWriteRules.js';
+import {
+  methodAccess,
+  describeImporter,
+  noteImporterCreatedPatient,
+  dropUnreachablePatientLinks,
+  mayCreateRecord,
+  mayUpdateRecord,
+  mayWriteResourceType,
+  assertImportRunIsCallers
+} from './importAccess.js';
+
+const log = (Meteor.Logger ? Meteor.Logger.for('data-importer') : console);
+
+// Settings path (under Meteor.settings.private) that switches on relaying an
+// import to an endpoint the caller typed. Outside production it is on unless
+// set to false; in a production deployment it is off unless set to true.
+const RELAY_SETTING = 'dataImporter.allowRelay';
 
 const MongoInternals = Package['mongo'].MongoInternals;
 
@@ -123,7 +142,7 @@ function isSameContent(a, b) {
  *
  * @param {object} imagingStudy - The ImagingStudy FHIR resource
  */
-async function linkGridFSFilesToImagingStudy(imagingStudy) {
+async function linkGridFSFilesToImagingStudy(imagingStudy, importer) {
   try {
     const db = MongoInternals.defaultRemoteCollectionDriver().mongo.db;
     const dicomFiles = db.collection('dicom.files');
@@ -145,8 +164,15 @@ async function linkGridFSFilesToImagingStudy(imagingStudy) {
               // keep as string if not a valid ObjectId hex
             }
 
+            // Same _id in its two stored forms (ObjectId or string).
+            const fileSelector = { $or: [{ _id: fileId }, { _id: ext.valueString }] };
+            if (!get(importer, 'privileged')) {
+              // A non-clinician's import may claim an unlinked file, never
+              // re-point a file that already belongs to another study.
+              fileSelector['metadata.imagingStudyId'] = { $in: [null, imagingStudy._id] };
+            }
             const result = await dicomFiles.updateOne(
-              { $or: [{ _id: fileId }, { _id: ext.valueString }] },
+              fileSelector,
               { $set: { 'metadata.imagingStudyId': imagingStudy._id } }
             );
 
@@ -198,7 +224,14 @@ function noteCreatedPatient(results, resource) {
   }
 }
 
-async function insertToLocalDb(bundle, results, options) {
+// Count a record the caller's import was not allowed to write, and say why
+// without echoing any of its content.
+function noteRefused(results, resource, reason) {
+  results.refused = (results.refused || 0) + 1;
+  results.errors.push(`${resource.resourceType}/${resource._id || resource.id || '(no id)'}: not imported, ${reason}`);
+}
+
+async function insertToLocalDb(bundle, results, options, importer) {
   const Collections = global.Collections;
   const honorVersioning = get(options, 'honorVersioning', true) !== false;
 
@@ -252,11 +285,22 @@ async function insertToLocalDb(bundle, results, options) {
       continue;
     }
 
+    // The client chooses resourceType: it must be a plain type name that maps
+    // to a registered FHIR collection (never a prototype key or a non-FHIR one).
+    if (typeof resource.resourceType !== 'string' || !/^[A-Z][A-Za-z]{1,63}$/.test(resource.resourceType)) {
+      results.errors.push('Entry skipped: resourceType is not a FHIR resource type name');
+      continue;
+    }
     const collectionName = pluralizeResourceName(resource.resourceType);
-    const collection = Collections[collectionName];
+    const collection = Object.prototype.hasOwnProperty.call(Collections, collectionName) ? Collections[collectionName] : null;
 
-    if (!collection) {
+    if (!collection || typeof collection.insertAsync !== 'function') {
       results.errors.push(`Collection not found: ${collectionName}`);
+      continue;
+    }
+    const typeDecision = mayWriteResourceType(importer, resource.resourceType);
+    if (!typeDecision.allowed) {
+      noteRefused(results, resource, typeDecision.reason);
       continue;
     }
 
@@ -273,6 +317,24 @@ async function insertToLocalDb(bundle, results, options) {
       // Ensure _id is set
       if (!resource._id && resource.id) {
         resource._id = resource.id;
+      }
+
+      // The document becomes a Mongo insert or `$set`: no operator keys, no
+      // dotted top-level keys (checked after the legacy-id normalization above,
+      // which is the one place an operator-shaped key is expected).
+      const unsafeKey = importWriteRules.findUnsafeKey(resource);
+      if (unsafeKey) {
+        noteRefused(results, resource, 'it contains the key "' + String(unsafeKey).slice(0, 60) + '", which cannot be stored');
+        continue;
+      }
+
+      // An imported Patient.link is an access grant (the patient-set resolver
+      // follows it); a non-clinician's import keeps only links to their own records.
+      if (resource.resourceType === 'Patient') {
+        const droppedLinks = await dropUnreachablePatientLinks(importer, resource);
+        if (droppedLinks > 0) {
+          results.errors.push(`Patient/${resource._id || resource.id}: ${droppedLinks} link(s) to patient records you do not have access to were not imported`);
+        }
       }
 
       // Import-run provenance: stamp run + content-type tags (idempotent).
@@ -299,6 +361,19 @@ async function insertToLocalDb(bundle, results, options) {
             results.updated++;
             console.log(`[insertBundleIntoWarehouse] No change for ${resource.resourceType}/${resource.id} (v${get(latest, 'meta.versionId', '1')})`);
           } else {
+            // A new version supersedes the stored record: every stored version
+            // must be one this caller may change.
+            let versionDecision = { allowed: true };
+            for (const storedVersion of existingVersions) {
+              versionDecision = await mayUpdateRecord(importer, storedVersion, resource);
+              if (!versionDecision.allowed) {
+                break;
+              }
+            }
+            if (!versionDecision.allowed) {
+              noteRefused(results, resource, versionDecision.reason);
+              continue;
+            }
             const maxVersion = existingVersions.reduce(function(max, r) {
               return Math.max(max, parseInt(get(r, 'meta.versionId', '1'), 10) || 1);
             }, 0);
@@ -310,9 +385,15 @@ async function insertToLocalDb(bundle, results, options) {
             console.log(`[insertBundleIntoWarehouse] Inserted version ${maxVersion + 1} of ${resource.resourceType}/${resource.id}`);
           }
         } else {
+          const createDecision = await mayCreateRecord(importer, resource);
+          if (!createDecision.allowed) {
+            noteRefused(results, resource, createDecision.reason);
+            continue;
+          }
           if (!get(resource, 'meta.versionId')) set(resource, 'meta.versionId', '1');
           await collection.insertAsync(resource);
           noteCreatedPatient(results, resource);
+          noteImporterCreatedPatient(importer, resource);
           results.inserted++;
           console.log(`[insertBundleIntoWarehouse] Inserted ${resource.resourceType}/${resource.id} (v1)`);
         }
@@ -321,10 +402,28 @@ async function insertToLocalDb(bundle, results, options) {
         const existing = await collection.findOneAsync({ _id: resource._id });
 
         if (existing) {
-          await collection.updateAsync({ _id: resource._id }, { $set: resource });
-          results.updated++;
-          console.log(`[insertBundleIntoWarehouse] Updated ${resource.resourceType}/${resource._id}`);
+          // The _id came from the uploaded file. Overwrite only a record this
+          // caller may change; an identical copy is left alone either way.
+          const updateDecision = await mayUpdateRecord(importer, existing, resource);
+          if (!updateDecision.allowed) {
+            if (isSameContent(existing, resource)) {
+              results.updated++;
+              console.log(`[insertBundleIntoWarehouse] No change for ${resource.resourceType}/${resource._id}`);
+            } else {
+              noteRefused(results, resource, updateDecision.reason);
+              continue;
+            }
+          } else {
+            await collection.updateAsync({ _id: resource._id }, { $set: resource });
+            results.updated++;
+            console.log(`[insertBundleIntoWarehouse] Updated ${resource.resourceType}/${resource._id}`);
+          }
         } else {
+          const createDecision = await mayCreateRecord(importer, resource);
+          if (!createDecision.allowed) {
+            noteRefused(results, resource, createDecision.reason);
+            continue;
+          }
           // Content-duplicate probe (core dedup engine, feature-detected):
           // a re-export that minted NEW ids for identical content must not
           // duplicate the record. Same-patient candidates only; degrades to a
@@ -342,6 +441,7 @@ async function insertToLocalDb(bundle, results, options) {
           }
           await collection.insertAsync(resource);
           noteCreatedPatient(results, resource);
+          noteImporterCreatedPatient(importer, resource);
           results.inserted++;
           console.log(`[insertBundleIntoWarehouse] Inserted ${resource.resourceType}/${resource._id}`);
         }
@@ -353,7 +453,7 @@ async function insertToLocalDb(bundle, results, options) {
 
       // Link GridFS files to the ImagingStudy
       if (resource.resourceType === 'ImagingStudy') {
-        await linkGridFSFilesToImagingStudy(resource);
+        await linkGridFSFilesToImagingStudy(resource, importer);
       }
 
     } catch (error) {
@@ -367,15 +467,95 @@ async function insertToLocalDb(bundle, results, options) {
   return results;
 }
 
-async function insertViaRelay(bundle, options, results) {
-  const relayEndpoint = options.relayEndpoint ||
-    get(Meteor, 'settings.public.interfaces.fhirRelay.channel.endpoint');
+// Where a relay is going and how it may be sent.
+//   callerSupplied: the endpoint came from the call (options.relayEndpoint)
+//                   rather than from the operator's settings file.
+// Throws when the relay may not run. Returns { endpoint, origin, callerSupplied, guarded }.
+async function resolveRelayTarget(options, context) {
+  const access = methodAccess();
 
-  if (!relayEndpoint) {
+  // Sending records to another server is clinician / administrator work.
+  await access.requireClinician(context, 'Relaying an import to another server');
+
+  const suppliedEndpoint = get(options, 'relayEndpoint');
+  const callerSupplied = typeof suppliedEndpoint === 'string' && suppliedEndpoint.length > 0;
+  const endpoint = callerSupplied
+    ? suppliedEndpoint
+    : get(Meteor, 'settings.public.interfaces.fhirRelay.channel.endpoint');
+
+  if (!endpoint) {
     throw new Meteor.Error('no-endpoint', 'No fhirRelay endpoint configured in settings');
   }
 
-  console.log('[insertBundleIntoWarehouse] Relay endpoint:', relayEndpoint);
+  // Relaying to an endpoint the caller typed is how connectathon and
+  // production exchanges run, so it is on in every deployment unless the
+  // operator switches it off (settings.private.dataImporter.allowRelay: false).
+  // What controls it is the clinician gate above, the address checks below
+  // (public addresses only in production) and the audit event.
+  // The endpoint in the operator's own settings file is never switched off.
+  if (callerSupplied && get(Meteor, 'settings.private.' + RELAY_SETTING) === false) {
+    log.warn('relay to a caller-supplied endpoint refused: switched off in settings');
+    throw new Meteor.Error('feature-disabled',
+      'Relaying an import to another server is switched off. Remove Meteor.settings.private.' + RELAY_SETTING + ' (or set it to true) to enable it.');
+  }
+
+  const target = importWriteRules.checkRelayTarget(endpoint);
+  if (!target.ok) {
+    log.warn('relay refused', { reason: target.reason });
+    throw new Meteor.Error('unsafe-url', 'The server will not relay to that address (' + target.reason + ').');
+  }
+
+  // A hostname that resolves to a metadata address is refused as well.
+  let addresses = [];
+  try {
+    addresses = await dnsPromises.lookup(target.hostname, { all: true });
+  } catch (lookupError) {
+    // Not resolvable from here: nothing to check, and the request below will
+    // fail with the real network error.
+    log.debug('relay hostname did not resolve', { message: lookupError.message });
+  }
+  const metadataAddress = addresses.find(function(entry) {
+    return importWriteRules.isMetadataAddress(get(entry, 'address'));
+  });
+  if (metadataAddress) {
+    log.warn('relay refused', { reason: 'hostname resolves to a cloud metadata address' });
+    throw new Meteor.Error('unsafe-url', 'The server will not relay to that address (it resolves to a cloud metadata address).');
+  }
+
+  // In a production deployment a caller-typed endpoint also goes through the
+  // host's SSRF guard (public addresses only, every redirect hop checked;
+  // settings.private.fhir.allowPrivateOutboundUrls is ignored in production).
+  // Outside production, loopback and private targets stay reachable so a
+  // developer can relay to a server on their own machine.
+  const guarded = callerSupplied && access.isProductionDeployment() === true;
+
+  return { endpoint: endpoint, origin: target.origin, callerSupplied: callerSupplied, guarded: guarded };
+}
+
+async function sendToRelay(method, url, resource, relayTarget) {
+  const init = {
+    method: method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(resource)
+  };
+  let response;
+  if (relayTarget.guarded) {
+    response = await methodAccess().safeFetch(url, init, 'data-importer relay');
+  } else {
+    // Redirects are not followed: a redirect is how a harmless-looking
+    // endpoint points the request somewhere else.
+    init.redirect = 'manual';
+    response = await fetch(url, init);
+  }
+  if (!response.ok) {
+    throw new Error('HTTP ' + method + ' failed [' + response.status + ']');
+  }
+}
+
+async function insertViaRelay(bundle, options, results, relayTarget) {
+  const relayEndpoint = relayTarget.endpoint;
+
+  log.info('Relaying import', { destination: relayTarget.origin, callerSupplied: relayTarget.callerSupplied });
 
   for (const entry of bundle.entry) {
     const resource = get(entry, 'resource');
@@ -387,18 +567,24 @@ async function insertViaRelay(bundle, options, results) {
       continue;
     }
 
+    // resourceType and id become path segments of the request.
+    if (typeof resource.resourceType !== 'string' || !/^[A-Z][A-Za-z]{1,63}$/.test(resource.resourceType)) {
+      results.errors.push('Entry skipped: resourceType is not a FHIR resource type name');
+      continue;
+    }
+
     try {
       let url = relayEndpoint.replace(/\/$/, ''); // Remove trailing slash
 
       if (resource.id) {
         // PUT to update/create with specific ID
-        url = `${url}/${resource.resourceType}/${resource.id}`;
-        HTTP.put(url, { data: resource });
+        url = `${url}/${resource.resourceType}/${encodeURIComponent(String(resource.id))}`;
+        await sendToRelay('PUT', url, resource, relayTarget);
         results.updated++;
       } else {
         // POST to create new
         url = `${url}/${resource.resourceType}`;
-        HTTP.post(url, { data: resource });
+        await sendToRelay('POST', url, resource, relayTarget);
         results.inserted++;
       }
 
@@ -406,7 +592,7 @@ async function insertViaRelay(bundle, options, results) {
         (results.resourceTypes[resource.resourceType] || 0) + 1;
 
     } catch (error) {
-      const errorMsg = `${resource.resourceType}: ${error.message}`;
+      const errorMsg = `${resource.resourceType}: ${error.reason || error.message}`;
       results.errors.push(errorMsg);
       console.error('[insertBundleIntoWarehouse] Relay error:', errorMsg);
     }
@@ -424,7 +610,15 @@ async function insertViaRelay(bundle, options, results) {
 // alias. positionalParams preserve the (bundleData, options) legacy order.
 // phi:true — inserts patient clinical bundles. Uses the global
 // Meteor.ServerMethods per the npmPackages exemplar.
+//
+// Access (CareCommons security assessment 2026-12-23, NF-6): any signed-in
+// account may import, because people import their own records from
+// /import-data. What a non-clinician's import may write is decided per record
+// in server/importAccess.js; relay mode is limited to clinicians and
+// administrators (resolveRelayTarget above). Every call leaves an audit event
+// carrying counts, never content.
 Meteor.ServerMethods.define('dataImporter.insertBundleIntoWarehouse', {
+  allow: 'authenticated',
   description: 'Insert a FHIR Bundle into the local warehouse or relay it to an external FHIR server',
   aliases: ['insertBundleIntoWarehouse'],
   phi: true,
@@ -476,14 +670,22 @@ Meteor.ServerMethods.define('dataImporter.insertBundleIntoWarehouse', {
       skippedDuplicates: 0,
       errors: [],
       resourceTypes: {},
+      // Records this caller's import was not allowed to write (see errors).
+      refused: 0,
       // Patient resources this call created (relaxed-creation provenance,
       // design v2 §B); folded into ImportRuns.createdPatientIds via $addToSet.
       createdPatientIds: []
     };
 
-    if (bundle.resourceType !== 'Bundle' || !Array.isArray(bundle.entry)) {
+    if (!bundle || typeof bundle !== 'object' || bundle.resourceType !== 'Bundle' || !Array.isArray(bundle.entry)) {
       throw new Meteor.Error('invalid-bundle', 'Expected FHIR Bundle with entry array');
     }
+
+    const access = methodAccess();
+    const importer = await describeImporter(context);
+
+    // Decide whether the relay may run before anything is stamped or recorded.
+    const relayTarget = mode === 'relay' ? await resolveRelayTarget(options, context) : null;
 
     // Safety net for raw self-contained (document) bundles that reach the
     // server with entry.fullUrl intact: rewrite intra-bundle urn:uuid/fullUrl
@@ -500,6 +702,9 @@ Meteor.ServerMethods.define('dataImporter.insertBundleIntoWarehouse', {
     if (!options.importRunId) {
       options.importRunId = Random.id();
       console.log('[insertBundleIntoWarehouse] Minted import run id:', options.importRunId);
+    } else {
+      // A run record says who its new Patient records were created for.
+      await assertImportRunIsCallers(importer, options.importRunId);
     }
     results.importRunId = options.importRunId;
 
@@ -509,13 +714,50 @@ Meteor.ServerMethods.define('dataImporter.insertBundleIntoWarehouse', {
       for (const entry of bundle.entry) {
         stampImportRunTags(get(entry, 'resource'), options);
       }
-      const relayResults = await insertViaRelay(bundle, options, results);
+      // Recorded before the first request leaves, so the attempt is on the
+      // trail even if the relay fails part-way.
+      await access.audit(context, {
+        method: 'dataImporter.insertBundleIntoWarehouse',
+        action: 'execute',
+        resourceType: 'Bundle',
+        count: bundle.entry.length,
+        destination: relayTarget.endpoint,
+        description: 'Relayed an import to another server (run ' + String(options.importRunId).slice(0, 64)
+          + (relayTarget.callerSupplied ? ', endpoint supplied by the caller)' : ', endpoint from settings)')
+      });
+      const relayResults = await insertViaRelay(bundle, options, results, relayTarget);
       await recordImportRunResults(options, relayResults, context.userId);
       return relayResults;
     } else {
       // Insert directly to local MongoDB
-      const localResults = await insertToLocalDb(bundle, results, options);
+      const localResults = await insertToLocalDb(bundle, results, options, importer);
       await recordImportRunResults(options, localResults, context.userId);
+      await access.audit(context, {
+        method: 'dataImporter.insertBundleIntoWarehouse',
+        action: 'create',
+        resourceType: 'Bundle',
+        count: localResults.inserted + localResults.updated,
+        success: !(localResults.refused > 0),
+        description: 'Import run ' + String(options.importRunId).slice(0, 64) + ': '
+          + localResults.inserted + ' inserted, ' + localResults.updated + ' updated, '
+          + (localResults.refused || 0) + ' refused, ' + localResults.errors.length + ' errors'
+      });
       return localResults;
     }
+});
+
+// Whether relaying to a caller-typed endpoint is available on this server, so
+// a page can say why the control is disabled before anyone clicks it
+// (.claude/rules/meteor/settings-gated-features.md). One boolean and the name
+// of the setting; nothing else.
+Meteor.ServerMethods.define('dataImporter.checkRelaySetting', {
+  allow: 'authenticated',
+  description: 'Report whether relaying an import to a caller-supplied endpoint is enabled on this server'
+}, async function(params, context){
+    const caller = await methodAccess().resolveCaller(context);
+    return {
+      allowRelay: get(Meteor, 'settings.private.' + RELAY_SETTING) !== false,
+      permitted: Boolean(caller && (caller.isClinician || caller.isAdministrator)),
+      setting: 'Meteor.settings.private.' + RELAY_SETTING
+    };
 });

@@ -4,11 +4,14 @@
 // The guideline math lives in ../lib/screeningGuidelines.js (pure, unit-tested);
 // this method owns what the lib cannot: resolving the patient, loading their
 // candidate Procedures/Immunizations/Observations/DiagnosticReports, and
-// returning the evaluated screenings. Read-only — no gate needed beyond auth.
+// returning the evaluated screenings. Read-only. A patient may evaluate their
+// OWN record and a clinician any patient they can reach (requirePatientAccess);
+// each evaluation of a patient's record is audited.
 
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 import { evaluateScreenings } from '../lib/screeningGuidelines.js';
+import { methodAccess, barePatientId } from './methodAccess.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('quality-measures') : console);
 
@@ -18,6 +21,7 @@ const PER_COLLECTION_LIMIT = 2000;
 Meteor.ServerMethods.define('qualityMeasures.findCareGaps', {
   description: 'Evaluate preventive-screening guidelines (guideline-interval table, not CQL) for a patient and report gaps',
   requireAuth: true,
+  allow: 'authenticated',
   phi: true,
   schemaObject: {
     type: 'object',
@@ -27,7 +31,9 @@ Meteor.ServerMethods.define('qualityMeasures.findCareGaps', {
     required: ['patientId']
   }
 }, async function(params, context) {
-  const patientId = get(params, 'patientId');
+  const access = methodAccess();
+  const patientId = barePatientId(get(params, 'patientId'));
+  await access.requirePatientAccess(context, patientId);
   const Patients = get(global, 'Collections.Patients');
   if (!Patients) {
     throw new Meteor.Error('collections-unavailable', 'Patients collection is not registered');
@@ -40,7 +46,7 @@ Meteor.ServerMethods.define('qualityMeasures.findCareGaps', {
     patient = await Patients.findOneAsync({ id: patientId });
   }
   if (!patient) {
-    throw new Meteor.Error('not-found', 'Patient not found: ' + patientId);
+    throw new Meteor.Error('not-found', 'Patient not found');
   }
 
   // References may point at either the FHIR id or the Mongo _id depending on
@@ -71,8 +77,17 @@ Meteor.ServerMethods.define('qualityMeasures.findCareGaps', {
   const screenings = evaluateScreenings(patient, resources, {});
   const gaps = screenings.filter(function(entry) { return entry.status !== 'current'; });
 
-  context.log.info('Care-gap evaluation complete', {
+  await access.audit(context, {
+    method: 'qualityMeasures.findCareGaps',
+    action: 'read',
     patientId: patientId,
+    resourceType: 'Patient',
+    resourceId: patient._id,
+    count: resources.length,
+    description: 'Procedures, immunizations, observations and diagnostic reports read to evaluate preventive-care gaps'
+  });
+
+  context.log.info('Care-gap evaluation complete', {
     resourcesScanned: resources.length,
     applicableGuidelines: screenings.length,
     gaps: gaps.length

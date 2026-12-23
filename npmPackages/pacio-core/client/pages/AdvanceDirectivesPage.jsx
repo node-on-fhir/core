@@ -177,13 +177,31 @@ function AdvancedDirectivesPage(props) {
   const [openDnrOrderPrompt, setOpenDnrOrderPrompt] = useState(false);
   const [creatingDnrOrder, setCreatingDnrOrder] = useState(false);
 
-  const dnrOrderRoles = get(Meteor, 'settings.public.pacio.dnrOrderRoles', ['practitioner', 'admin']);
+  // Mirrors the server gate on pacio.createDnrOrder (which is the real guard):
+  // clinicians and administrators, or the roles a deployment names in
+  // settings.public.pacio.dnrOrderRoles. Roles are read from the account's
+  // own `roles` array first (that is the store the server decides against);
+  // the alanning:roles lookup is kept for accounts that only have that.
+  const configuredDnrOrderRoles = get(Meteor, 'settings.public.pacio.dnrOrderRoles');
+  const dnrOrderRoles = (Array.isArray(configuredDnrOrderRoles) && configuredDnrOrderRoles.length > 0)
+    ? configuredDnrOrderRoles.concat(['admin', 'sysadmin'])
+    : ['healthcare practitioner', 'healthcare-practitioner', 'practitioner',
+      'healthcare provider', 'healthcare-provider', 'admin', 'sysadmin'];
   const isClinicianUser = useTracker(function() {
-    const userId = Meteor.userId();
-    if (!userId || !Roles || typeof Roles.userIsInRole !== 'function') {
+    const user = Meteor.user();
+    if (!user) {
       return false;
     }
-    return Roles.userIsInRole(userId, dnrOrderRoles);
+    const accountRoles = (Array.isArray(user.roles) ? user.roles : []).map(function(role) {
+      return typeof role === 'string' ? role : get(role, '_id');
+    });
+    if (accountRoles.some(function(role) { return dnrOrderRoles.includes(role); })) {
+      return true;
+    }
+    if (!Roles || typeof Roles.userIsInRole !== 'function') {
+      return false;
+    }
+    return Roles.userIsInRole(user._id, dnrOrderRoles);
   }, []);
 
   // Shared user feedback

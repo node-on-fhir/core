@@ -58,6 +58,25 @@ import { get } from 'lodash';
 // so this modal is self-contained — callers just render it; it generates, writes
 // Session.ipsComposition, and (optionally) hands the narrative back via onGenerated.
 import { generateNarrative } from '../lib/narrativeEngine.js';
+import { checkLlmEndpoint } from '../../lib/llmEndpoint.js';
+
+// Destinations (URL origins) the user has already confirmed sending health
+// information to. Module scope = this browser session: it survives closing and
+// reopening the dialog and is forgotten on reload. Deliberately not persisted.
+const confirmedDestinations = new Set();
+
+// Where a provider sends the prompt, as a URL; null when nothing leaves the
+// browser (WebLLM). BYOLLMK goes to the vendor API the server calls for the
+// chosen model; Ollama / Azure go to the endpoint the user configured.
+function destinationUrlFor(providerId, modelId, endpoint) {
+  if (providerId === 'webllm') {
+    return null;
+  }
+  if (providerId === 'byollmk') {
+    return String(modelId).includes('gpt') ? 'https://api.openai.com' : 'https://api.anthropic.com';
+  }
+  return endpoint || '';
+}
 
 function GeneratePatientNarrativeModal({ open, onClose, onGenerated }) {
   const [selectedProvider, setSelectedProvider] = useState('webllm');
@@ -69,6 +88,9 @@ function GeneratePatientNarrativeModal({ open, onClose, onGenerated }) {
   const [cachedModels, setCachedModels] = useState([]);
   const [generationStatus, setGenerationStatus] = useState('');
   const [downloadProgress, setDownloadProgress] = useState(0);
+  // { origin, host } awaiting the user's confirmation, or null
+  const [pendingDestination, setPendingDestination] = useState(null);
+  const [endpointError, setEndpointError] = useState('');
 
   // Jewel-tone alert styles derived from the ACTIVE theme palette (so the
   // Theme & Palette presets/accent dial restyle them live) — dark mode gets
@@ -271,6 +293,7 @@ function GeneratePatientNarrativeModal({ open, onClose, onGenerated }) {
   const currentProvider = providers.find(p => p.id === selectedProvider);
 
   function handleProviderChange(event) {
+    setEndpointError('');
     setSelectedProvider(event.target.value);
     // Reset model selection when provider changes
     setSelectedModel('');
@@ -310,6 +333,45 @@ function GeneratePatientNarrativeModal({ open, onClose, onGenerated }) {
         icon={<SecurityIcon />}
       />
     );
+  }
+
+  function selectedModelId() {
+    const defaultModel = currentProvider.models[0];
+    return selectedModel || (typeof defaultModel === 'object' ? defaultModel.id : defaultModel);
+  }
+
+  // Generate button: anything that leaves the browser needs the user's explicit
+  // confirmation the first time a given destination is used in this session.
+  function handleGenerateClick() {
+    setEndpointError('');
+    const destinationUrl = destinationUrlFor(selectedProvider, selectedModelId(), apiEndpoint || currentProvider.endpoint);
+    if (destinationUrl === null) {
+      handleGenerate();
+      return;
+    }
+    const checked = checkLlmEndpoint(destinationUrl);
+    if (!checked.ok) {
+      console.warn('[GeneratePatientNarrativeModal] endpoint refused:', checked.reason);
+      setEndpointError(checked.reason);
+      return;
+    }
+    if (confirmedDestinations.has(checked.origin)) {
+      handleGenerate();
+      return;
+    }
+    setPendingDestination({ origin: checked.origin, host: checked.host });
+  }
+
+  function handleConfirmDestination() {
+    if (pendingDestination) {
+      confirmedDestinations.add(pendingDestination.origin);
+    }
+    setPendingDestination(null);
+    handleGenerate();
+  }
+
+  function handleDeclineDestination() {
+    setPendingDestination(null);
   }
 
   async function handleGenerate() {
@@ -617,6 +679,14 @@ function GeneratePatientNarrativeModal({ open, onClose, onGenerated }) {
           </Typography>
         </Alert>
 
+        {/* Endpoint that cannot be used (not http(s), metadata address, ...) */}
+        {endpointError && (
+          <Alert id="narrativeEndpointError" severity="error" sx={[{ mt: 2 }, alertSx('error')]}>
+            <AlertTitle>Endpoint cannot be used</AlertTitle>
+            <Typography variant="body2">{endpointError}</Typography>
+          </Alert>
+        )}
+
         {/* HIPAA Compliance Warning */}
         {currentProvider && currentProvider.hipaa !== 'compliant' && (
           <Alert severity="warning" sx={[{ mt: 2 }, alertSx('warning')]}>
@@ -655,7 +725,8 @@ function GeneratePatientNarrativeModal({ open, onClose, onGenerated }) {
           Cancel
         </Button>
         <Button 
-          onClick={handleGenerate}
+          id="generateNarrativeButton"
+          onClick={handleGenerateClick}
           variant="contained"
           disabled={loading || (selectedProvider === 'byollmk' && !apiKey)}
           startIcon={loading ? <CircularProgress size={20} /> : null}
@@ -663,6 +734,62 @@ function GeneratePatientNarrativeModal({ open, onClose, onGenerated }) {
           {loading ? 'Generating...' : 'Generate Narrative'}
         </Button>
       </DialogActions>
+
+      {/* Explicit confirmation before health information is sent to a
+          destination for the first time in this session. Theme tokens only. */}
+      <Dialog
+        id="confirmNarrativeDestinationDialog"
+        open={!!pendingDestination}
+        onClose={handleDeclineDestination}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <WarningIcon sx={{ color: 'warning.main' }} />
+            <Typography variant="h6" component="span">Send health information to this endpoint?</Typography>
+          </Box>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" sx={{ color: 'text.primary', mb: 2 }}>
+            Generating this narrative sends the selected patient's health information
+            (demographics, problems, allergies and medications) to:
+          </Typography>
+          <Paper variant="outlined" sx={{ p: 1.5, mb: 2, bgcolor: 'action.hover' }}>
+            <Typography id="confirmNarrativeDestinationHost" variant="subtitle1" fontFamily="monospace" sx={{ color: 'text.primary', wordBreak: 'break-all' }}>
+              {get(pendingDestination, 'host', '')}
+            </Typography>
+            <Typography variant="caption" sx={{ color: 'text.secondary', wordBreak: 'break-all' }}>
+              {get(pendingDestination, 'origin', '')}
+            </Typography>
+          </Paper>
+          <Alert severity="warning" sx={alertSx('warning')}>
+            <AlertTitle>This endpoint is outside this system's control</AlertTitle>
+            <Typography variant="body2">
+              Once sent, the information is handled by whoever operates that endpoint, under their
+              terms, not this system's. Continue only if it is your own model or a service you are
+              permitted to share this information with. The request is made by this application's
+              server, and the send is recorded in the audit log with the destination shown above.
+            </Typography>
+          </Alert>
+          <Typography variant="caption" sx={{ display: 'block', mt: 2, color: 'text.secondary' }}>
+            You will not be asked again for this endpoint until the page is reloaded.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button id="declineNarrativeDestinationButton" onClick={handleDeclineDestination}>
+            Cancel
+          </Button>
+          <Button
+            id="confirmNarrativeDestinationButton"
+            onClick={handleConfirmDestination}
+            variant="contained"
+            color="warning"
+          >
+            Send to {get(pendingDestination, 'host', 'endpoint')}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Dialog>
   );
 }

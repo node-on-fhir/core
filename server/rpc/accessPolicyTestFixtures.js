@@ -10,6 +10,7 @@
 // server/AccessPolicy.js itself).
 
 import { Meteor } from 'meteor/meteor';
+import { testFixturesEnabled } from '/server/rpc/testFixtureGate.js';
 import { get, set } from 'lodash';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import { acl, initializeAccessControl } from '/server/lib/FhirAuth.js';
@@ -19,7 +20,7 @@ import { clearanceForRole } from '/server/lib/PermissionModel.js';
 let savedSettingsPacks;
 let settingsPacksSwitched = false;
 
-if (Meteor.isDevelopment || process.env.TEST_RUN) {
+if (testFixturesEnabled()) {
   ServerMethods.define('rpcTest.accessPolicy', {
     description: 'Report or query the live FHIR access list (dev/test fixture).',
     requireAuth: true,

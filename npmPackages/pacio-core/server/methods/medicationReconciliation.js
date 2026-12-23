@@ -24,6 +24,7 @@ import {
   buildReconciliationProvenance,
   buildReconciliationProcedure
 } from '../../lib/MedicationReconciliation.js';
+import { methodAccess } from '../methodAccess.js';
 
 const ACTIONABLE_RESOURCE_TYPES = ['MedicationRequest', 'MedicationStatement'];
 
@@ -49,6 +50,9 @@ async function getAuthorContext(userId) {
 Meteor.ServerMethods.define('pacio.medicationReconciliation.discontinue', {
   description: 'Discontinue (status stopped) the given medication records',
   phi: true,
+  // Signed-in callers; each record is loaded and bound to a patient the
+  // caller may reach before it is changed, and the change is audited.
+  allow: 'authenticated',
   positionalParams: ['items', 'reasonText'],
   schemaObject: {
     type: 'object',
@@ -73,15 +77,37 @@ Meteor.ServerMethods.define('pacio.medicationReconciliation.discontinue', {
       return { modified: 0 };
     }
 
+    const access = methodAccess();
     const now = moment().toISOString();
     let modified = 0;
+    const patientIds = [];
 
+    // Check every record before changing any: one the caller cannot reach
+    // refuses the whole call.
+    const targets = [];
     for (const item of items) {
       if (ACTIONABLE_RESOURCE_TYPES.indexOf(item.resourceType) === -1) {
         console.warn('[pacio.medicationReconciliation.discontinue] Skipping unsupported resourceType:', item.resourceType);
         continue;
       }
+      access.assertPlainId(item._id, 'items._id');
       const collection = getCollectionOrThrow(item.resourceType + 's');
+      const record = await collection.findOneAsync({ _id: item._id });
+      if (!record) {
+        context.log.warn('medicationReconciliation.discontinue record not found', { resourceType: item.resourceType });
+        continue;
+      }
+      await access.requireRecordAccess(context, record);
+      const aboutPatientId = access.patientIdOfRecord(record);
+      if (aboutPatientId && !patientIds.includes(aboutPatientId)) {
+        patientIds.push(aboutPatientId);
+      }
+      targets.push({ item: item, collection: collection });
+    }
+
+    for (const target of targets) {
+      const item = target.item;
+      const collection = target.collection;
 
       let updates = {
         status: 'stopped',
@@ -102,6 +128,16 @@ Meteor.ServerMethods.define('pacio.medicationReconciliation.discontinue', {
     }
 
     context.log.info('medicationReconciliation.discontinue', { modified, requested: items.length });
+    if (modified > 0) {
+      await access.audit(context, {
+        method: 'pacio.medicationReconciliation.discontinue',
+        action: 'update',
+        patientId: patientIds.length === 1 ? patientIds[0] : undefined,
+        resourceType: 'MedicationRequest',
+        count: modified,
+        description: modified + ' medication record(s) discontinued during reconciliation'
+      });
+    }
     return { modified: modified };
 });
 
@@ -117,6 +153,9 @@ Meteor.ServerMethods.define('pacio.medicationReconciliation.discontinue', {
 Meteor.ServerMethods.define('pacio.medicationReconciliation.save', {
   description: 'Save a medication-reconciliation attestation (List, Provenance, Procedure)',
   phi: true,
+  // Signed-in callers; the handler binds reconciliation.patientId to a
+  // patient the caller may reach, and audits the attestation.
+  allow: 'authenticated',
   positionalParams: ['reconciliation'],
   schemaObject: {
     type: 'object',
@@ -151,6 +190,12 @@ Meteor.ServerMethods.define('pacio.medicationReconciliation.save', {
     if (!reconciliation.actions.length) {
       throw new Meteor.Error('invalid-argument', 'No reconciliation actions to save');
     }
+
+    // The attestation is filed under reconciliation.patientId: that must be a
+    // patient this caller may reach.
+    const access = methodAccess();
+    await access.requirePatientAccess(context, reconciliation.patientId);
+    access.assertNoOperators(reconciliation, 'reconciliation');
 
     const Lists = getCollectionOrThrow('Lists');
     const Provenances = getCollectionOrThrow('Provenances');
@@ -214,6 +259,16 @@ Meteor.ServerMethods.define('pacio.medicationReconciliation.save', {
 
     console.log('[pacio.medicationReconciliation.save] Saved List/' + list._id +
       ', Provenance/' + provenance._id + ', Procedure/' + procedure._id);
+
+    await access.audit(context, {
+      method: 'pacio.medicationReconciliation.save',
+      action: 'create',
+      patientId: reconciliation.patientId,
+      resourceType: 'List',
+      resourceId: list._id,
+      count: reconciliation.actions.length,
+      description: 'Medication reconciliation attested (' + reconciliation.actions.length + ' medication(s) reviewed)'
+    });
 
     return {
       listId: list._id,

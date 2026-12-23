@@ -7,6 +7,8 @@ import { Random } from 'meteor/random';
 import { evaluatePacioMeasure } from './measure-calculator';
 import { isPacioMeasure, getPacioMeasure } from '../lib/pacio-measures';
 import { QualityMeasureFilterSets } from '../lib/collections';
+import { methodAccess, barePatientId } from './methodAccess.js';
+import { upsertBundleResource } from './measure-bundle-methods';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('methods') : console);
 
@@ -168,9 +170,21 @@ export async function runCalculation(params, userId, options = {}) {
 // context.userId. phi:true where patient population/individual results flow;
 // the terminology/config/metadata methods are NOT phi. Helper functions below
 // (runCalculation, getMeasureDefinition, QRDA builders, ...) are untouched.
+//
+// Access (CareCommons security assessment 2026-12-23: NF-2 and the M-cluster).
+// Every method declares `allow`:
+//   - calculating, exporting and recording against patients is clinical work
+//     across the whole population: 'clinician', with requirePatientAccess
+//     where a patient id is taken, and an AuditEvent for each export,
+//     per-patient calculation, population calculation and numerator write;
+//   - importing is 'clinician' for measure / terminology content, and
+//     administrator-only (and off in production by default) for anything
+//     that lands in a clinical collection — see importFHIRBundle;
+//   - measure metadata and a user's own saved filter sets are 'authenticated'.
 Meteor.ServerMethods.define('qualityMeasures.calculate', {
   description: 'Calculate a quality measure for a patient or population and store a MeasureReport',
   phi: true,
+  allow: 'clinician',
   positionalParams: ['params'],
   schemaObject: {
     type: 'object',
@@ -191,13 +205,18 @@ Meteor.ServerMethods.define('qualityMeasures.calculate', {
   }
 }, async function(rpcParams, context){
   const params = get(rpcParams, 'params');
-  console.log('QualityMeasures.calculate', params.measureId, params.reportType);
-  return await runCalculation(params, context.userId);
+  log.debug('qualityMeasures.calculate', { measureId: params.measureId, reportType: params.reportType });
+  await authorizeCalculation(context, params);
+  const result = await runCalculation(params, context.userId);
+  await auditCalculation(context, 'qualityMeasures.calculate', params, result);
+  return result;
 });
 
 Meteor.ServerMethods.define('qualityMeasures.export', {
   description: 'Export measure reports as FHIR, QRDA I, CSV, or JSON for a reporting period',
   phi: true,
+  // A bulk export: QRDA I carries each patient's name, sex and birth date.
+  allow: 'clinician',
   positionalParams: ['params'],
   schemaObject: {
     type: 'object',
@@ -217,7 +236,7 @@ Meteor.ServerMethods.define('qualityMeasures.export', {
   }
 }, async function(rpcParams, context){
   const params = get(rpcParams, 'params');
-  console.log('QualityMeasures.export', params.format);
+  log.debug('qualityMeasures.export', { format: params.format });
 
   const reports = [];
     
@@ -253,6 +272,15 @@ Meteor.ServerMethods.define('qualityMeasures.export', {
         break;
     }
     
+    await methodAccess().audit(context, {
+      method: 'qualityMeasures.export',
+      action: 'read',
+      resourceType: 'MeasureReport',
+      count: reports.length,
+      description: 'Measure reports exported as ' + params.format + ' for ' + params.measureIds.length + ' measure(s)'
+        + (params.format === 'qrda1' ? ' (QRDA Category I: includes patient demographics)' : '')
+    });
+
     return {
       success: true,
       format: params.format,
@@ -264,6 +292,10 @@ Meteor.ServerMethods.define('qualityMeasures.export', {
 Meteor.ServerMethods.define('qualityMeasures.import', {
   description: 'Import quality data from a FHIR, QRDA I, or C-CDA payload',
   phi: true,
+  // Measure / terminology content: clinicians and administrators. Clinical
+  // resource types inside the bundle need an administrator and the dev/ops
+  // flag (importFHIRBundle); every other resource type is refused.
+  allow: 'clinician',
   positionalParams: ['importData'],
   schemaObject: {
     type: 'object',
@@ -281,12 +313,20 @@ Meteor.ServerMethods.define('qualityMeasures.import', {
   }
 }, async function(rpcParams, context){
   const importData = get(rpcParams, 'importData');
-  console.log('QualityMeasures.import');
+  log.debug('qualityMeasures.import', { format: importData.format });
+  const access = methodAccess();
+  const caller = await access.requireClinician(context, 'Importing quality data');
 
   let importedData;
     switch(importData.format) {
       case 'fhir':
-        importedData = await importFHIRBundle(importData.data);
+        importedData = await importFHIRBundle(importData.data, {
+          // Clinical fixtures (patients, encounters, ...): administrators only,
+          // and only where the dev/ops feature is on (off in production unless
+          // settings.private.qualityMeasures.allowClinicalBundleImport is true).
+          clinicalTypesAllowed: caller.isAdministrator === true
+            && access.devOpsFeatureEnabled('qualityMeasures.allowClinicalBundleImport')
+        });
         break;
       case 'qrda1':
         importedData = await importQRDA1(importData.data);
@@ -296,20 +336,41 @@ Meteor.ServerMethods.define('qualityMeasures.import', {
         break;
     }
     
+    const refusedTypes = Object.keys(importedData.refusedTypes || {});
+    await access.audit(context, {
+      method: 'qualityMeasures.import',
+      action: 'update',
+      resourceType: 'Bundle',
+      count: importedData.count,
+      description: 'FHIR bundle imported into: ' + (Object.keys(importedData.importedTypes || {}).join(', ') || 'nothing')
+        + (refusedTypes.length > 0 ? '; refused resource types: ' + refusedTypes.join(', ') : '')
+    });
+
+    let message = `Imported ${importedData.count} records`;
+    if (refusedTypes.length > 0) {
+      message += '. Not imported (resource types this importer does not accept from your account): ' + refusedTypes.join(', ');
+    }
+    if (importedData.errors && importedData.errors.length > 0) {
+      message += '. ' + importedData.errors.length + ' record(s) were refused or failed.';
+    }
+
     return {
       success: true,
       imported: importedData.count,
-      message: `Imported ${importedData.count} records`
+      refusedTypes: importedData.refusedTypes || {},
+      skippedTypes: importedData.skippedTypes || {},
+      errorCount: (importedData.errors || []).length,
+      message: message
     };
 });
 
 Meteor.ServerMethods.define('qualityMeasures.getMeasures', {
   description: 'List available quality measures (stored + default CMS set)',
-  // Metadata-only, same public posture as the pre-migration method (no auth
-  // guard historically). Not PHI.
-  requireAuth: false
+  // Measure metadata, not PHI. Signed-in callers only (it was public): the
+  // only caller is the /quality-measures page, which requires sign-in.
+  allow: 'authenticated'
 }, async function(rpcParams, context){
-  console.log('QualityMeasures.getMeasures');
+  log.debug('qualityMeasures.getMeasures');
 
   const measures = [];
 
@@ -333,8 +394,8 @@ Meteor.ServerMethods.define('qualityMeasures.getMeasures', {
 
 Meteor.ServerMethods.define('qualityMeasures.getMeasureComputability', {
   description: 'Report per-measure computability (engine, resolved id, or reason not computable)',
-  // Metadata only (no PHI), same public access posture as getMeasures.
-  requireAuth: false,
+  // Metadata only (no PHI). Signed-in callers only, as getMeasures.
+  allow: 'authenticated',
   positionalParams: ['measureIds'],
   schemaObject: {
     type: 'object',
@@ -355,6 +416,8 @@ Meteor.ServerMethods.define('qualityMeasures.getMeasureComputability', {
 Meteor.ServerMethods.define('qualityMeasures.recordNumerator', {
   description: 'Record a manual numerator observation for a patient and recalculate the measure',
   phi: true,
+  // Writes an Observation into a patient's record: clinical authoring.
+  allow: 'clinician',
   positionalParams: ['params'],
   schemaObject: {
     type: 'object',
@@ -375,7 +438,13 @@ Meteor.ServerMethods.define('qualityMeasures.recordNumerator', {
   }
 }, async function(rpcParams, context){
   const params = get(rpcParams, 'params');
-  console.log('QualityMeasures.recordNumerator', params);
+  log.debug('qualityMeasures.recordNumerator', { measureId: params.measureId });
+  const access = methodAccess();
+  const patientId = barePatientId(params.patientId);
+  await access.requirePatientAccess(context, patientId);
+  if (params.encounter !== undefined) {
+    access.assertPlainId(params.encounter, 'encounter');
+  }
 
   // Create observation for numerator recording
     const observation = {
@@ -393,7 +462,7 @@ Meteor.ServerMethods.define('qualityMeasures.recordNumerator', {
         }]
       },
       subject: {
-        reference: `Patient/${params.patientId}`
+        reference: `Patient/${patientId}`
       },
       encounter: params.encounter ? {
         reference: `Encounter/${params.encounter}`
@@ -416,8 +485,17 @@ Meteor.ServerMethods.define('qualityMeasures.recordNumerator', {
       }
     }
 
+    await access.audit(context, {
+      method: 'qualityMeasures.recordNumerator',
+      action: 'create',
+      patientId: patientId,
+      resourceType: 'Observation',
+      resourceId: observation.id,
+      description: 'Measure numerator observation recorded for measure ' + String(params.measureId).slice(0, 80)
+    });
+
     // Trigger recalculation for affected measures
-    await recalculateMeasure(params.measureId, params.patientId);
+    await recalculateMeasure(params.measureId, patientId);
 
     return {
       success: true,
@@ -428,6 +506,8 @@ Meteor.ServerMethods.define('qualityMeasures.recordNumerator', {
 
 Meteor.ServerMethods.define('qualityMeasures.saveFilterSet', {
   description: 'Save a named population filter set for measure calculation reuse (ONC 170.315(c)(4))',
+  // The caller's own saved filters; stored under their user id.
+  allow: 'authenticated',
   positionalParams: ['filterSet'],
   schemaObject: {
     type: 'object',
@@ -446,23 +526,29 @@ Meteor.ServerMethods.define('qualityMeasures.saveFilterSet', {
   }
 }, async function(rpcParams, context){
   const filterSet = get(rpcParams, 'filterSet');
-  console.log('QualityMeasures.saveFilterSet', filterSet.name);
+  log.debug('qualityMeasures.saveFilterSet');
 
+  // Known fields only; the client object is not stored as-is.
+  methodAccess().assertNoOperators(filterSet.filters, 'filters');
+  const createdAt = new Date(filterSet.createdAt);
   const savedFilter = {
-    ...filterSet,
+    name: String(filterSet.name).slice(0, 200),
+    filters: filterSet.filters,
+    createdAt: isNaN(createdAt.getTime()) ? new Date() : createdAt,
     userId: context.userId,
     _id: Random.id()
   };
 
   await QualityMeasureFilterSets.insertAsync(savedFilter);
-  console.log('[qualityMeasures.saveFilterSet] Saved filter set', savedFilter._id);
+  log.debug('qualityMeasures.saveFilterSet saved', { filterSetId: savedFilter._id });
   return savedFilter;
 });
 
 Meteor.ServerMethods.define('qualityMeasures.getSavedFilters', {
-  description: 'List the current user\'s saved measure population filter sets'
+  description: 'List the current user\'s saved measure population filter sets',
+  allow: 'authenticated'
 }, async function(rpcParams, context){
-  console.log('QualityMeasures.getSavedFilters for user', context.userId);
+  log.debug('qualityMeasures.getSavedFilters');
 
   return await QualityMeasureFilterSets.find(
     { userId: context.userId },
@@ -473,6 +559,7 @@ Meteor.ServerMethods.define('qualityMeasures.getSavedFilters', {
 Meteor.ServerMethods.define('qualityMeasures.calculateWithFilters', {
   description: 'Calculate a measure over a demographically filtered population (ONC 170.315(c)(4))',
   phi: true,
+  allow: 'clinician',
   positionalParams: ['params'],
   schemaObject: {
     type: 'object',
@@ -494,11 +581,12 @@ Meteor.ServerMethods.define('qualityMeasures.calculateWithFilters', {
   }
 }, async function(rpcParams, context){
   const params = get(rpcParams, 'params');
-  console.log('QualityMeasures.calculateWithFilters', params.measureId);
+  log.debug('qualityMeasures.calculateWithFilters', { measureId: params.measureId });
+  await authorizeCalculation(context, params);
 
   // Build a real patient _id filter from the demographic criteria, then
   // recalculate the measure over the filtered population
-  const patientIds = await selectPatientIdsForFilters(params.filters);
+  const patientIds = await selectPatientIdsForFilters(cleanPopulationFilters(params.filters));
 
   const result = await runCalculation({
     measureId: params.measureId,
@@ -522,19 +610,18 @@ Meteor.ServerMethods.define('qualityMeasures.calculateWithFilters', {
       }
     });
 
+    await auditCalculation(context, 'qualityMeasures.calculateWithFilters', params, result);
     return result;
 });
 
 Meteor.ServerMethods.define('qualityMeasures.getQualityManagementSystem', {
-  description: 'Return quality-management-system metadata for admins/clinicians (ONC 170.315(c)(4))'
+  description: 'Return quality-management-system metadata for admins/clinicians (ONC 170.315(c)(4))',
+  // Static metadata. The method has always admitted the literal 'clinician'
+  // role as well as administrators; the practitioner roles of the 'clinician'
+  // access class are added so the role gate matches the rest of this package.
+  allow: { roles: ['clinician', 'healthcare practitioner', 'healthcare-practitioner', 'practitioner', 'healthcare provider', 'healthcare-provider'] }
 }, async function(rpcParams, context){
-  console.log('QualityMeasures.getQualityManagementSystem');
-
-  // Check if user has appropriate role
-  const currentUser = await Meteor.users.findOneAsync(context.userId);
-  if (!currentUser?.roles?.includes('admin') && !currentUser?.roles?.includes('clinician')) {
-    throw new Meteor.Error('forbidden', 'Must be admin or clinician to access QMS');
-  }
+  log.debug('qualityMeasures.getQualityManagementSystem');
 
   return {
       qmsId: 'QMS-001',
@@ -560,6 +647,58 @@ Meteor.ServerMethods.define('qualityMeasures.getQualityManagementSystem', {
       ]
     };
 });
+
+// A calculation that names a patient is bound to the caller. (The role gate
+// already limits these methods to clinicians and administrators; this also
+// refuses a non-string id, and keeps the rule in one place if the gate is
+// ever widened.)
+async function authorizeCalculation(context, params) {
+  if (get(params, 'patientId') !== undefined && get(params, 'patientId') !== null && get(params, 'patientId') !== '') {
+    params.patientId = barePatientId(params.patientId);
+    await methodAccess().requirePatientAccess(context, params.patientId);
+  }
+}
+
+// One AuditEvent per calculation: against the patient for an individual
+// report, with the population size for a summary / stratified one (whose
+// result lists every patient's id, birth date and population flags).
+async function auditCalculation(context, methodName, params, result) {
+  const individual = params.reportType === 'individual' && params.patientId;
+  const population = get(result, 'patientResults');
+  await methodAccess().audit(context, {
+    method: methodName,
+    action: 'execute',
+    patientId: individual ? params.patientId : undefined,
+    resourceType: 'MeasureReport',
+    resourceId: typeof get(result, 'reportId') === 'string' ? result.reportId : undefined,
+    count: Array.isArray(population) ? population.length : undefined,
+    description: (individual ? 'Individual' : 'Population (' + params.reportType + ')')
+      + ' quality measure calculated: ' + String(params.measureId).slice(0, 80)
+  });
+}
+
+// The demographic filters a client may send, reduced to plain values: ages
+// as whole numbers, sex codes as short strings. Nothing else reaches the
+// Patients selector built below.
+function cleanPopulationFilters(filters) {
+  const supplied = filters && typeof filters === 'object' ? filters : {};
+  const cleaned = {};
+  ['ageMin', 'ageMax'].forEach(function(key) {
+    const age = parseInt(supplied[key], 10);
+    if (Number.isInteger(age) && age >= 0 && age <= 150) {
+      cleaned[key] = age;
+    }
+  });
+  if (Array.isArray(supplied.sex)) {
+    cleaned.sex = supplied.sex.filter(function(code) {
+      return typeof code === 'string' && code.length > 0 && code.length <= 64;
+    }).slice(0, 20);
+  }
+  if (Array.isArray(supplied.conditions)) {
+    cleaned.conditions = supplied.conditions.filter(function(code) { return typeof code === 'string'; }).slice(0, 50);
+  }
+  return cleaned;
+}
 
 // Select patient _ids matching demographic filters (ONC 170.315(c)(4)).
 // Returns an array of _ids, or null when no filters restrict the population.
@@ -1005,58 +1144,116 @@ function convertToCSV(reports) {
   return [headers.join(','), ...rows].join('\n');
 }
 
-// Import a FHIR Bundle: upsert EVERY resource type into its collection
-// (pluralized resourceType -> global.Collections), so imported connectathon
-// bundles hydrate the Patients/Encounters/Compositions/DocumentReferences
-// that the measure evaluators query.
-const PLURAL_OVERRIDES = {
+// Import a FHIR Bundle through the Import dialog on /quality-measures.
+//
+// The bundle names its own resource types and ids and the import upserts by
+// id, so which collections it may reach is decided here, by list, and never by
+// "whatever collection that resourceType pluralizes to" (which let a signed-in
+// user overwrite any document in any registered collection, NF-2):
+//
+//   MEASURE_CONTENT_TYPES   measure and terminology definitions. No patient
+//                           data. Any caller who passed the method's role gate.
+//   CLINICAL_FIXTURE_TYPES  the patient-compartment resources the measure
+//                           evaluators read (a connectathon bundle hydrates
+//                           these). Only with options.clinicalTypesAllowed:
+//                           an administrator, on a deployment where the
+//                           dev/ops feature is on.
+//   anything else           refused (accounts, configuration, audit, consent,
+//                           OAuth clients, ... are not importable here).
+//
+// upsertBundleResource (measure-bundle-methods.js) applies the per-record
+// rules: a valid FHIR id, no operator keys, and no overwriting a record of a
+// different kind.
+const MEASURE_CONTENT_TYPES = {
+  Measure: 'Measures',
   Library: 'Libraries',
-  Binary: 'Binaries'
+  ValueSet: 'ValueSets',
+  CodeSystem: 'CodeSystems',
+  ConceptMap: 'ConceptMaps'
 };
 
-async function importFHIRBundle(bundleData) {
-  const bundle = JSON.parse(bundleData);
+const CLINICAL_FIXTURE_TYPES = {
+  Patient: 'Patients',
+  Encounter: 'Encounters',
+  Composition: 'Compositions',
+  DocumentReference: 'DocumentReferences',
+  Observation: 'Observations',
+  Condition: 'Conditions',
+  Procedure: 'Procedures',
+  ServiceRequest: 'ServiceRequests',
+  Immunization: 'Immunizations',
+  DiagnosticReport: 'DiagnosticReports'
+};
+
+const MAX_IMPORT_ENTRIES = 5000;
+
+async function importFHIRBundle(bundleData, options) {
+  const clinicalTypesAllowed = get(options, 'clinicalTypesAllowed') === true;
+
+  let bundle;
+  try {
+    bundle = JSON.parse(bundleData);
+  } catch (parseError) {
+    throw new Meteor.Error('invalid-bundle', 'The file is not valid JSON.');
+  }
+  if (get(bundle, 'resourceType') !== 'Bundle' || !Array.isArray(get(bundle, 'entry'))) {
+    throw new Meteor.Error('invalid-bundle', 'Expected a FHIR Bundle resource with entries.');
+  }
+  if (bundle.entry.length > MAX_IMPORT_ENTRIES) {
+    throw new Meteor.Error('invalid-bundle', 'The bundle has more than ' + MAX_IMPORT_ENTRIES + ' entries.');
+  }
+
   let imported = 0;
+  const importedTypes = {};
   const skippedTypes = {};
+  const refusedTypes = {};
   const errors = [];
 
-  for (const entry of get(bundle, 'entry', [])) {
+  for (const entry of bundle.entry) {
     const resource = get(entry, 'resource');
-    if (!resource || !resource.resourceType) {
+    const resourceType = get(resource, 'resourceType');
+    if (!resource || typeof resourceType !== 'string') {
       continue;
     }
 
-    const collectionName = PLURAL_OVERRIDES[resource.resourceType] || (resource.resourceType + 's');
+    let collectionName = null;
+    if (Object.prototype.hasOwnProperty.call(MEASURE_CONTENT_TYPES, resourceType)) {
+      collectionName = MEASURE_CONTENT_TYPES[resourceType];
+    } else if (clinicalTypesAllowed && Object.prototype.hasOwnProperty.call(CLINICAL_FIXTURE_TYPES, resourceType)) {
+      collectionName = CLINICAL_FIXTURE_TYPES[resourceType];
+    }
+    if (!collectionName) {
+      const label = /^[A-Za-z]{1,64}$/.test(resourceType) ? resourceType : '(invalid resourceType)';
+      refusedTypes[label] = (refusedTypes[label] || 0) + 1;
+      continue;
+    }
+
     const collection = get(global, 'Collections.' + collectionName);
-
     if (!collection || typeof collection.updateAsync !== 'function') {
-      skippedTypes[resource.resourceType] = (skippedTypes[resource.resourceType] || 0) + 1;
+      skippedTypes[resourceType] = (skippedTypes[resourceType] || 0) + 1;
       continue;
     }
-
-    const doc = Object.assign({}, resource);
-    doc._id = resource.id || Random.id();
 
     try {
-      await collection.updateAsync(
-        { _id: doc._id },
-        { $set: doc },
-        { upsert: true }
-      );
+      await upsertBundleResource(collection, resource);
       imported++;
+      importedTypes[resourceType] = (importedTypes[resourceType] || 0) + 1;
     } catch (error) {
-      errors.push(resource.resourceType + '/' + doc._id + ': ' + error.message);
+      errors.push(resourceType + ': ' + error.message);
     }
   }
 
+  if (Object.keys(refusedTypes).length > 0) {
+    log.warn('importFHIRBundle refused resource types this importer does not accept', { refusedTypes: refusedTypes, clinicalTypesAllowed: clinicalTypesAllowed });
+  }
   if (Object.keys(skippedTypes).length > 0) {
-    console.warn('[importFHIRBundle] Skipped resource types with no registered collection:', JSON.stringify(skippedTypes));
+    log.warn('importFHIRBundle skipped resource types with no registered collection', { skippedTypes: skippedTypes });
   }
   if (errors.length > 0) {
-    console.error('[importFHIRBundle]', errors.length, 'errors:', errors.slice(0, 5));
+    log.error('importFHIRBundle records refused or failed', { count: errors.length, first: errors.slice(0, 5) });
   }
 
-  return { count: imported, skippedTypes: skippedTypes, errors: errors };
+  return { count: imported, importedTypes: importedTypes, skippedTypes: skippedTypes, refusedTypes: refusedTypes, errors: errors };
 }
 
 // QRDA/C-CDA import are not implemented — honest errors beat fake counts.

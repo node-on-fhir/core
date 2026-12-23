@@ -8,6 +8,14 @@ import { get } from 'lodash';
 import { Random } from 'meteor/random';
 
 import { isAdiDocument } from '../../lib/constants/AdiConstants';
+import {
+  methodAccess,
+  isClinicalStaff,
+  isKnownResourceType,
+  authorizeImportedResource
+} from '../methodAccess.js';
+
+const TOC_BUNDLE_SCOPES = ['summary', 'full', 'everything'];
 
 const TOC_BUNDLE_PROFILE = 'http://hl7.org/fhir/us/pacio-toc/StructureDefinition/TOC-Bundle';
 
@@ -22,22 +30,22 @@ const TOC_BUNDLE_PROFILE = 'http://hl7.org/fhir/us/pacio-toc/StructureDefinition
  *   everything — full plus every patient-matched record in every collection
  * @returns {Object} FHIR Bundle resource
  */
-Meteor.ServerMethods.define('pacio.tocBundle.generate', {
-  description: 'Assemble a TOC (Transfer of Care) document Bundle from a Composition',
-  phi: true,
-  positionalParams: ['compositionId', 'options'],
-  schemaObject: {
-    type: 'object',
-    properties: { compositionId: { type: 'string' }, options: { type: 'object' } },
-    required: ['compositionId']
-  }
-}, async function(params, context) {
-    const compositionId = params.compositionId;
+// Access: clinicians and administrators compile transfer bundles for any
+// patient in the system, and every generation is audited (patient, scope,
+// resource count). Anyone else may only bundle a Composition about a patient
+// in their own record set, and only records about that patient are included.
+async function generateTocBundle(params, context, methodName) {
+    const access = methodAccess();
+    const compositionId = access.assertPlainId(params.compositionId, 'compositionId');
     const options = params.options;
 
-    const scope = get(options, 'scope', 'full');
+    const requestedScope = get(options, 'scope', 'full');
+    if (!TOC_BUNDLE_SCOPES.includes(requestedScope)) {
+      throw new Meteor.Error('invalid-params', 'scope must be one of: ' + TOC_BUNDLE_SCOPES.join(', '));
+    }
+    const scope = requestedScope;
 
-    console.log('[pacio.tocBundle.generate] Generating TOCBundle for composition:', compositionId, '(scope: ' + scope + ')');
+    context.log.info('tocBundle.generate Generating TOCBundle', { compositionId, scope });
 
     // Find the Composition
     const Compositions = get(global, 'Collections.Compositions');
@@ -50,12 +58,41 @@ Meteor.ServerMethods.define('pacio.tocBundle.generate', {
       throw new Meteor.Error('not-found', 'Composition not found: ' + compositionId);
     }
 
+    const caller = await access.requireCaller(context);
+    const crossPatient = isClinicalStaff(caller);
+    if (!crossPatient) {
+      // Not a clinician: the Composition must be about one of the caller's own patients.
+      await access.requireRecordAccess(context, composition);
+    }
+
+    // A record pulled in by reference (section entries, authors) rides along
+    // only if this caller may see it: for a non-clinician, nothing about a
+    // patient outside their own set.
+    // boundPatientIds: the ids (Mongo _id and FHIR id) of the one patient this
+    // Composition is about, filled in below once that patient is resolved.
+    const boundPatientIds = new Set();
+    function mayInclude(resource) {
+      if (crossPatient) {
+        return true;
+      }
+      if (get(resource, 'resourceType') === 'Patient') {
+        return boundPatientIds.has(String(resource._id))
+          || access.canAccessPatient(caller, String(resource._id));
+      }
+      const aboutPatientId = access.patientIdOfRecord(resource);
+      return !aboutPatientId || boundPatientIds.has(aboutPatientId) || access.canAccessPatient(caller, aboutPatientId);
+    }
+
     // Build the Bundle with de-duplicated entries (ResourceType/id keyed).
     const entries = [];
     const addedKeys = new Set();
 
     function addEntry(resource) {
       if (!resource || !get(resource, 'resourceType')) return;
+      if (!mayInclude(resource)) {
+        context.log.warn('tocBundle.generate left out a referenced record the caller cannot reach', { resourceType: get(resource, 'resourceType') });
+        return;
+      }
       const rid = get(resource, 'id', resource._id);
       const key = get(resource, 'resourceType') + '/' + rid;
       if (addedKeys.has(key)) return;
@@ -84,7 +121,13 @@ Meteor.ServerMethods.define('pacio.tocBundle.generate', {
     let patient = null;
     if (patientId) {
       patient = await findResource('Patients', patientId);
+      // The access check above already tied this caller to patientId.
+      boundPatientIds.add(patientId);
       if (patient) {
+        boundPatientIds.add(String(patient._id));
+        if (typeof patient.id === 'string' && patient.id.length > 0) {
+          boundPatientIds.add(patient.id);
+        }
         addEntry(patient);
       }
     }
@@ -157,8 +200,10 @@ Meteor.ServerMethods.define('pacio.tocBundle.generate', {
     if (scope === 'everything' && patientId) {
       const query = patientReferenceQuery(patient, patientId);
       const collections = get(global, 'Collections', {});
+      // FHIR resource collections only: never an operational collection that
+      // happens to carry a subject/patient reference.
       const collectionNames = Object.keys(collections).filter(function(name) {
-        return name !== 'Patients';
+        return name !== 'Patients' && name.slice(-1) === 's' && isKnownResourceType(name.slice(0, -1));
       });
       for (let i = 0; i < collectionNames.length; i++) {
         const records = await fetchPatientScoped(collectionNames[i], query);
@@ -183,7 +228,37 @@ Meteor.ServerMethods.define('pacio.tocBundle.generate', {
     };
 
     context.log.info('tocBundle.generate Bundle created', { entryCount: entries.length });
+
+    // Every generation is recorded: who compiled which patient's record, at
+    // what scope, and how many resources left the server in the bundle.
+    await access.audit(context, {
+      method: methodName || 'pacio.tocBundle.generate',
+      action: 'read',
+      patientId: patientId || undefined,
+      resourceType: 'Composition',
+      resourceId: compositionId,
+      count: entries.length,
+      description: 'Transfer of Care bundle generated (scope: ' + scope + ', ' + entries.length + ' resources)'
+        + (crossPatient ? '' : '; own record')
+    });
+
     return bundle;
+}
+
+Meteor.ServerMethods.define('pacio.tocBundle.generate', {
+  description: 'Assemble a TOC (Transfer of Care) document Bundle from a Composition',
+  phi: true,
+  // Signed-in callers; the handler binds a non-clinician to their own patient
+  // set and audits every generation (see generateTocBundle).
+  allow: 'authenticated',
+  positionalParams: ['compositionId', 'options'],
+  schemaObject: {
+    type: 'object',
+    properties: { compositionId: { type: 'string' }, options: { type: 'object' } },
+    required: ['compositionId']
+  }
+}, async function(params, context) {
+    return await generateTocBundle(params, context, 'pacio.tocBundle.generate');
 });
 
 /**
@@ -194,6 +269,10 @@ Meteor.ServerMethods.define('pacio.tocBundle.generate', {
 Meteor.ServerMethods.define('pacio.tocBundle.import', {
   description: 'Import a TOC document Bundle, upserting its resources into collections',
   phi: true,
+  // Signed-in callers; each entry is authorized in the handler
+  // (authorizeImportedResource): clinicians import for any patient, anyone
+  // else only into their own record, and the import is audited.
+  allow: 'authenticated',
   positionalParams: ['bundleJson'],
   schemaObject: {
     type: 'object',
@@ -209,23 +288,19 @@ Meteor.ServerMethods.define('pacio.tocBundle.import', {
       throw new Meteor.Error('invalid-resource', 'Expected a Bundle resource');
     }
 
-    const entries = get(bundleJson, 'entry', []);
+    const access = methodAccess();
+    const caller = await access.requireCaller(context);
+
+    const entries = Array.isArray(get(bundleJson, 'entry')) ? bundleJson.entry : [];
     let importedCount = 0;
     const errors = [];
+    const patientIds = [];
 
     for (let i = 0; i < entries.length; i++) {
       const resource = get(entries[i], 'resource');
-      if (!resource) continue;
+      if (!resource || typeof resource !== 'object') continue;
 
-      const resourceType = get(resource, 'resourceType');
-      const collectionName = resourceType + 's'; // Pluralize
-      const collection = get(global, 'Collections.' + collectionName);
-
-      if (!collection) {
-        console.warn('[pacio.tocBundle.import] Collection not found: ' + collectionName);
-        errors.push('Collection not found: ' + collectionName);
-        continue;
-      }
+      const resourceType = String(get(resource, 'resourceType', 'unknown')).slice(0, 60);
 
       try {
         // Set _id from id if not present
@@ -237,20 +312,35 @@ Meteor.ServerMethods.define('pacio.tocBundle.import', {
           resource.id = resource._id;
         }
 
+        // Known resource type, no operator keys, and a record this caller may write.
+        const collection = await authorizeImportedResource(access, caller, resource);
+
         // Upsert to avoid duplicates
-        if (typeof collection.updateAsync === 'function') {
-          await collection.updateAsync(
-            { _id: resource._id },
-            { $set: resource },
-            { upsert: true }
-          );
-        }
+        await collection.updateAsync(
+          { _id: resource._id },
+          { $set: resource },
+          { upsert: true }
+        );
         importedCount++;
+        const aboutPatientId = resourceType === 'Patient' ? resource._id : access.patientIdOfRecord(resource);
+        if (aboutPatientId && !patientIds.includes(aboutPatientId)) {
+          patientIds.push(aboutPatientId);
+        }
       } catch (error) {
-        console.error('[pacio.tocBundle.import] Error importing ' + resourceType + ':', error.message);
-        errors.push(resourceType + '/' + resource._id + ': ' + error.message);
+        context.log.warn('tocBundle.import entry not imported', { resourceType: resourceType, reason: get(error, 'reason', error.message) });
+        errors.push(resourceType + '/' + String(get(resource, '_id', '')).slice(0, 80) + ': ' + get(error, 'reason', error.message));
       }
     }
+
+    await access.audit(context, {
+      method: 'pacio.tocBundle.import',
+      action: 'create',
+      patientId: patientIds.length === 1 ? patientIds[0] : undefined,
+      resourceType: 'Bundle',
+      count: importedCount,
+      description: 'Transfer of Care bundle imported (' + importedCount + ' resources, ' + errors.length + ' refused or failed, '
+        + patientIds.length + ' patient(s))'
+    });
 
     context.log.info('tocBundle.import Imported resources', { importedCount, errorCount: errors.length });
     return { importedCount: importedCount, errors: errors };
@@ -263,6 +353,8 @@ Meteor.ServerMethods.define('pacio.tocBundle.import', {
 Meteor.ServerMethods.define('pacio.tocBundle.export', {
   description: 'Export a TOC document Bundle for a Composition as pretty-printed JSON',
   phi: true,
+  // Same access rule and audit as pacio.tocBundle.generate.
+  allow: 'authenticated',
   positionalParams: ['compositionId'],
   schemaObject: {
     type: 'object',
@@ -270,9 +362,10 @@ Meteor.ServerMethods.define('pacio.tocBundle.export', {
     required: ['compositionId']
   }
 }, async function(params, context) {
-    const compositionId = params.compositionId;
-
-    const bundle = await Meteor.callAsync('pacio.tocBundle.generate', compositionId);
+    // Runs the generator in-process with this call's own context, so the
+    // caller's identity (and the access check and audit that depend on it)
+    // carries through on every transport.
+    const bundle = await generateTocBundle({ compositionId: params.compositionId }, context, 'pacio.tocBundle.export');
     return JSON.stringify(bundle, null, 2);
 });
 
@@ -426,6 +519,12 @@ async function resolveReference(reference) {
 
   const resourceType = parts[parts.length - 2] || parts[0];
   const resourceId = parts[parts.length - 1];
+  // The reference comes from a stored (possibly imported) Composition: it may
+  // only name a FHIR resource type this package bundles, never an arbitrary
+  // server collection.
+  if (!isKnownResourceType(resourceType) || !resourceId) {
+    return null;
+  }
   const collectionName = resourceType + 's';
 
   return await findResource(collectionName, resourceId);

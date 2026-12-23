@@ -5,6 +5,9 @@
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 import { Random } from 'meteor/random';
+import { methodAccess, patientIdFromReference } from '../methodAccess.js';
+
+const DOCUMENT_REFERENCE_STATUSES = ['current', 'superseded', 'entered-in-error'];
 
 const TOC_DOC_REF_PROFILE = 'http://hl7.org/fhir/us/pacio-toc/StructureDefinition/TOC-DocumentReference';
 
@@ -14,6 +17,10 @@ const TOC_DOC_REF_PROFILE = 'http://hl7.org/fhir/us/pacio-toc/StructureDefinitio
 Meteor.ServerMethods.define('pacio.tocDocumentReference.create', {
   description: 'Create a TOC (Transfer of Care) DocumentReference',
   phi: true,
+  // Signed-in callers; the handler binds the document's subject to a patient
+  // the caller may reach (their own record, or a clinician / administrator)
+  // and audits the creation.
+  allow: 'authenticated',
   positionalParams: ['data'],
   schemaObject: {
     type: 'object',
@@ -24,6 +31,19 @@ Meteor.ServerMethods.define('pacio.tocDocumentReference.create', {
     const data = params.data;
 
     context.log.info('tocDocumentReference.create Creating TOC DocumentReference');
+
+    // The document is filed under data.subject.reference: that must be a
+    // patient this caller may reach. Nothing in data may carry operator keys.
+    const access = methodAccess();
+    access.assertNoOperators(data, 'data');
+    const subjectPatientId = patientIdFromReference(get(data, 'subject.reference'));
+    await access.requirePatientAccess(context, subjectPatientId);
+    if (get(data, 'status') !== undefined && !DOCUMENT_REFERENCE_STATUSES.includes(data.status)) {
+      throw new Meteor.Error('invalid-params', 'status must be one of: ' + DOCUMENT_REFERENCE_STATUSES.join(', '));
+    }
+    if (data.compositionId) {
+      access.assertPlainId(data.compositionId, 'compositionId');
+    }
 
     const docRefId = Random.id();
     const docRef = {
@@ -76,6 +96,14 @@ Meteor.ServerMethods.define('pacio.tocDocumentReference.create', {
     if (DocumentReferences && typeof DocumentReferences.insertAsync === 'function') {
       await DocumentReferences.insertAsync(docRef);
       context.log.info('tocDocumentReference.create Created', { docRefId });
+      await access.audit(context, {
+        method: 'pacio.tocDocumentReference.create',
+        action: 'create',
+        patientId: subjectPatientId,
+        resourceType: 'DocumentReference',
+        resourceId: docRefId,
+        description: 'Transfer of Care DocumentReference created'
+      });
     } else {
       throw new Meteor.Error('not-available', 'DocumentReferences collection not available');
     }
@@ -89,6 +117,9 @@ Meteor.ServerMethods.define('pacio.tocDocumentReference.create', {
 Meteor.ServerMethods.define('pacio.tocDocumentReference.update', {
   description: 'Update a TOC (Transfer of Care) DocumentReference',
   phi: true,
+  // Signed-in callers; the handler loads the document and binds it to a
+  // patient the caller may reach before changing it, and audits the change.
+  allow: 'authenticated',
   positionalParams: ['docRefId', 'updates'],
   schemaObject: {
     type: 'object',
@@ -106,9 +137,23 @@ Meteor.ServerMethods.define('pacio.tocDocumentReference.update', {
       throw new Meteor.Error('not-available', 'DocumentReferences collection not available');
     }
 
+    const access = methodAccess();
+    access.assertPlainId(docRefId, 'docRefId');
+    access.assertNoOperators(updates, 'updates');
+
     const existing = await DocumentReferences.findOneAsync({ _id: docRefId });
     if (!existing) {
       throw new Meteor.Error('not-found', 'DocumentReference not found: ' + docRefId);
+    }
+
+    // The caller must be able to reach the patient this document is about.
+    await access.requireRecordAccess(context, existing);
+    if (updates.status !== undefined && updates.status !== null && updates.status !== ''
+        && !DOCUMENT_REFERENCE_STATUSES.includes(updates.status)) {
+      throw new Meteor.Error('invalid-params', 'status must be one of: ' + DOCUMENT_REFERENCE_STATUSES.join(', '));
+    }
+    if (updates.description !== undefined && updates.description !== null && typeof updates.description !== 'string') {
+      throw new Meteor.Error('invalid-params', 'description must be text.');
     }
 
     const updateFields = {};
@@ -124,5 +169,13 @@ Meteor.ServerMethods.define('pacio.tocDocumentReference.update', {
     );
 
     context.log.info('tocDocumentReference.update Updated', { docRefId });
+    await access.audit(context, {
+      method: 'pacio.tocDocumentReference.update',
+      action: 'update',
+      patientId: access.patientIdOfRecord(existing) || undefined,
+      resourceType: 'DocumentReference',
+      resourceId: docRefId,
+      description: 'Transfer of Care DocumentReference updated'
+    });
     return 1;
 });

@@ -200,7 +200,9 @@ Props:
 ## Security Considerations
 
 ### Authentication Requirements
-- All digital identifier operations require AAL2 authentication
+- Patient matching (the `patientMatching.idiMatch` method, `POST /idi/match` and `POST /fhir/Patient/$match`) requires a signed-in clinician or administrator (or the operator's system account / an administrator-verified OAuth client with a clinician role); every match is audited
+- Identity verification methods require sign-in and are bound to the caller's own patient record unless the caller is a clinician or administrator
+- AAL2 (multi-factor) step-up is NOT enforced by this package; the IG's AAL2 requirement has to be met by the deployment's sign-in configuration
 - Identity verification sessions expire after 30 minutes
 - Audit logs track all matching and verification operations
 

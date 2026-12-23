@@ -7,6 +7,7 @@
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 import { Random } from 'meteor/random';
+import { methodAccess, patientIdFromReference } from '../methodAccess.js';
 
 /**
  * Create a RelatedPerson (emergency contact / healthcare agent).
@@ -16,6 +17,9 @@ import { Random } from 'meteor/random';
 Meteor.ServerMethods.define('relatedPersons.insert', {
   description: 'Create a RelatedPerson (emergency contact / healthcare agent)',
   phi: true,
+  // Signed-in callers; the handler binds patient.reference to a patient the
+  // caller may reach (their own record, or a clinician / administrator).
+  allow: 'authenticated',
   positionalParams: ['relatedPerson'],
   schemaObject: {
     type: 'object',
@@ -27,6 +31,14 @@ Meteor.ServerMethods.define('relatedPersons.insert', {
 
   if (!get(relatedPerson, 'patient.reference')) {
     throw new Meteor.Error('invalid-related-person', 'patient.reference is required');
+  }
+
+  const access = methodAccess();
+  access.assertNoOperators(relatedPerson, 'relatedPerson');
+  const patientId = patientIdFromReference(get(relatedPerson, 'patient.reference'));
+  await access.requirePatientAccess(context, patientId);
+  if (relatedPerson.id !== undefined && relatedPerson.id !== null && relatedPerson.id !== '') {
+    access.assertPlainId(relatedPerson.id, 'relatedPerson.id');
   }
 
   const RelatedPersons = get(global, 'Collections.RelatedPersons');
@@ -52,6 +64,14 @@ Meteor.ServerMethods.define('relatedPersons.insert', {
   try {
     const result = await RelatedPersons.insertAsync(cleanRelatedPerson);
     context.log.info('Created RelatedPerson', { result });
+    await access.audit(context, {
+      method: 'relatedPersons.insert',
+      action: 'create',
+      patientId: patientId,
+      resourceType: 'RelatedPerson',
+      resourceId: id,
+      description: 'Emergency contact / healthcare agent added'
+    });
     return result;
   } catch (error) {
     context.log.error('relatedPersons.insert error', { error: error && error.message });
@@ -65,6 +85,9 @@ Meteor.ServerMethods.define('relatedPersons.insert', {
 Meteor.ServerMethods.define('relatedPersons.remove', {
   description: 'Remove a RelatedPerson (emergency contact / healthcare agent)',
   phi: true,
+  // Signed-in callers; the handler loads the record and binds it to a patient
+  // the caller may reach before removing it.
+  allow: 'authenticated',
   positionalParams: ['relatedPersonId'],
   schemaObject: {
     type: 'object',
@@ -79,11 +102,27 @@ Meteor.ServerMethods.define('relatedPersons.remove', {
     throw new Meteor.Error('not-available', 'RelatedPersons collection not available');
   }
 
+  const access = methodAccess();
+  access.assertPlainId(relatedPersonId, 'relatedPersonId');
+  const existing = await RelatedPersons.findOneAsync({ _id: relatedPersonId });
+  if (!existing) {
+    throw new Meteor.Error('not-found', 'Contact not found');
+  }
+  await access.requireRecordAccess(context, existing);
+
   context.log.info('Removing RelatedPerson', { relatedPersonId });
 
   try {
     const result = await RelatedPersons.removeAsync({ _id: relatedPersonId });
     context.log.info('Removed RelatedPerson', { relatedPersonId, result });
+    await access.audit(context, {
+      method: 'relatedPersons.remove',
+      action: 'delete',
+      patientId: access.patientIdOfRecord(existing) || undefined,
+      resourceType: 'RelatedPerson',
+      resourceId: relatedPersonId,
+      description: 'Emergency contact / healthcare agent removed'
+    });
     return result;
   } catch (error) {
     context.log.error('relatedPersons.remove error', { error: error && error.message });

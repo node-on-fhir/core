@@ -3,6 +3,7 @@
 import { Meteor } from 'meteor/meteor';
 import { check } from 'meteor/check';
 import { get } from 'lodash';
+import { methodAccess } from './methodAccess.js';
 import { Random } from 'meteor/random';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('archivePatientMethods') : console);
@@ -73,6 +74,7 @@ function buildPatientQuery(refField, mongoId, fhirId) {
 // it must fire regardless of auth. phi:true — patient data flows.
 
 Meteor.ServerMethods.define('adminTools.archivePatient.search', {
+  allow: 'admin',
   description: 'Search patients by name, MRN, or _id for archival selection',
   phi: true,
   positionalParams: ['searchTerm'],
@@ -97,7 +99,7 @@ Meteor.ServerMethods.define('adminTools.archivePatient.search', {
     }
 
     // Build $or query: match _id exactly, or name fields by regex
-    const regexPattern = { $regex: trimmed, $options: 'i' };
+    const regexPattern = { $regex: methodAccess().escapeRegExp(trimmed), $options: 'i' };
     const query = {
       $or: [
         { _id: trimmed },
@@ -136,6 +138,7 @@ Meteor.ServerMethods.define('adminTools.archivePatient.search', {
  * Dry-run: counts all linked resources without deleting anything
  */
 Meteor.ServerMethods.define('adminTools.archivePatient.dryRun', {
+  allow: 'admin',
   description: 'Count all resources linked to a patient without deleting anything',
   phi: true,
   positionalParams: ['patientId'],
@@ -212,6 +215,7 @@ Meteor.ServerMethods.define('adminTools.archivePatient.dryRun', {
  * Writes a FHIR R4 AuditEvent after completion.
  */
 Meteor.ServerMethods.define('adminTools.archivePatient.execute', {
+  allow: 'admin',
   description: 'Archive a patient into a FHIR Bundle then cascade-delete all linked resources',
   phi: true,
   positionalParams: ['patientId'],

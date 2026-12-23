@@ -4,6 +4,23 @@ import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 import moment from 'moment';
 import { PatientSyncStatus } from '../../lib/collections/PacioCollections';
+import { methodAccess } from '../methodAccess.js';
+
+// The resource types a sync may pull (also the default set).
+const SYNCABLE_RESOURCE_TYPES = [
+  'DocumentReference',
+  'Composition',
+  'List',
+  'Goal',
+  'NutritionOrder',
+  'ServiceRequest',
+  'QuestionnaireResponse',
+  'Observation',
+  'Condition',
+  'Procedure',
+  'MedicationStatement',
+  'AllergyIntolerance'
+];
 
 let FhirUtilities;
 Meteor.startup(function(){
@@ -13,6 +30,8 @@ Meteor.startup(function(){
 Meteor.ServerMethods.define('pacio.syncPatientRecord', {
   description: 'Sync a patient record from the upstream FHIR server into local collections',
   phi: true,
+  // Signed-in callers; the handler binds patientId to the caller's patient access.
+  allow: 'authenticated',
   positionalParams: ['patientId', 'resourceTypes'],
   schemaObject: {
     type: 'object',
@@ -27,23 +46,22 @@ Meteor.ServerMethods.define('pacio.syncPatientRecord', {
     const resourceTypes = params.resourceTypes;
     const log = context.log;
 
-    // Default resource types for Pseudo EHR
-    const defaultResourceTypes = [
-      'DocumentReference',
-      'Composition', 
-      'List',
-      'Goal',
-      'NutritionOrder',
-      'ServiceRequest',
-      'QuestionnaireResponse',
-      'Observation',
-      'Condition',
-      'Procedure',
-      'MedicationStatement',
-      'AllergyIntolerance'
-    ];
-    
-    const resourcesToSync = resourceTypes || defaultResourceTypes;
+    // The caller must be able to reach this patient (their own record, or a
+    // clinician / administrator).
+    const access = methodAccess();
+    await access.requirePatientAccess(context, patientId);
+
+    // Default resource types for Pseudo EHR; a caller may narrow the set but
+    // not name anything outside it.
+    const resourcesToSync = Array.isArray(resourceTypes) && resourceTypes.length > 0
+      ? resourceTypes
+      : SYNCABLE_RESOURCE_TYPES;
+    const unsupported = resourcesToSync.filter(function(resourceType) {
+      return !SYNCABLE_RESOURCE_TYPES.includes(resourceType);
+    });
+    if (unsupported.length > 0) {
+      throw new Meteor.Error('invalid-params', 'Unsupported resource type(s) for sync: ' + unsupported.join(', ').slice(0, 200));
+    }
     
     // Update sync status to in-progress
     await PatientSyncStatus.updateAsync(
@@ -148,6 +166,16 @@ Meteor.ServerMethods.define('pacio.syncPatientRecord', {
         }
       );
       
+      await access.audit(context, {
+        method: 'pacio.syncPatientRecord',
+        action: 'update',
+        patientId: patientId,
+        resourceType: 'Patient',
+        resourceId: patientId,
+        count: totalResourcesUpdated,
+        description: 'Patient record synced from the upstream FHIR server (' + totalResourcesUpdated + ' resources)'
+      });
+
       return {
         success: true,
         totalResourcesUpdated,
@@ -177,6 +205,8 @@ Meteor.ServerMethods.define('pacio.syncPatientRecord', {
 Meteor.ServerMethods.define('pacio.getPatientSyncStatus', {
   description: 'Read the sync status record for a patient',
   phi: true,
+  // Signed-in callers; the handler binds patientId to the caller's patient access.
+  allow: 'authenticated',
   positionalParams: ['patientId'],
   schemaObject: {
     type: 'object',
@@ -185,12 +215,16 @@ Meteor.ServerMethods.define('pacio.getPatientSyncStatus', {
   }
 }, async function(params, context) {
     const patientId = params.patientId;
+    await methodAccess().requirePatientAccess(context, patientId);
     return await PatientSyncStatus.findOneAsync({ patientId });
 });
 
 Meteor.ServerMethods.define('pacio.clearPatientCache', {
   description: 'Remove locally-cached FHIR resources and sync status for a patient',
   phi: true,
+  // Destructive: clinicians and administrators only, bound to a patient the
+  // caller may reach, and audited.
+  allow: 'clinician',
   positionalParams: ['patientId'],
   schemaObject: {
     type: 'object',
@@ -199,6 +233,10 @@ Meteor.ServerMethods.define('pacio.clearPatientCache', {
   }
 }, async function(params, context) {
     const patientId = params.patientId;
+
+    const access = methodAccess();
+    await access.requireClinician(context, 'Clearing a patient\'s cached records');
+    await access.requirePatientAccess(context, patientId);
 
     const resourceTypes = [
       'DocumentReference',
@@ -224,7 +262,17 @@ Meteor.ServerMethods.define('pacio.clearPatientCache', {
     
     // Clear sync status
     await PatientSyncStatus.removeAsync({ patientId });
-    
+
+    await access.audit(context, {
+      method: 'pacio.clearPatientCache',
+      action: 'delete',
+      patientId: patientId,
+      resourceType: 'Patient',
+      resourceId: patientId,
+      count: totalRemoved,
+      description: 'Cached records and sync status cleared for a patient (' + totalRemoved + ' resources removed)'
+    });
+
     return {
       success: true,
       resourcesRemoved: totalRemoved
