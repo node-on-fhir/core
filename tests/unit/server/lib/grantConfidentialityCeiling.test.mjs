@@ -75,3 +75,57 @@ test('an unrecognised ceiling admits nothing', function() {
   ]);
   assert.equal(can(acl, 'patient', 'Patient', 'unrestricted'), false);
 });
+
+test('a conditioned grant that does not apply to the record cannot lift another grant\'s ceiling', function() {
+  const acl = new AccessControl([
+    { role: 'healthcare provider', resource: 'Location', action: ['access'], attributes: ['*'], condition: { Fn: 'EQUALS', args: { securityLevel: 'unrestricted' } } },
+    { role: 'healthcare provider', resource: 'Location', action: ['access'], attributes: ['*'], maxConfidentiality: 'N' }
+  ]);
+  assert.equal(can(acl, 'healthcare provider', 'Location', 'restricted'), false, 'A does not apply (condition), B caps at N');
+  assert.equal(can(acl, 'healthcare provider', 'Location', 'unrestricted'), true);
+  assert.equal(can(acl, 'healthcare provider', 'Location', 'normal'), true);
+});
+
+test('a second asked-for action cannot lift the ceiling of the first', function() {
+  const acl = new AccessControl([
+    { role: 'healthcare provider', resource: 'Location', action: ['access'], attributes: ['*'], maxConfidentiality: 'N' },
+    { role: 'healthcare provider', resource: 'Location', action: ['correct'], attributes: ['*'], condition: { Fn: 'EQUALS', args: { securityLevel: 'unrestricted' } } }
+  ]);
+  assert.equal(can(acl, 'healthcare provider', 'Location', 'restricted', 'access'), false);
+  assert.equal(can(acl, 'healthcare provider', 'Location', 'restricted', 'access,correct'), false);
+  assert.equal(can(acl, 'healthcare provider', 'Location', 'unrestricted', 'access,correct'), true, 'the conditioned correct grant admits it');
+});
+
+test('a conditioned grant with a ceiling admits only records that meet both', function() {
+  const acl = new AccessControl([
+    { role: 'healthcare provider', resource: 'Location', action: ['access'], attributes: ['*'], condition: { Fn: 'EQUALS', args: { securityLevel: 'normal' } }, maxConfidentiality: 'R' }
+  ]);
+  assert.equal(can(acl, 'healthcare provider', 'Location', 'normal'), true);
+  assert.equal(can(acl, 'healthcare provider', 'Location', 'restricted'), false);
+  assert.equal(can(acl, 'healthcare provider', 'Location', 'unrestricted'), false);
+  assert.equal(can(acl, 'healthcare provider', 'Location', undefined), false, 'an unlabelled record does not meet an EQUALS condition, as in CASL');
+});
+
+test('a lower-case or padded ceiling is read as its code', function() {
+  const acl = new AccessControl([
+    { role: 'healthcare provider', resource: 'Patient', action: ['access'], attributes: ['*'], maxConfidentiality: ' n ' }
+  ]);
+  assert.equal(can(acl, 'healthcare provider', 'Patient', 'normal'), true);
+  assert.equal(can(acl, 'healthcare provider', 'Patient', 'restricted'), false);
+});
+
+test('a builder grant with no ceiling admits on its own terms beside a ceilinged record grant', function() {
+  const acl = new AccessControl([
+    { role: 'healthcare provider', resource: 'Patient', action: ['access'], attributes: ['*'], maxConfidentiality: 'N' }
+  ]);
+  acl.grant('healthcare provider').execute('access').on('Patient');
+  assert.equal(can(acl, 'healthcare provider', 'Patient', 'restricted'), true, 'grants are a union of permits');
+});
+
+test('comma-joined grant actions keep their ceiling', function() {
+  const acl = new AccessControl([
+    { role: 'healthcare provider', resource: 'Patient', action: 'access, correct', attributes: ['*'], maxConfidentiality: 'N' }
+  ]);
+  assert.equal(can(acl, 'healthcare provider', 'Patient', 'restricted', 'correct'), false);
+  assert.equal(can(acl, 'healthcare provider', 'Patient', 'normal', 'correct'), true);
+});

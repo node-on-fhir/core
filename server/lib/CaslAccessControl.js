@@ -23,6 +23,7 @@ import {
   compilePermissionRules,
   clearanceForRole,
   CONFIDENTIALITY_RANK,
+  conditionAdmits,
   rankOfLabel,
   labelFromContext,
   splitActions
@@ -170,34 +171,37 @@ export class AccessControl {
     // Axis 2: confidentiality clearance (ordinal). Unlabeled -> 'normal' by default.
     const clearanceOk = rankOfLabel(label) <= clearanceForRole(role);
 
-    // Axis 3: the ceiling the matching grants carry, if any. Among the grants
-    // for this role, resource and one of the asked-for actions, the highest
-    // ceiling governs, and a grant with no ceiling sets none. A ceiling that
-    // is not on the scale admits nothing.
-    let ceilingOk = true;
-    const ceilings = [];
-    let unlimited = false;
+    // Axis 3: some single grant admits the record. It must name the resource,
+    // the role and one of the asked-for actions, have its condition (if any)
+    // met by this record, and carry a ceiling (if any) at or above the record's
+    // label. The ceiling thus belongs to the grant that admits the record: a
+    // grant that does not apply cannot lift another grant's ceiling. A grant
+    // with no ceiling admits on its own terms (grants are a union of permits).
+    // A ceiling not on the scale admits nothing. With no ceilings and no
+    // conditions this equals the RBAC answer, so it can only narrow.
+    const recordRank = rankOfLabel(label);
+    let someRuleAdmits = false;
     for (const rule of this._rules) {
+      if (rule.type && rule.type !== 'permit') continue;
       const names = (rule.data || []).map((data) => data.resourceType);
       if (!names.includes(resource)) continue;
-      for (const activity of (rule.activity || [])) {
+      const covers = (rule.activity || []).some((activity) => {
         const forRole = (activity.actor || []).some((actor) => actor.role === role);
-        const forAction = (activity.action || []).some((name) => actions.includes(name));
-        if (!forRole || !forAction) continue;
-        if (rule._maxConfidentiality == null) {
-          unlimited = true;
-        } else {
-          const rank = Object.prototype.hasOwnProperty.call(CONFIDENTIALITY_RANK, rule._maxConfidentiality)
-            ? CONFIDENTIALITY_RANK[rule._maxConfidentiality] : -1;
-          ceilings.push(rank);
-        }
+        const granted = (activity.action && activity.action.length) ? activity.action : ['access'];
+        const forAction = granted.some((name) => actions.includes(name));
+        return forRole && forAction;
+      });
+      if (!covers) continue;
+      if (!conditionAdmits(rule._condition, subject.confidentiality)) continue;
+      if (rule._maxConfidentiality != null) {
+        if (!Object.prototype.hasOwnProperty.call(CONFIDENTIALITY_RANK, rule._maxConfidentiality)) continue;
+        if (recordRank > CONFIDENTIALITY_RANK[rule._maxConfidentiality]) continue;
       }
-    }
-    if (!unlimited && ceilings.length > 0) {
-      ceilingOk = rankOfLabel(label) <= Math.max(...ceilings);
+      someRuleAdmits = true;
+      break;
     }
 
-    const granted = rbacGranted && clearanceOk && ceilingOk;
+    const granted = rbacGranted && clearanceOk && someRuleAdmits;
     return { granted, attributes: granted ? ['*'] : [] };
   }
 }

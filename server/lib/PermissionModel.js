@@ -9,7 +9,7 @@
 // Permission internal model". Conditions are evaluated by @ucast/mongo2js
 // (no eval), which is what retires the role-acl -> jsonpath-plus CVE chain.
 
-import { AbilityBuilder, createMongoAbility } from '@casl/ability';
+import { AbilityBuilder, createMongoAbility, mongoQueryMatcher } from '@casl/ability';
 
 // =============================================================================
 // Confidentiality (HL7 v3 Confidentiality) — the ordinal sensitivity axis
@@ -116,14 +116,16 @@ export function aclRecordToPermissionRule(rec) {
   // Optional ceiling on the record's confidentiality label for this grant
   // (an HL7 v3 Confidentiality code). Applied by the evaluator beside the role
   // clearance; absent means the grant sets no ceiling of its own.
-  if (rec.maxConfidentiality != null) rule._maxConfidentiality = String(rec.maxConfidentiality);
+  // Normalised once here (trimmed, upper-cased) so 'n' and ' N ' read as N; a
+  // value still off the scale after that admits nothing.
+  if (rec.maxConfidentiality != null) rule._maxConfidentiality = String(rec.maxConfidentiality).trim().toUpperCase();
   return rule;
 }
 
 // Port a role-acl EQUALS condition to a CASL MongoDB-style condition keyed on the
 // canonical `confidentiality` subject field. This deliberately reconciles the old
 // securityLevel/securityLabel key mismatch so conditioned grants actually evaluate.
-function caslConditionFrom(condition) {
+export function caslConditionFrom(condition) {
   if (!condition) return undefined;
   if (condition.Fn === 'EQUALS' && condition.args && typeof condition.args === 'object') {
     const firstVal = Object.values(condition.args)[0];
@@ -131,6 +133,18 @@ function caslConditionFrom(condition) {
   }
   // Unknown function — treat as unconditional (role-acl was permissive here).
   return undefined;
+}
+
+// Does a grant's condition hold for a record whose label (as the evaluator puts
+// it on the CASL subject: trimmed string, or undefined when absent) is
+// `confidentiality`? Built on caslConditionFrom and CASL's own Mongo matcher —
+// the matcher createMongoAbility uses — so a per-grant check always agrees with
+// what the compiled ability decides for the same grant and subject. A condition
+// that caslConditionFrom treats as none admits every record.
+export function conditionAdmits(condition, confidentiality) {
+  const casl = caslConditionFrom(condition);
+  if (!casl) return true;
+  return mongoQueryMatcher(casl)({ confidentiality });
 }
 
 // Compile minimal Permission.rule[] into a Map<role, MongoAbility>. Phase 1 only
