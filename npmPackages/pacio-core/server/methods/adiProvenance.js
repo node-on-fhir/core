@@ -13,6 +13,7 @@ import { get } from 'lodash';
 import { Random } from 'meteor/random';
 import moment from 'moment';
 import { AdiConstants, isAdiDocument } from '../../lib/constants/AdiConstants';
+import { methodAccess } from '../methodAccess.js';
 
 function getCustodianReference() {
   return get(Meteor, 'settings.private.pacio.custodianOrganization', 'Organization/PFEIG-Org-01');
@@ -189,6 +190,10 @@ export async function createAdiAccessAuditEvent(options) {
 Meteor.ServerMethods.define('pacio.recordAdiRetrieval', {
   description: 'Record an ADI document retrieval (view/download) as an AuditEvent',
   phi: true,
+  // Signed-in callers; the handler binds the directive to a patient the
+  // caller may reach (otherwise the not-found / not-an-ADI answers would
+  // confirm which document ids exist).
+  allow: 'authenticated',
   positionalParams: ['directiveId', 'mode'],
   schemaObject: {
     type: 'object',
@@ -207,10 +212,14 @@ Meteor.ServerMethods.define('pacio.recordAdiRetrieval', {
     throw new Meteor.Error('collection-not-found', 'DocumentReferences collection not found');
   }
 
+  const access = methodAccess();
+  access.assertPlainId(directiveId, 'directiveId');
+
   const directive = await DocumentReferences.findOneAsync({ _id: directiveId });
   if (!directive) {
     throw new Meteor.Error('not-found', 'Advance Directive not found');
   }
+  await access.requireRecordAccess(context, directive);
 
   if (!isAdiDocument(directive)) {
     throw new Meteor.Error('not-an-advance-directive', 'Document is not an advance directive');

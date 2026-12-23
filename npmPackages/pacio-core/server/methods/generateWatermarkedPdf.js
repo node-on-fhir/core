@@ -2,6 +2,7 @@
 
 import { Meteor } from 'meteor/meteor';
 import { WatermarkedPdfCache, PacioCollectionHelpers } from '../../lib/collections/PacioCollections';
+import { methodAccess } from '../methodAccess.js';
 
 // requireAuth note: generateWatermarkedPdf and getPdfMetadata historically had
 // NO auth guard. They are not genuinely public (they operate on document URLs
@@ -10,6 +11,9 @@ import { WatermarkedPdfCache, PacioCollectionHelpers } from '../../lib/collectio
 Meteor.ServerMethods.define('pacio.generateWatermarkedPdf', {
   description: 'Generate (or return a cached) watermarked copy of a PDF at a URL',
   phi: true,
+  // Signed-in callers. The server does not fetch pdfUrl: it only derives and
+  // caches a watermarked URL string.
+  allow: 'authenticated',
   positionalParams: ['pdfUrl', 'options'],
   schemaObject: {
     type: 'object',
@@ -19,6 +23,15 @@ Meteor.ServerMethods.define('pacio.generateWatermarkedPdf', {
 }, async function(params, context) {
   const pdfUrl = params.pdfUrl;
   const options = params.options || {};
+  // pdfUrl and the watermark text become part of a cache selector.
+  const access = methodAccess();
+  if (typeof pdfUrl !== 'string' || pdfUrl.length === 0 || pdfUrl.length > 2048) {
+    throw new Meteor.Error('invalid-params', 'pdfUrl must be a URL string.');
+  }
+  access.assertNoOperators(options, 'options');
+  if (options.text !== undefined && typeof options.text !== 'string') {
+    throw new Meteor.Error('invalid-params', 'options.text must be text.');
+  }
 
   const {
     text = 'WATERMARK',
@@ -67,6 +80,8 @@ Meteor.ServerMethods.define('pacio.generateWatermarkedPdf', {
 Meteor.ServerMethods.define('pacio.getPdfMetadata', {
   description: 'Extract metadata (title, author, page count) from a PDF at a URL',
   phi: true,
+  // Signed-in callers. Placeholder: returns fixed metadata and fetches nothing.
+  allow: 'authenticated',
   positionalParams: ['pdfUrl'],
   schemaObject: {
     type: 'object',
@@ -103,6 +118,8 @@ Meteor.ServerMethods.define('pacio.getPdfMetadata', {
 
 Meteor.ServerMethods.define('pacio.cleanupWatermarkCache', {
   description: 'Remove expired entries from the watermarked-PDF cache',
+  // Cache maintenance (also run hourly by the server itself): administrators.
+  allow: 'admin',
   phi: false
 }, async function(params, context) {
   const result = await PacioCollectionHelpers.cleanupExpiredCache();

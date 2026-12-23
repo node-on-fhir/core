@@ -1,4 +1,13 @@
 // /packages/pacio-core/server/publications/pacioPublications.js
+//
+// Every publication here resolves the subscriber on the server and publishes
+// only records about patients that subscriber may see (Meteor.MethodAccess
+// patientScopedSelector: an administrator, and a clinician while
+// practitionerFullAccess is on, see any patient; anyone else only their own
+// patient set). Nothing a client sends is used as a Mongo selector or as find
+// options: a subscription may pass plain-string ids / filter values and a
+// numeric limit, and the selector is built here.
+// (CareCommons security assessment 2026-12-23, NF-4.)
 
 import { Meteor } from 'meteor/meteor';
 import { check, Match } from 'meteor/check';
@@ -11,32 +20,70 @@ import {
 import { Beds } from '../../lib/collections/BedsCollection';
 import { mergeAdiSelector } from '../../lib/constants/AdiConstants';
 import { createAdiAccessAuditEvent } from '../methods/adiProvenance';
+import { publicationAccess, isClinicalStaff } from '../methodAccess.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('pacioPublications') : console);
 
+// PACIO-local collections key the patient by a bare `patientId` field.
+const PATIENT_ID_FIELD = { paths: ['patientId'] };
+
+const TOC_COMPOSITION_TYPE_CODES = [
+  'transition-of-care',
+  'continuity-of-care-document',
+  '18776-5',
+  '34133-9',
+  '18761-7',
+  // Physician Discharge summary — seen in imported PACIO ToC bundles
+  '11490-0'
+];
+const MEDICATION_LIST_CODES = ['medications', '10160-0', '29549-3'];
+
+// Who is subscribing: { access, caller }, or null when nobody is signed in or
+// the access helper is missing (the publication then publishes nothing).
+async function resolveSubscriber(publication, publicationName) {
+  if (!publication.userId) {
+    return null;
+  }
+  const access = publicationAccess(publicationName);
+  if (!access) {
+    return null;
+  }
+  const caller = await access.resolveCaller(publication.userId);
+  if (!caller) {
+    log.debug('No caller resolved; publishing nothing', { publication: publicationName });
+    return null;
+  }
+  return { access: access, caller: caller };
+}
+
+function collectionNamed(name) {
+  return get(Meteor, ['Collections', name]) || get(global, ['Collections', name]) || null;
+}
+
 // Publish advance directives
-Meteor.publish('pacio.advanceDirectives', function(patientId, directiveId) {
+Meteor.publish('pacio.advanceDirectives', async function(patientId, directiveId) {
   check(patientId, Match.Maybe(String));
   check(directiveId, Match.Maybe(String));
-  
-  if (!this.userId) {
-    return this.ready();
-  }
-  
-  const query = {};
 
-  if (directiveId) {
-    query._id = directiveId;
-  } else if (patientId) {
-    query['subject.reference'] = `Patient/${patientId}`;
+  const subscriber = await resolveSubscriber(this, 'pacio.advanceDirectives');
+  if (!subscriber) {
+    return this.ready();
   }
 
   // Advance directives live in the shared DocumentReferences collection,
   // distinguished by ADI profile / directive type codes
-  const DocumentReferences = Meteor.Collections && Meteor.Collections.DocumentReferences;
+  const DocumentReferences = collectionNamed('DocumentReferences');
   if (!DocumentReferences) {
     return this.ready();
   }
+
+  // A directive asked for by id is still limited to the caller's patients.
+  const filter = directiveId ? { _id: directiveId } : {};
+  const selector = subscriber.access.patientScopedSelector(
+    subscriber.caller,
+    directiveId ? undefined : (patientId || undefined),
+    mergeAdiSelector(filter)
+  );
 
   // Record who queried for ADI documents (fire-and-forget; audit failure
   // must never break the publication)
@@ -53,388 +100,256 @@ Meteor.publish('pacio.advanceDirectives', function(patientId, directiveId) {
     console.error('[pacio.advanceDirectives] Access audit failed:', error);
   }
 
-  return DocumentReferences.find(mergeAdiSelector(query), {
-    sort: { date: -1 }
-  });
+  return DocumentReferences.find(selector, subscriber.access.findOptions(undefined, undefined, { date: -1 }));
 });
 
-// Publish all compositions
-Meteor.publish('pacio.compositions', function(queryOrPatientId, options) {
-  // Support both old patientId parameter and new query object
-  let query = {};
-  
-  if (typeof queryOrPatientId === 'string') {
-    // Old API: patientId as string
-    check(queryOrPatientId, Match.Maybe(String));
-    if (queryOrPatientId) {
-      query['subject.reference'] = `Patient/${queryOrPatientId}`;
-    }
-  } else if (typeof queryOrPatientId === 'object') {
-    // New API: query object for search
-    check(queryOrPatientId, Match.Maybe(Object));
-    query = queryOrPatientId || {};
-  } else {
-    check(queryOrPatientId, Match.Maybe(String));
-  }
-  
-  check(options, Match.Maybe(Object));
-  
-  if (!this.userId) {
+// Publish compositions.
+// First argument: a patient id (string), or a small filter object of plain
+// strings: { patientId, status, typeCode }. It is never used as a selector.
+// Second argument: { limit: Number } only.
+Meteor.publish('pacio.compositions', async function(queryOrPatientId, options) {
+  check(queryOrPatientId, Match.Maybe(Match.OneOf(String, {
+    patientId: Match.Maybe(String),
+    status: Match.Maybe(String),
+    typeCode: Match.Maybe(String)
+  })));
+  check(options, Match.Maybe({ limit: Match.Maybe(Match.Integer) }));
+
+  const subscriber = await resolveSubscriber(this, 'pacio.compositions');
+  if (!subscriber) {
     return this.ready();
   }
-  
-  const Compositions = Meteor.Collections && Meteor.Collections.Compositions;
+
+  const Compositions = collectionNamed('Compositions');
   if (!Compositions) {
     return this.ready();
   }
-  
-  // Apply options with defaults
-  const queryOptions = Object.assign({
-    sort: { date: -1 },
-    limit: 1000
-  }, options);
-  
-  return Compositions.find(query, queryOptions);
+
+  let patientId;
+  const filter = {};
+  if (typeof queryOrPatientId === 'string') {
+    patientId = queryOrPatientId || undefined;
+  } else if (queryOrPatientId) {
+    patientId = queryOrPatientId.patientId || undefined;
+    if (queryOrPatientId.status) {
+      filter.status = queryOrPatientId.status;
+    }
+    if (queryOrPatientId.typeCode) {
+      filter['type.coding.code'] = queryOrPatientId.typeCode;
+    }
+  }
+
+  return Compositions.find(
+    subscriber.access.patientScopedSelector(subscriber.caller, patientId, filter),
+    subscriber.access.findOptions(get(options, 'limit'), 1000, { date: -1 })
+  );
 });
 
 // Publish transition of care documents
-Meteor.publish('pacio.transitionOfCare', function(patientId, compositionId) {
+Meteor.publish('pacio.transitionOfCare', async function(patientId, compositionId) {
   check(patientId, Match.Maybe(String));
   check(compositionId, Match.Maybe(String));
-  
-  if (!this.userId) {
+
+  const subscriber = await resolveSubscriber(this, 'pacio.transitionOfCare');
+  if (!subscriber) {
     return this.ready();
   }
-  
-  const query = {
-    $or: [
-      { 'type.coding.code': 'transition-of-care' },
-      { 'type.coding.code': 'continuity-of-care-document' },
-      { 'type.coding.code': '18776-5' },
-      { 'type.coding.code': '34133-9' },
-      { 'type.coding.code': '18761-7' },
-      // Physician Discharge summary — seen in imported PACIO ToC bundles
-      { 'type.coding.code': '11490-0' }
-    ]
-  };
-  
-  if (compositionId) {
-    query._id = compositionId;
-  } else if (patientId) {
-    query['subject.reference'] = `Patient/${patientId}`;
-  }
-  
-  const Compositions = Meteor.Collections && Meteor.Collections.Compositions;
+
+  const Compositions = collectionNamed('Compositions');
   if (!Compositions) {
     return this.ready();
   }
-  
-  return Compositions.find(query, {
-    sort: { date: -1 }
-  });
+
+  const filter = { 'type.coding.code': { $in: TOC_COMPOSITION_TYPE_CODES } };
+  if (compositionId) {
+    filter._id = compositionId;
+  }
+
+  return Compositions.find(
+    subscriber.access.patientScopedSelector(subscriber.caller, compositionId ? undefined : (patientId || undefined), filter),
+    subscriber.access.findOptions(undefined, undefined, { date: -1 })
+  );
 });
 
 // Publish medication lists
-Meteor.publish('pacio.medicationLists', function(patientId) {
+Meteor.publish('pacio.medicationLists', async function(patientId) {
   check(patientId, Match.Maybe(String));
-  
-  if (!this.userId) {
+
+  const subscriber = await resolveSubscriber(this, 'pacio.medicationLists');
+  if (!subscriber) {
     return this.ready();
   }
-  
-  const query = {
-    $or: [
-      { 'code.coding.code': 'medications' },
-      { 'code.coding.code': '10160-0' },
-      { 'code.coding.code': '29549-3' }
-    ]
-  };
-  
-  if (patientId) {
-    query['subject.reference'] = `Patient/${patientId}`;
-  }
-  
-  const Lists = Meteor.Collections && Meteor.Collections.Lists;
+
+  const Lists = collectionNamed('Lists');
   if (!Lists) {
     return this.ready();
   }
-  
-  return Lists.find(query, {
-    sort: { date: -1 }
-  });
+
+  return Lists.find(
+    subscriber.access.patientScopedSelector(subscriber.caller, patientId || undefined, {
+      'code.coding.code': { $in: MEDICATION_LIST_CODES }
+    }),
+    subscriber.access.findOptions(undefined, undefined, { date: -1 })
+  );
 });
 
 // Publish enhanced goals with achievements
-Meteor.publish('pacio.goalsWithAchievements', function(patientId) {
+Meteor.publish('pacio.goalsWithAchievements', async function(patientId) {
   // Maybe: clients subscribe with Session.get('selectedPatientId'), which is
   // undefined until a patient is selected — a strict String check throws
   // "Match failed" into the server logs on every such render.
   check(patientId, Match.Maybe(String));
 
-  if (!this.userId || !patientId) {
+  if (!patientId) {
     return this.ready();
   }
-  
-  const Goals = Meteor.Collections && Meteor.Collections.Goals;
+  const subscriber = await resolveSubscriber(this, 'pacio.goalsWithAchievements');
+  if (!subscriber) {
+    return this.ready();
+  }
+
+  const Goals = collectionNamed('Goals');
   if (!Goals) {
     return this.ready();
   }
-  
-  const publications = [
-    Goals.find({
-      'subject.reference': `Patient/${patientId}`
-    }),
-    GoalAchievements.find({ patientId })
+
+  const access = subscriber.access;
+  return [
+    Goals.find(access.patientScopedSelector(subscriber.caller, patientId), access.findOptions()),
+    GoalAchievements.find(access.patientScopedSelector(subscriber.caller, patientId, {}, PATIENT_ID_FIELD), access.findOptions())
   ];
-  
-  return publications;
 });
+
+// One patient-scoped collection, optionally narrowed to one patient.
+function publishPatientScoped(publicationName, collectionName, sort) {
+  Meteor.publish(publicationName, async function(patientId) {
+    check(patientId, Match.Maybe(String));
+
+    const subscriber = await resolveSubscriber(this, publicationName);
+    if (!subscriber) {
+      return this.ready();
+    }
+
+    const collection = collectionNamed(collectionName);
+    if (!collection) {
+      return this.ready();
+    }
+
+    return collection.find(
+      subscriber.access.patientScopedSelector(subscriber.caller, patientId || undefined),
+      subscriber.access.findOptions(undefined, undefined, sort)
+    );
+  });
+}
 
 // Publish nutrition orders
-Meteor.publish('pacio.nutritionOrders', function(patientId) {
-  check(patientId, Match.Maybe(String));
-  
-  if (!this.userId) {
-    return this.ready();
-  }
-  
-  const query = {};
-  if (patientId) {
-    query['patient.reference'] = `Patient/${patientId}`;
-  }
-  
-  const NutritionOrders = Meteor.Collections && Meteor.Collections.NutritionOrders;
-  if (!NutritionOrders) {
-    return this.ready();
-  }
-  
-  return NutritionOrders.find(query, {
-    sort: { dateTime: -1 }
-  });
-});
+publishPatientScoped('pacio.nutritionOrders', 'NutritionOrders', { dateTime: -1 });
 
 // Publish service requests
-Meteor.publish('pacio.serviceRequests', function(patientId) {
-  check(patientId, Match.Maybe(String));
-  
-  if (!this.userId) {
-    return this.ready();
-  }
-  
-  const query = {};
-  if (patientId) {
-    query['subject.reference'] = `Patient/${patientId}`;
-  }
-  
-  const ServiceRequests = Meteor.Collections && Meteor.Collections.ServiceRequests;
-  if (!ServiceRequests) {
-    return this.ready();
-  }
-  
-  return ServiceRequests.find(query, {
-    sort: { authoredOn: -1 }
-  });
-});
+publishPatientScoped('pacio.serviceRequests', 'ServiceRequests', { authoredOn: -1 });
 
 // Publish document references
-Meteor.publish('pacio.documentReferences', function(patientId) {
-  check(patientId, Match.Maybe(String));
-  
-  if (!this.userId) {
-    return this.ready();
-  }
-  
-  const query = {};
-  if (patientId) {
-    query['subject.reference'] = `Patient/${patientId}`;
-  }
-  
-  const DocumentReferences = Meteor.Collections && Meteor.Collections.DocumentReferences;
-  if (!DocumentReferences) {
-    return this.ready();
-  }
-  
-  return DocumentReferences.find(query, {
-    sort: { date: -1 }
-  });
-});
+publishPatientScoped('pacio.documentReferences', 'DocumentReferences', { date: -1 });
 
 // Publish related persons (emergency contacts / healthcare agents)
-Meteor.publish('pacio.relatedPersons', function(patientId) {
-  check(patientId, Match.Maybe(String));
-
-  if (!this.userId) {
-    return this.ready();
-  }
-
-  const query = {};
-  if (patientId) {
-    query['patient.reference'] = { $in: [`Patient/${patientId}`, `urn:uuid:${patientId}`] };
-  }
-
-  const RelatedPersons = Meteor.Collections && Meteor.Collections.RelatedPersons;
-  if (!RelatedPersons) {
-    return this.ready();
-  }
-
-  return RelatedPersons.find(query);
-});
+publishPatientScoped('pacio.relatedPersons', 'RelatedPersons', undefined);
 
 // Publish consents (advance-directive care preferences)
-Meteor.publish('pacio.consents', function(patientId) {
-  check(patientId, Match.Maybe(String));
+publishPatientScoped('pacio.consents', 'Consents', { dateTime: -1 });
 
-  if (!this.userId) {
-    return this.ready();
-  }
-
-  const query = {};
-  if (patientId) {
-    query['patient.reference'] = { $in: [`Patient/${patientId}`, `urn:uuid:${patientId}`] };
-  }
-
-  const Consents = Meteor.Collections && Meteor.Collections.Consents;
-  if (!Consents) {
-    return this.ready();
-  }
-
-  return Consents.find(query, {
-    sort: { dateTime: -1 }
-  });
-});
-
-// Publish patients with role-based ACL
+// Publish patients. Who sees which Patient records:
+//   - an administrator, and a clinician while practitionerFullAccess is on:
+//     any patient (optionally one by id, or a name / identifier search);
+//   - a clinician while practitionerFullAccess is off: their own patient set,
+//     the patients assigned to them (generalPractitioner) and records marked
+//     unrestricted;
+//   - anyone else: their own patient set only.
 Meteor.publish('pacio.patients', async function(patientId, searchText) {
   check(patientId, Match.Maybe(String));
   check(searchText, Match.Maybe(String));
 
-  if (!this.userId) {
+  const subscriber = await resolveSubscriber(this, 'pacio.patients');
+  if (!subscriber) {
     return this.ready();
   }
+  const access = subscriber.access;
+  const caller = subscriber.caller;
 
-  // Get user and determine role
-  const user = await Meteor.users.findOneAsync(this.userId);
-  if (!user) {
-    log.debug('pacio.patients - User not found for userId', { userId: this.userId });
-    return this.ready();
+  // Search text is matched as literal text, never as a pattern.
+  let searchFilter = {};
+  const trimmedSearch = typeof searchText === 'string' ? searchText.trim().slice(0, 100) : '';
+  if (trimmedSearch.length > 0) {
+    const searchRegex = new RegExp(access.escapeRegExp(trimmedSearch), 'i');
+    searchFilter = {
+      $or: [
+        { 'name.text': searchRegex },
+        { 'name.family': searchRegex },
+        { 'name.given': searchRegex },
+        { 'identifier.value': searchRegex }
+      ]
+    };
   }
 
-  // Role priority: practitioner > provider > patient (mirrors FhirEndpoints.js)
-  function getAuthorizedRole(userRoles) {
-    const authorizedRoles = ['healthcare practitioner', 'healthcare provider', 'patient'];
-    if (Array.isArray(userRoles)) {
-      for (const role of authorizedRoles) {
-        if (userRoles.includes(role)) {
-          return role;
-        }
-      }
+  let selector;
+  if (!caller.fullAccess && caller.isClinician) {
+    // Assigned patients only.
+    const reachable = [{ 'meta.security.display': 'unrestricted' }];
+    const practitionerId = get(caller, 'practitionerId');
+    if (typeof practitionerId === 'string' && practitionerId.length > 0) {
+      reachable.push({ 'generalPractitioner.reference': `Practitioner/${practitionerId}` });
+      reachable.push({ 'generalPractitioner.reference': { $regex: access.escapeRegExp(practitionerId) } });
     }
-    return 'patient';
-  }
-
-  const authorizedRole = getAuthorizedRole(get(user, 'roles', []));
-  log.debug('pacio.patients - User role', { authorizedRole, userId: this.userId });
-
-  let query = {};
-
-  // If specific patient ID provided
-  if (patientId) {
-    query.$or = [
-      { id: patientId },
-      { _id: patientId }
-    ];
-  }
-
-  // If search text provided, search in name fields
-  if (searchText && searchText.length > 0) {
-    const searchRegex = new RegExp(searchText, 'i');
-    query.$or = [
-      { 'name.text': searchRegex },
-      { 'name.family': searchRegex },
-      { 'name.given': searchRegex },
-      { 'identifier.value': searchRegex }
-    ];
-  }
-
-  // ROLE-BASED ACL
-  if (authorizedRole === 'healthcare practitioner' || authorizedRole === 'healthcare provider') {
-    const practitionerFullAccess = get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true);
-
-    if (practitionerFullAccess) {
-      // Full access - no restrictions, query passes through as-is
-      console.log('pacio.patients - Practitioner access (full)'); // phi-audit: ok
-    } else {
-      // Assigned patients only - filter by generalPractitioner.reference
-      const practitionerId = user.practitionerId;
-
-      if (practitionerId) {
-        const practitionerFilter = {
-          $or: [
-            { 'meta.security.display': 'unrestricted' },
-            { 'generalPractitioner.reference': `Practitioner/${practitionerId}` },
-            { 'generalPractitioner.reference': { $regex: practitionerId } }
-          ]
-        };
-        query = Object.keys(query).length > 0 ? { $and: [practitionerFilter, query] } : practitionerFilter;
-        console.log('pacio.patients - Practitioner access (assigned-only)'); // phi-audit: ok
-      } else {
-        // Practitioner role but no practitionerId - show unrestricted only
-        query = { 'meta.security.display': 'unrestricted' };
-        console.log('pacio.patients - Practitioner role but no practitionerId'); // phi-audit: ok
-      }
+    const ownPatientIds = (caller.memberPatientIds || []).filter(function(id) { return typeof id === 'string' && id.length > 0; });
+    if (ownPatientIds.length > 0) {
+      reachable.push({ _id: { $in: ownPatientIds } });
+      reachable.push({ id: { $in: ownPatientIds } });
     }
-  } else if (authorizedRole === 'patient') {
-    // Patients can ONLY see their own record
-    const userPatientId = user.patientId;
-
-    if (userPatientId) {
-      const patientFilter = {
-        $or: [
-          { _id: userPatientId },
-          { id: userPatientId }
-        ]
-      };
-      query = Object.keys(query).length > 0 ? { $and: [patientFilter, query] } : patientFilter;
-      log.debug('pacio.patients - Patient restricted to own record', { userPatientId });
-    } else {
-      console.log('pacio.patients - Patient role but no patientId - returning empty'); // phi-audit: ok
-      return this.ready();
+    const parts = [{ $or: reachable }];
+    if (patientId) {
+      // Membership in a one-element list on each field, ANDed with the
+      // caller's reach above (same shape as the core's Patient-collection scope).
+      parts.push({ $or: [{ _id: { $in: [patientId] } }, { id: { $in: [patientId] } }] });
     }
+    if (Object.keys(searchFilter).length > 0) {
+      parts.push(searchFilter);
+    }
+    selector = parts.length === 1 ? parts[0] : { $and: parts };
+    log.debug('pacio.patients - clinician, assigned patients only');
   } else {
-    // Unknown role - deny access
-    log.debug('pacio.patients - Unknown role, returning empty', { authorizedRole });
-    return this.ready();
+    selector = access.patientScopedSelector(caller, patientId || undefined, searchFilter, { patientCollection: true });
+    log.debug('pacio.patients - scoped to caller', { fullAccess: caller.fullAccess === true });
   }
 
-  // Get Patients collection from global.Collections
-  const Patients = await global.Collections.Patients;
+  const Patients = collectionNamed('Patients');
   if (!Patients) {
     console.warn('pacio.patients - Patients collection not found'); // phi-audit: ok
     return this.ready();
   }
 
-  // Limit results for performance
-  const options = {
-    limit: searchText ? 50 : 100
-    // Removed sort due to MongoDB parallel array indexing issues with FHIR name structure
-  };
-
-  log.phi('pacio.patients - Final query', { query }, { action: 'search' });
-  return Patients.find(query, options);
+  // Limit results for performance.
+  // No sort: MongoDB parallel-array indexing issues with the FHIR name structure.
+  return Patients.find(selector, access.findOptions(undefined, trimmedSearch ? 50 : 100));
 });
 
 // Publish patient sync status
-Meteor.publish('pacio.patientSyncStatus', function(patientId) {
+Meteor.publish('pacio.patientSyncStatus', async function(patientId) {
   check(patientId, Match.Maybe(String));
 
-  if (!this.userId || !patientId) {
+  if (!patientId) {
+    return this.ready();
+  }
+  const subscriber = await resolveSubscriber(this, 'pacio.patientSyncStatus');
+  if (!subscriber) {
     return this.ready();
   }
 
-  return PatientSyncStatus.find({ patientId });
+  return PatientSyncStatus.find(
+    subscriber.access.patientScopedSelector(subscriber.caller, patientId, {}, PATIENT_ID_FIELD),
+    subscriber.access.findOptions()
+  );
 });
 
-// Publish advance directive templates
+// Publish advance directive templates (blank forms; no patient data)
 Meteor.publish('pacio.advanceDirectiveTemplates', function() {
   if (!this.userId) {
     return this.ready();
@@ -443,20 +358,38 @@ Meteor.publish('pacio.advanceDirectiveTemplates', function() {
   return AdvanceDirectiveTemplates.find({ isActive: true });
 });
 
-// Publish beds
-Meteor.publish('pacio.beds', function(query = {}) {
+// Publish beds. A bed record carries the occupant's name, MRN and age, so the
+// bed board is for clinicians and administrators; anyone else sees only a bed
+// occupied by a patient in their own record set.
+Meteor.publish('pacio.beds', async function(query = {}) {
   check(query, Match.Optional({
     status: Match.Optional(String),
     facilityId: Match.Optional(String),
     bedType: Match.Optional(String),
     ward: Match.Optional(String)
   }));
-  
-  if (!this.userId) {
+
+  const subscriber = await resolveSubscriber(this, 'pacio.beds');
+  if (!subscriber) {
     return this.ready();
   }
-  
-  return Beds.find(query);
+
+  // Rebuilt field by field from the checked plain strings.
+  const filter = {};
+  ['status', 'facilityId', 'bedType', 'ward'].forEach(function(field) {
+    const value = get(query, field);
+    if (typeof value === 'string' && value.length > 0) {
+      filter[field] = value;
+    }
+  });
+
+  if (isClinicalStaff(subscriber.caller)) {
+    return Beds.find(filter, subscriber.access.findOptions());
+  }
+  return Beds.find(
+    subscriber.access.patientScopedSelector(subscriber.caller, undefined, filter, PATIENT_ID_FIELD),
+    subscriber.access.findOptions()
+  );
 });
 
 // Publish all PACIO resources for a patient
@@ -464,203 +397,188 @@ Meteor.publish('pacio.patientResources', async function(patientId) {
   // Maybe(String): clients subscribe with null before a patient is selected
   check(patientId, Match.Maybe(String));
 
-  if (!this.userId || !patientId) {
+  if (!patientId) {
     return this.ready();
   }
-  
-  const patientRef = `Patient/${patientId}`;
-  
-  // Get collections from global.Collections
-  const Patients = await global.Collections.Patients;
-  const Compositions = await global.Collections.Compositions;
-  const Lists = await global.Collections.Lists;
-  const Goals = await global.Collections.Goals;
-  const NutritionOrders = await global.Collections.NutritionOrders;
-  const ServiceRequests = await global.Collections.ServiceRequests;
-  const DocumentReferences = await global.Collections.DocumentReferences;
-  
-  const publications = [];
-  
-  // Patient record itself (MongoDB _id is the source of truth; loaders set _id = id)
-  if (Patients) {
-    publications.push(Patients.find({ _id: patientId }));
+  const subscriber = await resolveSubscriber(this, 'pacio.patientResources');
+  if (!subscriber) {
+    return this.ready();
   }
-  
+  const access = subscriber.access;
+  const caller = subscriber.caller;
+
+  // The patient must be one this caller may see; a signed-in account is not enough.
+  if (!access.canAccessPatient(caller, patientId)) {
+    log.warn('pacio.patientResources refused: patient outside the caller\'s set', { userId: this.userId });
+    return this.ready();
+  }
+
+  function scoped(filter) {
+    return access.patientScopedSelector(caller, patientId, filter || {});
+  }
+
+  const Patients = collectionNamed('Patients');
+  const Compositions = collectionNamed('Compositions');
+  const Lists = collectionNamed('Lists');
+  const Goals = collectionNamed('Goals');
+  const NutritionOrders = collectionNamed('NutritionOrders');
+  const ServiceRequests = collectionNamed('ServiceRequests');
+  const DocumentReferences = collectionNamed('DocumentReferences');
+
+  const publications = [];
+
+  // Patient record itself
+  if (Patients) {
+    publications.push(Patients.find(
+      access.patientScopedSelector(caller, patientId, {}, { patientCollection: true }),
+      access.findOptions(undefined, 5)
+    ));
+  }
+
   // Advance Directives are DocumentReferences — covered by the
   // DocumentReferences cursor below (no separate collection)
 
   // Transition of Care documents
   if (Compositions) {
-    publications.push(Compositions.find({
-      'subject.reference': patientRef,
-      $or: [
-        { 'type.coding.code': 'transition-of-care' },
-        { 'type.coding.code': '18776-5' },
-        { 'type.coding.code': '34133-9' },
-        { 'type.coding.code': '18761-7' },
-        // Physician Discharge summary — seen in imported PACIO ToC bundles
-        { 'type.coding.code': '11490-0' }
-      ]
-    }));
+    publications.push(Compositions.find(scoped({
+      'type.coding.code': { $in: ['transition-of-care', '18776-5', '34133-9', '18761-7', '11490-0'] }
+    }), access.findOptions()));
   }
-  
+
   // Medication Lists
   if (Lists) {
-    publications.push(Lists.find({
-      'subject.reference': patientRef,
-      $or: [
-        { 'code.coding.code': 'medications' },
-        { 'code.coding.code': '10160-0' },
-        { 'code.coding.code': '29549-3' }
-      ]
-    }));
+    publications.push(Lists.find(scoped({
+      'code.coding.code': { $in: MEDICATION_LIST_CODES }
+    }), access.findOptions()));
   }
-  
+
   // Goals with achievements
   if (Goals) {
-    publications.push(Goals.find({
-      'subject.reference': patientRef
-    }));
+    publications.push(Goals.find(scoped(), access.findOptions()));
   }
-  publications.push(GoalAchievements.find({ patientId }));
-  
+  publications.push(GoalAchievements.find(
+    access.patientScopedSelector(caller, patientId, {}, PATIENT_ID_FIELD),
+    access.findOptions()
+  ));
+
   // Nutrition Orders
   if (NutritionOrders) {
-    publications.push(NutritionOrders.find({
-      'patient.reference': patientRef
-    }));
+    publications.push(NutritionOrders.find(scoped(), access.findOptions()));
   }
-  
+
   // Service Requests
   if (ServiceRequests) {
-    publications.push(ServiceRequests.find({
-      'subject.reference': patientRef
-    }));
+    publications.push(ServiceRequests.find(scoped(), access.findOptions()));
   }
-  
+
   // Document References
   if (DocumentReferences) {
-    publications.push(DocumentReferences.find({
-      'subject.reference': patientRef
-    }));
+    publications.push(DocumentReferences.find(scoped(), access.findOptions()));
   }
-  
+
   // Sync Status
-  publications.push(PatientSyncStatus.find({ patientId }));
-  
+  publications.push(PatientSyncStatus.find(
+    access.patientScopedSelector(caller, patientId, {}, PATIENT_ID_FIELD),
+    access.findOptions()
+  ));
+
   return publications;
 });
 
 // Publish TOC DocumentReferences (filtered by TOC profile)
-Meteor.publish('pacio.tocDocumentReferences', function(patientId) {
+Meteor.publish('pacio.tocDocumentReferences', async function(patientId) {
   check(patientId, Match.Maybe(String));
 
-  if (!this.userId) {
+  const subscriber = await resolveSubscriber(this, 'pacio.tocDocumentReferences');
+  if (!subscriber) {
     return this.ready();
   }
 
-  const query = {
-    'meta.profile': 'http://hl7.org/fhir/us/pacio-toc/StructureDefinition/TOC-DocumentReference'
-  };
-
-  if (patientId) {
-    query['subject.reference'] = `Patient/${patientId}`;
-  }
-
-  const DocumentReferences = Meteor.Collections && Meteor.Collections.DocumentReferences;
+  const DocumentReferences = collectionNamed('DocumentReferences');
   if (!DocumentReferences) {
     return this.ready();
   }
 
-  return DocumentReferences.find(query, {
-    sort: { date: -1 }
-  });
+  return DocumentReferences.find(
+    subscriber.access.patientScopedSelector(subscriber.caller, patientId || undefined, {
+      'meta.profile': 'http://hl7.org/fhir/us/pacio-toc/StructureDefinition/TOC-DocumentReference'
+    }),
+    subscriber.access.findOptions(undefined, undefined, { date: -1 })
+  );
 });
 
 // Publish PFE QuestionnaireResponses (filtered by PFE profile)
-Meteor.publish('pacio.pfeAssessments', function(patientId) {
+Meteor.publish('pacio.pfeAssessments', async function(patientId) {
   check(patientId, Match.Maybe(String));
 
-  if (!this.userId) {
+  const subscriber = await resolveSubscriber(this, 'pacio.pfeAssessments');
+  if (!subscriber) {
     return this.ready();
   }
 
-  const query = {
-    'meta.profile': 'http://hl7.org/fhir/us/pacio-pfe/StructureDefinition/pfe-questionnaire-response'
-  };
-
-  if (patientId) {
-    query['subject.reference'] = { $in: [
-      `Patient/${patientId}`,
-      `urn:uuid:${patientId}`
-    ]};
-  }
-
-  const QuestionnaireResponses = Meteor.Collections && Meteor.Collections.QuestionnaireResponses;
+  const QuestionnaireResponses = collectionNamed('QuestionnaireResponses');
   if (!QuestionnaireResponses) {
     return this.ready();
   }
 
-  return QuestionnaireResponses.find(query, {
-    sort: { authored: -1 }
-  });
+  return QuestionnaireResponses.find(
+    subscriber.access.patientScopedSelector(subscriber.caller, patientId || undefined, {
+      'meta.profile': 'http://hl7.org/fhir/us/pacio-pfe/StructureDefinition/pfe-questionnaire-response'
+    }),
+    subscriber.access.findOptions(undefined, undefined, { authored: -1 })
+  );
 });
 
-// Publish recent updates across all PACIO resources
-Meteor.publish('pacio.recentUpdates', function(limit = 10) {
+// Publish recent updates across all PACIO resources (each limited to the
+// patients the caller may see)
+Meteor.publish('pacio.recentUpdates', async function(limit = 10) {
   check(limit, Match.Integer);
-  
-  if (!this.userId) {
+
+  const subscriber = await resolveSubscriber(this, 'pacio.recentUpdates');
+  if (!subscriber) {
     return this.ready();
   }
-  
+  const access = subscriber.access;
+  const caller = subscriber.caller;
+
   // This would ideally use a unified activity log
   // For now, return recent items from each collection
-  const DocumentReferences = Meteor.Collections && Meteor.Collections.DocumentReferences;
-  const Compositions = Meteor.Collections && Meteor.Collections.Compositions;
-  const Goals = Meteor.Collections && Meteor.Collections.Goals;
-  const NutritionOrders = Meteor.Collections && Meteor.Collections.NutritionOrders;
+  const perCollection = Math.max(1, Math.floor(Math.min(Math.max(limit, 1), 100) / 4));
+
+  function scoped(filter) {
+    return access.patientScopedSelector(caller, undefined, filter || {});
+  }
+
+  const DocumentReferences = collectionNamed('DocumentReferences');
+  const Compositions = collectionNamed('Compositions');
+  const Goals = collectionNamed('Goals');
+  const NutritionOrders = collectionNamed('NutritionOrders');
 
   const cursors = [];
 
   if (DocumentReferences) {
     // Advance directives (ADI DocumentReferences)
-    cursors.push(DocumentReferences.find(mergeAdiSelector({}), {
-      sort: { 'meta.lastUpdated': -1 },
-      limit: Math.floor(limit / 4)
-    }));
+    cursors.push(DocumentReferences.find(scoped(mergeAdiSelector({})), access.findOptions(perCollection, perCollection, { 'meta.lastUpdated': -1 })));
   } else {
     console.warn('[pacio.recentUpdates] DocumentReferences collection not available');
   }
 
   if (Compositions) {
-    cursors.push(Compositions.find({
-      $or: [
-        { 'type.coding.code': 'transition-of-care' },
-        { 'type.coding.code': '18776-5' }
-      ]
-    }, {
-      sort: { date: -1 },
-      limit: Math.floor(limit / 4)
-    }));
+    cursors.push(Compositions.find(scoped({
+      'type.coding.code': { $in: ['transition-of-care', '18776-5'] }
+    }), access.findOptions(perCollection, perCollection, { date: -1 })));
   } else {
     console.warn('[pacio.recentUpdates] Compositions collection not available');
   }
 
   if (Goals) {
-    cursors.push(Goals.find({}, {
-      sort: { startDate: -1 },
-      limit: Math.floor(limit / 4)
-    }));
+    cursors.push(Goals.find(scoped(), access.findOptions(perCollection, perCollection, { startDate: -1 })));
   } else {
     console.warn('[pacio.recentUpdates] Goals collection not available');
   }
 
   if (NutritionOrders) {
-    cursors.push(NutritionOrders.find({}, {
-      sort: { dateTime: -1 },
-      limit: Math.floor(limit / 4)
-    }));
+    cursors.push(NutritionOrders.find(scoped(), access.findOptions(perCollection, perCollection, { dateTime: -1 })));
   } else {
     console.warn('[pacio.recentUpdates] NutritionOrders collection not available');
   }

@@ -27,6 +27,19 @@
 // tags they already had. When the caller names the patient that was selected
 // (linkToPatientId), the fetched Patient is linked to it (patients.link,
 // 'seealso') and the link is recorded on the run so a flush removes it too.
+//
+// Access (CareCommons security assessment 2026-12-23, NF-4):
+//   - sessionToken path: the session must belong to the caller, and the
+//     request goes only to that session's own FHIR base (a url argument is
+//     ignored), so the bearer token cannot be sent anywhere else.
+//   - operator-typed endpoint (url + patientId, no session): a dev/ops
+//     feature. Clinicians and administrators only; off in a production
+//     deployment unless settings.private.pacio.operatorEndpointFetch is true;
+//     every request goes through the outbound guard (Meteor.MethodAccess
+//     safeFetch) and the fetch is audited with its destination.
+//   - a caller who is not a clinician or administrator can only land records
+//     into patient records that are theirs (see buildLandingGuard): a remote
+//     server cannot be used to overwrite, or write into, someone else's chart.
 
 import { Meteor } from 'meteor/meteor';
 import { Random } from 'meteor/random';
@@ -38,6 +51,9 @@ import {
   collectReferences
 } from '../../lib/uscdiQueryManifest.js';
 import { keepProvenanceTags, attachmentSourceFor } from '../../lib/patientFetchRun.mjs';
+import { methodAccess, isClinicalStaff } from '../methodAccess.js';
+
+const OPERATOR_ENDPOINT_SETTING = 'pacio.operatorEndpointFetch';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('fetchPatientEverything') : console);
 
@@ -74,6 +90,10 @@ async function landResource(resource, sourceUri, run) {
   if (!resource || !resource.resourceType || !resource.id) {
     return false;
   }
+  // The remote server chooses these values; they become part of selectors below.
+  if (typeof resource.resourceType !== 'string' || typeof resource.id !== 'string') {
+    return false;
+  }
   const Collection = collectionFor(resource.resourceType);
   if (!Collection) {
     console.warn('No collection found for resource type: ' + resource.resourceType);
@@ -95,6 +115,21 @@ async function landResource(resource, sourceUri, run) {
       }
     } else {
       existing = await Collection.findOneAsync({ id: doc.id });
+    }
+
+    // A caller who is not clinical staff may only write into their own records.
+    const guard = get(run, 'landingGuard', null);
+    if (guard) {
+      const verdict = await guard.mayWrite(doc, existing);
+      if (verdict !== 'write') {
+        if (verdict === 'refuse') {
+          run.refused = (run.refused || 0) + 1;
+        }
+        if (run.notWritten) {
+          run.notWritten.add(doc.resourceType + '/' + doc.id);
+        }
+        return false;
+      }
     }
 
     if (existing) {
@@ -129,10 +164,128 @@ async function landResource(resource, sourceUri, run) {
 }
 
 // ---------------------------------------------------------------------------
+// Landing guard — whose records may this fetch write?
+// ---------------------------------------------------------------------------
+
+// The Mongo _ids of the Patient records created for this account (by hand, or
+// by one of its own import runs). Only server-written fields are read.
+async function patientMongoIdsCreatedFor(userId) {
+  const ids = new Set();
+  const user = await Meteor.users.findOneAsync({ _id: userId }, { fields: { createdPatientIds: 1 } });
+  (get(user, 'createdPatientIds', []) || []).forEach(function(id) {
+    if (typeof id === 'string' && id.length > 0) { ids.add(id); }
+  });
+  const ImportRuns = get(global, 'Collections.ImportRuns');
+  if (ImportRuns) {
+    const runs = await ImportRuns.find(
+      { userId: userId, createdPatientMongoIds: { $exists: true } },
+      { fields: { createdPatientMongoIds: 1 } }
+    ).fetchAsync();
+    runs.forEach(function(importRun) {
+      (get(importRun, 'createdPatientMongoIds', []) || []).forEach(function(id) {
+        if (typeof id === 'string' && id.length > 0) { ids.add(id); }
+      });
+    });
+  }
+  return ids;
+}
+
+// Returns null for clinical staff (no per-patient restriction; the fetch is
+// audited), otherwise a guard whose mayWrite(doc, existing) answers:
+//   'write'  — land the record
+//   'skip'   — leave a shared record (Practitioner, Organization, ...) that
+//              already exists untouched
+//   'refuse' — the record is, or would be filed under, a patient this caller
+//              cannot reach
+// "Reach" is: a patient in the caller's own set, a Patient record created for
+// the caller, or an id no local Patient record uses yet.
+function buildLandingGuard({ access, caller, run }) {
+  if (isClinicalStaff(caller)) {
+    return null;
+  }
+  const decisions = new Map();
+  let createdForCaller = null;
+
+  async function ownsPatientRecord(patientDoc) {
+    const mongoId = String(patientDoc._id);
+    if (run.createdPatientMongoIds.includes(mongoId)) {
+      return true;
+    }
+    if (access.canAccessPatient(caller, mongoId)) {
+      return true;
+    }
+    if (createdForCaller === null) {
+      createdForCaller = await patientMongoIdsCreatedFor(caller.userId);
+    }
+    return createdForCaller.has(mongoId);
+  }
+
+  // May the caller file records under this patient id?
+  async function reachesPatientId(patientId) {
+    if (typeof patientId !== 'string' || patientId.length === 0 || patientId.length > 256) {
+      return false;
+    }
+    // A remembered answer holds until this run inserts another Patient
+    // record (which can turn "no local record yet" into "this run's own").
+    const remembered = decisions.get(patientId);
+    if (remembered && remembered.patientsCreated === run.createdPatientMongoIds.length) {
+      return remembered.reachable;
+    }
+    let reachable = true;
+    const Patients = get(global, 'Collections.Patients');
+    if (Patients) {
+      // Two separate lookups: by Mongo _id, and by FHIR id (references are
+      // written against either).
+      const candidates = [];
+      const byMongoId = await Patients.findOneAsync({ _id: patientId });
+      if (byMongoId) { candidates.push(byMongoId); }
+      const byFhirId = await Patients.find({ id: patientId }, { limit: 20 }).fetchAsync();
+      byFhirId.forEach(function(candidate) { candidates.push(candidate); });
+      for (const candidate of candidates) {
+        if (!(await ownsPatientRecord(candidate))) {
+          reachable = false;
+          break;
+        }
+      }
+    }
+    decisions.set(patientId, { reachable: reachable, patientsCreated: run.createdPatientMongoIds.length });
+    return reachable;
+  }
+
+  return {
+    mayWrite: async function(doc, existing) {
+      if (doc.resourceType === 'Patient') {
+        if (existing && !(await ownsPatientRecord(existing))) {
+          return 'refuse';
+        }
+        return (await reachesPatientId(doc.id)) ? 'write' : 'refuse';
+      }
+      const incomingPatientId = access.patientIdOfRecord(doc);
+      if (!incomingPatientId) {
+        // Shared record: insert if new, never overwrite one that is there.
+        return existing ? 'skip' : 'write';
+      }
+      if (!(await reachesPatientId(incomingPatientId))) {
+        return 'refuse';
+      }
+      if (existing) {
+        const storedPatientId = access.patientIdOfRecord(existing);
+        if (!storedPatientId || !(await reachesPatientId(storedPatientId))) {
+          return 'refuse';
+        }
+      }
+      return 'write';
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Paginated fetch of one search URL
 // ---------------------------------------------------------------------------
 
 async function fetchAllPages(initialUrl, { headers = {}, sourceUri = null, land = true, run = null } = {}) {
+  // run.fetchImpl is the outbound-guarded fetch on the operator-endpoint path.
+  const doFetch = get(run, 'fetchImpl') || fetch;
   let currentUrl = initialUrl;
   let pageNumber = 0;
   const entries = [];
@@ -142,7 +295,7 @@ async function fetchAllPages(initialUrl, { headers = {}, sourceUri = null, land 
 
   while (currentUrl && pageNumber < MAX_PAGES_PER_QUERY) {
     pageNumber += 1;
-    const response = await fetch(currentUrl, {
+    const response = await doFetch(currentUrl, {
       method: 'GET',
       headers: Object.assign({ 'Accept': 'application/fhir+json' }, headers)
     });
@@ -192,7 +345,7 @@ async function fetchAllPages(initialUrl, { headers = {}, sourceUri = null, land 
     currentUrl = null;
     const links = Array.isArray(body.link) ? body.link : [];
     const nextLink = links.find(function(link) { return link.relation === 'next'; });
-    if (nextLink && nextLink.url) {
+    if (nextLink && typeof nextLink.url === 'string' && nextLink.url.length > 0) {
       currentUrl = nextLink.url;
     }
   }
@@ -269,7 +422,9 @@ async function runUscdiSweep({ fhirBase, patientId, headers, sourceUri, run }) {
           resourceCounts[type] = (resourceCounts[type] || 0) + count;
         }
       } catch (err) {
-        // Individual reference misses are fine.
+        // Individual reference misses are fine: the referencing record still
+        // lands, it just names a Practitioner/Organization that is not local.
+        log.debug('reference not resolved', { resourceType: item.resourceType, error: err.message });
       }
     }
   }
@@ -342,6 +497,11 @@ async function downloadAttachments({ entries, fhirBase, headers, sourceUri, run 
   let skipped = 0;
 
   for (const target of targets) {
+    // No attachment work for a record this fetch was not allowed to write.
+    if (run && run.notWritten && run.notWritten.has(target.resource.resourceType + '/' + target.resource.id)) {
+      skipped += 1;
+      continue;
+    }
     try {
       const absoluteUrl = target.url.startsWith('http')
         ? target.url
@@ -500,6 +660,10 @@ async function linkFetchedPatient({ linkToPatientId, fetchedPatientId, sourceUri
 Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
   description: 'Fetch and persist a patient record from a remote FHIR server ($everything, with USCDI-sweep fallback; optional SMART sessionToken for bearer auth)',
   phi: true,
+  // Signed-in callers. The sessionToken path is bound to the caller's own
+  // session; the operator-typed endpoint path additionally requires a
+  // clinician or administrator and the dev/ops feature gate (see the handler).
+  allow: 'authenticated',
   positionalParams: ['url', 'patientId'],
   schemaObject: {
     type: 'object',
@@ -520,6 +684,9 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
 
     // Resolve the bearer handle server-side — the client only holds the
     // opaque sessionToken; the access token never leaves this process.
+    const access = methodAccess();
+    const caller = await access.requireCaller(context);
+
     let handle = null;
     const headers = {};
     if (sessionToken) {
@@ -528,18 +695,60 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
       if (!handle) {
         throw new Meteor.Error('invalid-session', 'No live token for this session — reconnect to the EHR.');
       }
-      if (handle.userId && handle.userId !== context.userId) {
+      // The session must be the caller's own. A handle with no owner is refused too.
+      if (!handle.userId || handle.userId !== context.userId) {
         throw new Meteor.Error('not-authorized', 'Session token belongs to a different user.');
       }
       headers['Authorization'] = 'Bearer ' + handle.accessToken;
       patientId = handle.patient || patientId;
-      if (!url) {
-        url = String(handle.fhirBaseUrl).replace(/\/+$/, '') + '/Patient/' + patientId + '/$everything';
-      }
+      // The bearer token goes only to the session's own FHIR base: a url
+      // argument sent alongside a sessionToken is ignored.
+      url = String(handle.fhirBaseUrl).replace(/\/+$/, '') + '/Patient/' + encodeURIComponent(patientId) + '/$everything';
     }
 
     if (!url || !patientId) {
       throw new Meteor.Error('bad-request', 'Provide url + patientId, or a sessionToken from connect.completeLaunch.');
+    }
+
+    // Operator-typed endpoint (no session): a dev/ops feature for clinicians
+    // and administrators, through the outbound guard, audited with its destination.
+    let fetchImpl = null;
+    if (!handle) {
+      access.requireDevOpsFeature(OPERATOR_ENDPOINT_SETTING, 'Fetching a patient record from an operator-typed FHIR endpoint');
+      await access.requireClinician(context, 'Fetching a patient record from an operator-typed FHIR endpoint');
+      access.assertPlainId(patientId, 'patientId');
+      if (typeof url !== 'string' || url.length > 2048 || !/^https?:\/\//i.test(url)) {
+        throw new Meteor.Error('invalid-params', 'url must be an http(s) URL.');
+      }
+      if (access.isProductionDeployment()) {
+        // Production: public addresses only, every hop checked.
+        access.assertSafeUrl(url, 'pacio.fetchPatientEverything');
+        fetchImpl = function(requestUrl, init) {
+          return access.safeFetch(requestUrl, init, 'pacio.fetchPatientEverything');
+        };
+      } else {
+        // Outside production a developer points this at a local or private
+        // FHIR server (and at this app's own /baseR4), so only the cloud
+        // metadata addresses are refused; fetchImpl stays the plain fetch.
+        let typedHost = '';
+        try {
+          typedHost = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+        } catch (parseError) {
+          throw new Meteor.Error('invalid-params', 'url must be an http(s) URL.');
+        }
+        if (/^169\.254\./.test(typedHost) || typedHost === 'metadata.google.internal' || typedHost === 'fd00:ec2::254' || typedHost === '100.100.100.200' || /^::ffff:/.test(typedHost)) {
+          log.warn('operator-typed endpoint refused: metadata address');
+          throw new Meteor.Error('unsafe-url', 'The server will not send a request to that address.');
+        }
+        log.debug('operator-typed endpoint outside production: private addresses allowed');
+      }
+      await access.audit(context, {
+        method: 'pacio.fetchPatientEverything',
+        action: 'execute',
+        resourceType: 'Patient',
+        destination: url,
+        description: 'Patient record fetch from an operator-typed FHIR endpoint started'
+      });
     }
 
     // Derive the FHIR base + lineage stamp from the fetch URL.
@@ -552,7 +761,19 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
     const startedAt = new Date();
 
     // This fetch's import-run ledger; filled in as records land.
-    const run = { importRunId: Random.id(), created: {}, createdPatientIds: [], createdPatientMongoIds: [] };
+    const run = {
+      importRunId: Random.id(),
+      created: {},
+      createdPatientIds: [],
+      createdPatientMongoIds: [],
+      // Outbound-guarded fetch on the operator-endpoint path (null: plain fetch
+      // to the session's own FHIR base).
+      fetchImpl: fetchImpl,
+      // Records this fetch was not allowed to write (see buildLandingGuard).
+      refused: 0,
+      notWritten: new Set()
+    };
+    run.landingGuard = buildLandingGuard({ access: access, caller: caller, run: run });
     await startImportRun(run, { fhirBase: fhirBase, userId: context.userId, linkToPatientId: linkToPatientId });
 
     try {
@@ -725,6 +946,21 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
       }
       await finishImportRun(run, runFields);
 
+      if (run.refused > 0) {
+        log.warn('patient fetch did not write some records: they belong to patient records the caller cannot reach', { refused: run.refused });
+      }
+      const landedCount = Object.keys(run.created).reduce(function(sum, type) { return sum + run.created[type]; }, 0);
+      await access.audit(context, {
+        method: 'pacio.fetchPatientEverything',
+        action: 'create',
+        patientId: linkOutcome.linked ? linkToPatientId : undefined,
+        resourceType: 'Bundle',
+        destination: fhirBase,
+        count: totalEntries,
+        description: 'Patient record fetched from a remote FHIR server (' + (handle ? 'SMART session' : 'operator-typed endpoint')
+          + ', mode ' + mode + '): ' + totalEntries + ' received, ' + landedCount + ' created, ' + run.refused + ' refused'
+      });
+
       const maxDetailsToShow = 100;
       const resourceDetails = entries.slice(0, maxDetailsToShow).map(function(entry) {
         return { resourceType: entry.resource.resourceType, id: entry.resource.id };
@@ -747,6 +983,9 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
         bundleId: bundleId,
         importRunId: run.importRunId,
         createdCounts: run.created,
+        // Records left unwritten because they belong to a patient record this
+        // account cannot reach.
+        refusedCount: run.refused,
         linked: linkOutcome.linked,
         linkReason: linkOutcome.reason,
         // The patient that was selected before the fetch, so the client can
@@ -777,8 +1016,19 @@ Meteor.ServerMethods.define('pacio.fetchPatientEverything', {
               { $set: { lastPull: { startedAt: startedAt, finishedAt: new Date(), ok: false, error: error.message }, status: 'error' } }
             );
           }
-        } catch (ignore) { /* provenance best-effort */ }
+        } catch (provenanceError) {
+          // Provenance is best-effort: the original fetch error is what the caller needs.
+          log.warn('could not update ConnectedSources after a failed pull', { error: provenanceError.message });
+        }
       }
+      await access.audit(context, {
+        method: 'pacio.fetchPatientEverything',
+        action: 'execute',
+        resourceType: 'Bundle',
+        destination: fhirBase,
+        success: false,
+        description: 'Patient record fetch from a remote FHIR server failed (' + (handle ? 'SMART session' : 'operator-typed endpoint') + ')'
+      });
       throw new Meteor.Error('fetch-error', error.message || 'Failed to fetch patient data');
     } finally {
       // NEVER persist tokens — the pull consumes the session.

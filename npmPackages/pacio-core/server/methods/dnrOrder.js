@@ -7,14 +7,29 @@
 // numerator Path 3 looks for ("Intervention, Order": Z66 → FHIR ServiceRequest,
 // authoredOn during the encounter).
 //
-// Role-gated: only users in settings.public.pacio.dnrOrderRoles (default
-// ['practitioner', 'admin']) may place the order. The client hides the prompt
-// for other users, but this server-side check is the real guard.
+// Role-gated, declaratively (`allow` on the method): clinicians and
+// administrators may place the order. A deployment can name its own role list
+// in settings.public.pacio.dnrOrderRoles; an administrator always passes. The
+// gate is decided by the RPC pipeline against the account's own `roles` array
+// (roles live on the user document), so real clinician accounts pass. It used
+// to ask Roles.userIsInRoleAsync, which reads a different store. The client
+// hides the prompt for other users, but the server-side gate is the real guard.
+// Every order placed is audited.
 
 import { Meteor } from 'meteor/meteor';
-import { Roles } from 'meteor/alanning:roles';
 import { Random } from 'meteor/random';
 import { get } from 'lodash';
+import { methodAccess } from '../methodAccess.js';
+
+// settings.public.pacio.dnrOrderRoles, when it is a non-empty list of role
+// names, replaces the default clinician gate.
+function dnrOrderAllow() {
+  const configured = get(Meteor, 'settings.public.pacio.dnrOrderRoles');
+  const roles = Array.isArray(configured)
+    ? configured.filter(function(role) { return typeof role === 'string' && role.length > 0; })
+    : [];
+  return roles.length > 0 ? { roles: roles } : 'clinician';
+}
 
 function patientRefs(patientId) {
   return ['Patient/' + patientId, 'urn:uuid:' + patientId];
@@ -32,6 +47,7 @@ function patientRefs(patientId) {
 Meteor.ServerMethods.define('pacio.createDnrOrder', {
   description: 'Create a DNR code-status order (ServiceRequest, ICD-10-CM Z66) for a patient',
   phi: true,
+  allow: dnrOrderAllow(),
   positionalParams: ['patientId'],
   schemaObject: {
     type: 'object',
@@ -42,11 +58,9 @@ Meteor.ServerMethods.define('pacio.createDnrOrder', {
   const patientId = params.patientId;
   const log = context.log;
 
-  const allowedRoles = get(Meteor, 'settings.public.pacio.dnrOrderRoles', ['practitioner', 'admin']);
-  if (!(await Roles.userIsInRoleAsync(context.userId, allowedRoles))) {
-    throw new Meteor.Error('practitioner-only',
-      'DNR code-status orders can only be placed by a clinician (roles: ' + allowedRoles.join(', ') + ')');
-  }
+  // The role gate is the method's `allow` (enforced before this handler runs).
+  const access = methodAccess();
+  access.assertPlainId(patientId, 'patientId');
 
     const ServiceRequests = get(global, 'Collections.ServiceRequests');
     if (!ServiceRequests || typeof ServiceRequests.insertAsync !== 'function') {
@@ -116,6 +130,14 @@ Meteor.ServerMethods.define('pacio.createDnrOrder', {
 
     await ServiceRequests.insertAsync(serviceRequest);
     log.phi('DNR code-status order created', { serviceRequestId: newId, patientId, encounterId }, { action: 'create' });
+    await access.audit(context, {
+      method: 'pacio.createDnrOrder',
+      action: 'create',
+      patientId: patientId,
+      resourceType: 'ServiceRequest',
+      resourceId: newId,
+      description: 'DNR code-status order placed (ICD-10-CM Z66)'
+    });
 
     return { serviceRequestId: newId, encounterId: encounterId, alreadyExisted: false };
 });

@@ -5,6 +5,25 @@ import { get } from 'lodash';
 import moment from 'moment';
 import { AdiConstants, isAdiDocument } from '../../lib/constants/AdiConstants';
 import { createAdiProvenance } from './adiProvenance';
+import { methodAccess, patientIdFromReference } from '../methodAccess.js';
+
+// Who may create, change or revoke an advance directive (a DNR among them):
+//   - the patient, for a directive on their OWN record;
+//   - a clinician or administrator, for any patient they may reach, audited;
+//   - nobody else.
+// Meteor.MethodAccess.requireRecordAccess / requirePatientAccess make exactly
+// that decision from the directive's stored subject; every change is audited.
+// (CareCommons security assessment 2026-12-23, NF-9.)
+async function auditDirectiveChange(context, method, action, directive, directiveId, description) {
+  await methodAccess().audit(context, {
+    method: method,
+    action: action,
+    patientId: patientIdFromReference(get(directive, 'subject.reference')) || undefined,
+    resourceType: 'DocumentReference',
+    resourceId: directiveId,
+    description: description
+  });
+}
 
 let FhirUtilities;
 Meteor.startup(function(){
@@ -20,6 +39,9 @@ function getDirectivesCollection() {
 Meteor.ServerMethods.define('pacio.revokeAdvanceDirective', {
   description: 'Revoke an advance directive (status entered-in-error) and record provenance',
   phi: true,
+  // Signed-in callers; the handler admits the patient on their own record or
+  // a clinician / administrator, and audits the revocation.
+  allow: 'authenticated',
   positionalParams: ['directiveId', 'reason'],
   schemaObject: {
     type: 'object',
@@ -30,16 +52,22 @@ Meteor.ServerMethods.define('pacio.revokeAdvanceDirective', {
     const directiveId = params.directiveId;
     const reason = params.reason;
 
+    const access = methodAccess();
+    access.assertPlainId(directiveId, 'directiveId');
+
     // Get the directive
     const DocumentReferences = getDirectivesCollection();
     if (!DocumentReferences) {
       throw new Meteor.Error('collection-not-found', 'DocumentReferences collection not found');
     }
 
-    const directive = await DocumentReferences.findOneAsync(directiveId);
+    const directive = await DocumentReferences.findOneAsync({ _id: directiveId });
     if (!directive) {
       throw new Meteor.Error('not-found', 'Advance Directive not found');
     }
+
+    // The caller must be able to reach the patient this directive is about.
+    await access.requireRecordAccess(context, directive);
 
     // Only ADI documents may be revoked through this method
     if (!isAdiDocument(directive)) {
@@ -52,7 +80,7 @@ Meteor.ServerMethods.define('pacio.revokeAdvanceDirective', {
     }
 
     // Update local database
-    const updateResult = await DocumentReferences.updateAsync(directiveId, {
+    const updateResult = await DocumentReferences.updateAsync({ _id: directiveId }, {
       $set: {
         status: 'entered-in-error',
         _lastUpdated: new Date(),
@@ -103,6 +131,7 @@ Meteor.ServerMethods.define('pacio.revokeAdvanceDirective', {
 
     // Log the revocation
     context.log.info('Advance Directive revoked', { directiveId, userId: context.userId });
+    await auditDirectiveChange(context, 'pacio.revokeAdvanceDirective', 'update', directive, directiveId, 'Advance directive revoked');
 
     return {
       success: true,
@@ -114,6 +143,9 @@ Meteor.ServerMethods.define('pacio.revokeAdvanceDirective', {
 Meteor.ServerMethods.define('pacio.createAdvanceDirective', {
   description: 'Create an advance-directive DocumentReference and record provenance',
   phi: true,
+  // Signed-in callers; the handler admits the patient on their own record or
+  // a clinician / administrator, and audits the creation.
+  allow: 'authenticated',
   positionalParams: ['directiveData'],
   schemaObject: {
     type: 'object',
@@ -135,6 +167,17 @@ Meteor.ServerMethods.define('pacio.createAdvanceDirective', {
     
     if (!get(directiveData, 'type.coding[0].code')) {
       throw new Meteor.Error('invalid-data', 'Directive type is required');
+    }
+
+    // The directive is filed under the patient named in subject.reference:
+    // that must be a patient this caller may reach, and the document must not
+    // carry Mongo operator keys or choose its own primary key.
+    const access = methodAccess();
+    access.assertNoOperators(directiveData, 'directiveData');
+    const subjectPatientId = patientIdFromReference(get(directiveData, 'subject.reference'));
+    await access.requirePatientAccess(context, subjectPatientId);
+    if (Object.prototype.hasOwnProperty.call(directiveData, '_id')) {
+      throw new Meteor.Error('invalid-params', 'directiveData may not set _id.');
     }
     
     // Set defaults
@@ -187,6 +230,7 @@ Meteor.ServerMethods.define('pacio.createAdvanceDirective', {
       activity: 'CREATE',
       userId: context.userId
     });
+    await auditDirectiveChange(context, 'pacio.createAdvanceDirective', 'create', directive, directiveId, 'Advance directive created');
 
     return {
       success: true,
@@ -197,6 +241,9 @@ Meteor.ServerMethods.define('pacio.createAdvanceDirective', {
 Meteor.ServerMethods.define('pacio.updateAdvanceDirective', {
   description: 'Update an advance-directive DocumentReference and record provenance',
   phi: true,
+  // Signed-in callers; the handler admits the patient on their own record or
+  // a clinician / administrator, and audits the update.
+  allow: 'authenticated',
   positionalParams: ['directiveId', 'updates'],
   schemaObject: {
     type: 'object',
@@ -205,7 +252,15 @@ Meteor.ServerMethods.define('pacio.updateAdvanceDirective', {
   }
 }, async function(params, context) {
     const directiveId = params.directiveId;
-    const updates = params.updates;
+    const access = methodAccess();
+    access.assertPlainId(directiveId, 'directiveId');
+    access.assertNoOperators(params.updates, 'updates');
+
+    // The record's identity is not the caller's to change.
+    const updates = Object.assign({}, params.updates);
+    delete updates._id;
+    delete updates.id;
+    delete updates.resourceType;
 
     const DocumentReferences = getDirectivesCollection();
     if (!DocumentReferences) {
@@ -213,9 +268,16 @@ Meteor.ServerMethods.define('pacio.updateAdvanceDirective', {
     }
 
     // Get existing directive
-    const directive = await DocumentReferences.findOneAsync(directiveId);
+    const directive = await DocumentReferences.findOneAsync({ _id: directiveId });
     if (!directive) {
       throw new Meteor.Error('not-found', 'Advance Directive not found');
+    }
+
+    // The caller must be able to reach the patient this directive is about,
+    // and, if the update re-files it under another patient, that patient too.
+    await access.requireRecordAccess(context, directive);
+    if (updates.subject !== undefined) {
+      await access.requirePatientAccess(context, patientIdFromReference(get(updates, 'subject.reference')));
     }
 
     // Only ADI documents may be updated through this method
@@ -246,7 +308,7 @@ Meteor.ServerMethods.define('pacio.updateAdvanceDirective', {
     };
     
     // Update local database
-    await DocumentReferences.updateAsync(directiveId, {
+    await DocumentReferences.updateAsync({ _id: directiveId }, {
       $set: updatedDirective
     });
     
@@ -267,6 +329,7 @@ Meteor.ServerMethods.define('pacio.updateAdvanceDirective', {
       activity: 'UPDATE',
       userId: context.userId
     });
+    await auditDirectiveChange(context, 'pacio.updateAdvanceDirective', 'update', updatedDirective, directiveId, 'Advance directive updated');
 
     return {
       success: true,
@@ -277,6 +340,9 @@ Meteor.ServerMethods.define('pacio.updateAdvanceDirective', {
 Meteor.ServerMethods.define('pacio.uploadAdvanceDirectiveDocument', {
   description: 'Attach an uploaded PDF (Binary) to an advance-directive DocumentReference',
   phi: true,
+  // Signed-in callers; the handler admits the patient on their own record or
+  // a clinician / administrator, and audits the upload.
+  allow: 'authenticated',
   positionalParams: ['directiveId', 'fileData'],
   schemaObject: {
     type: 'object',
@@ -314,10 +380,15 @@ Meteor.ServerMethods.define('pacio.uploadAdvanceDirectiveDocument', {
     }
     
     // Get directive
-    const directive = await DocumentReferences.findOneAsync(directiveId);
+    const access = methodAccess();
+    access.assertPlainId(directiveId, 'directiveId');
+    const directive = await DocumentReferences.findOneAsync({ _id: directiveId });
     if (!directive) {
       throw new Meteor.Error('not-found', 'Advance Directive not found');
     }
+
+    // The caller must be able to reach the patient this document is about.
+    await access.requireRecordAccess(context, directive);
     
     // Create Binary resource for the PDF
     const binary = {
@@ -355,7 +426,7 @@ Meteor.ServerMethods.define('pacio.uploadAdvanceDirectiveDocument', {
     directive.content.push({ attachment });
     
     // Update directive
-    await DocumentReferences.updateAsync(directiveId, {
+    await DocumentReferences.updateAsync({ _id: directiveId }, {
       $set: {
         content: directive.content,
         'meta.lastUpdated': moment().toISOString()
@@ -369,6 +440,7 @@ Meteor.ServerMethods.define('pacio.uploadAdvanceDirectiveDocument', {
       activity: 'UPDATE',
       userId: context.userId
     });
+    await auditDirectiveChange(context, 'pacio.uploadAdvanceDirectiveDocument', 'update', directive, directiveId, 'Document attached to an advance directive');
 
     return {
       success: true,

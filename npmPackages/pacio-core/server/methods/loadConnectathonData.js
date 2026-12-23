@@ -143,8 +143,19 @@ async function upsertResource(resource, skippedTypes) {
  */
 Meteor.ServerMethods.define('pacio.loadConnectathonData', {
   description: 'Bulk-load the July 2026 CMS Connectathon PACIO sample data into collections',
-  phi: true
+  phi: true,
+  // Bulk sample-data tooling (a dev/ops feature): any signed-in account
+  // outside production, as before. In a production deployment it is off
+  // unless settings.private.pacio.loadConnectathonData is true, and then
+  // limited to administrators. Audited either way.
+  allow: 'authenticated'
 }, async function(params, context) {
+    const access = methodAccess();
+    access.requireDevOpsFeature('pacio.loadConnectathonData', 'Loading the Connectathon sample data');
+    if (access.isProductionDeployment()) {
+      await access.requireAdmin(context, 'Loading the Connectathon sample data in a production deployment');
+    }
+
     context.log.info('loadConnectathonData Loading July 2026 CMS Connectathon sample data');
 
     let loadedCount = 0;
@@ -216,6 +227,14 @@ Meteor.ServerMethods.define('pacio.loadConnectathonData', {
       console.warn('[pacio.loadConnectathonData] Skipped resource types with no registered collection:', JSON.stringify(skippedTypes));
     }
     console.log('[pacio.loadConnectathonData] Done:', loadedCount, 'loaded,', skippedCount, 'skipped,', errors.length, 'errors');
+
+    await access.audit(context, {
+      method: 'pacio.loadConnectathonData',
+      action: 'create',
+      resourceType: 'Bundle',
+      count: loadedCount,
+      description: 'Connectathon sample data loaded (' + loadedCount + ' resources, ' + errors.length + ' errors)'
+    });
 
     return {
       loadedCount: loadedCount,
