@@ -538,9 +538,9 @@ export const RestHelpers = {
         // });  
       }
     },
-    returnPostResponseAfterAccessCheck: function(req, res, callback){
+    returnPostResponseAfterAccessCheck: async function(req, res, callback){
       var accessTokenStr = get(req, 'params.access_token') || get(req, 'query.access_token');
-      var accessToken = OAuthServerConfig.collections.accessToken.findOne({accessToken: accessTokenStr});
+      var accessToken = await OAuthServerConfig.collections.accessToken.findOneAsync({accessToken: accessTokenStr});
   
       if (accessToken || this.noAuth || this.disableOauth) {
   
@@ -562,9 +562,9 @@ export const RestHelpers = {
         // });
       }
     },
-    returnGetResponseAfterAccessCheck: function(req, res, callback){
+    returnGetResponseAfterAccessCheck: async function(req, res, callback){
       var accessTokenStr = get(req, 'params.access_token') || get(req, 'query.access_token');
-      var accessToken = OAuthServerConfig.collections.accessToken.findOne({accessToken: accessTokenStr});
+      var accessToken = await OAuthServerConfig.collections.accessToken.findOneAsync({accessToken: accessTokenStr});
   
       if (accessToken || this.noAuth || this.disableOauth) {
   

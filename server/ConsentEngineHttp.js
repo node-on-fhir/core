@@ -71,6 +71,8 @@ export async function parseHttpAuthorization(req){
   let accessToken = get(req, 'headers.session');
 
   if(get(Meteor, 'settings.private.accessControl.enableHttpAccessRestrictions')){
+    // Refused unless a session is found: a lookup that returns nothing must not leave the request authorized.
+    isAuthorized = false;
     process.env.DEBUG && console.log("parseRpcAuthorization().accessToken", accessToken)
     
     try {

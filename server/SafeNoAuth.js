@@ -224,7 +224,7 @@ export const SafeNoAuth = {
    * Log security events to the AuditEvents collection
    * Provides permanent audit trail
    */
-  logSecurityEvent(eventType, details) {
+  async logSecurityEvent(eventType, details) {
     try {
       const event = {
         type: {
@@ -257,7 +257,7 @@ export const SafeNoAuth = {
       };
       
       if (AuditEvents) {
-        AuditEvents.insert(event);
+        await AuditEvents.insertAsync(event);
       }
     } catch (error) {
       console.error('Failed to log security event:', error);

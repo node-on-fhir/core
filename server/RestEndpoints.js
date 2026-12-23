@@ -34,19 +34,41 @@ WebApp.handlers.get("/stats", async (req, res) => {
   res.setHeader('Content-type', 'application/json');
   res.setHeader("Access-Control-Allow-Origin", "*");
 
+  const [
+    organizations,
+    practitioners,
+    endpoints,
+    networks,
+    insurancePlans,
+    healthcareServices,
+    locations,
+    organizationAffiliations,
+    practitionerRoles
+  ] = await Promise.all([
+    Organizations.find().countAsync(),
+    Practitioners.find().countAsync(),
+    Endpoints.find().countAsync(),
+    Networks.find().countAsync(),
+    InsurancePlans.find().countAsync(),
+    HealthcareServices.find().countAsync(),
+    Locations.find().countAsync(),
+    OrganizationAffiliations.find().countAsync(),
+    PractitionerRoles.find().countAsync()
+  ]);
+
   let returnPayload = {
     code: 200,
     data: {
       collections: {
-          organizations: Organizations.find().countAsync(),
-          practitioners: Practitioners.find().countAsync(),
-          endpoints: Endpoints.find().countAsync(),
-          networks: Networks.find().countAsync(),
-          insurancePlans: InsurancePlans.find().countAsync(),
-          healthcareServices: HealthcareServices.find().countAsync(),
-          locations: Locations.find().countAsync(),
-          organizationAffiliations: OrganizationAffiliations.find().countAsync(),
-          practitionerRoles: PractitionerRoles.find().countAsync()
+          organizations,
+          practitioners,
+          endpoints,
+          networks,
+          insurancePlans,
+          healthcareServices,
+          locations,
+          organizationAffiliations,
+          practitionerRoles
       }
     }
   }
