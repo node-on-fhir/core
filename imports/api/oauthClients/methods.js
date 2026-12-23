@@ -35,6 +35,7 @@ async function requireClientAdministrator(context, methodName) {
 }
 
 Meteor.ServerMethods.define('oauthClients.validate', {
+  allow: 'admin',
   description: 'Mark a registered OAuth client record as verified, optionally assigning its Basic-auth role',
   phi: false,
   positionalParams: ['oauthClientId'],
@@ -67,6 +68,7 @@ Meteor.ServerMethods.define('oauthClients.validate', {
 });
 
 Meteor.ServerMethods.define('oauthClients.update', {
+  allow: 'admin',
   description: 'Update the whitelisted editable fields of a registered OAuth client',
   phi: false,
   positionalParams: ['oauthClientId', 'updateData'],

@@ -58,6 +58,7 @@ Meteor.ServerMethods.define('serverConfiguration.getSigningAlgorithms', {
 // deploy or restart. `algorithm: null` clears the run-time choice, returning
 // the flow to what settings say (by default, its current algorithm).
 Meteor.ServerMethods.define('serverConfiguration.setSigningAlgorithm', {
+  allow: 'admin',
   description: 'Switch a signing flow (auditEvent, provenance) to an algorithm at run time, or clear the run-time choice (admin or sysadmin)',
   phi: false,
   schemaObject: {
@@ -82,6 +83,7 @@ Meteor.ServerMethods.define('serverConfiguration.setSigningAlgorithm', {
 // they are not stored in the database and not written to the log. Only the
 // purpose, algorithm and kid of each key are logged.
 Meteor.ServerMethods.define('serverConfiguration.generateMlDsaKeys', {
+  allow: 'admin',
   description: 'Generate ML-DSA signing keys and return them once as a settings snippet (admin or sysadmin)',
   phi: false,
   // Nothing about this call belongs in the rpc log.
@@ -122,6 +124,7 @@ Meteor.ServerMethods.define('serverConfiguration.generateMlDsaKeys', {
 // (configType 'medicalPolicies') and published so the client resolves them over
 // the settings baseline via MedicalPolicies.getDemographicPolicy(override).
 Meteor.ServerMethods.define('serverConfiguration.saveMedicalPolicies', {
+  allow: 'admin',
   description: 'Save runtime demographic-display policy overrides (admin or sysadmin)',
   phi: false,
   schemaObject: { type: 'object' }   // whitelisted field-by-field below
@@ -168,6 +171,7 @@ Meteor.ServerMethods.define('serverConfiguration.getMedicalPolicies', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.saveX509Keys', {
+  allow: 'admin',
   description: 'Persist the settings-provided x509 key material to the database (admin or sysadmin)'
 }, async function(params, context){
   await requireSigningRole(context, 'serverConfiguration.saveX509Keys');
@@ -218,6 +222,7 @@ Meteor.ServerMethods.define('serverConfiguration.saveX509Keys', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.loadX509Keys', {
+  allow: 'admin',
   description: 'Hydrate Meteor.settings x509 material from the stored database copy (admin or sysadmin)'
   // Pre-migration this method had NO auth guard (latent bug — it mutates
   // in-memory settings). requireAuth now applies (default true).
@@ -305,6 +310,7 @@ Meteor.ServerMethods.define('serverConfiguration.hasServerKeys', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.saveGeneratedX509Keys', {
+  allow: 'admin',
   description: 'Validate and persist a generated x509 key pair (settings + database; admin or sysadmin)',
   positionalParams: ['publicKeyText', 'privateKeyText'],
   schemaObject: {
@@ -383,6 +389,7 @@ Meteor.ServerMethods.define('serverConfiguration.saveGeneratedX509Keys', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.saveGeneratedCert', {
+  allow: 'admin',
   description: 'Validate and persist a generated x509 certificate (settings + database; admin or sysadmin)',
   positionalParams: ['certPem'],
   schemaObject: {
@@ -439,6 +446,7 @@ Meteor.ServerMethods.define('serverConfiguration.saveGeneratedCert', {
 });
 
 Meteor.ServerMethods.define('serverConfiguration.fetchRemoteUdapMetadata', {
+  allow: 'admin',
   description: 'Fetch .well-known/udap metadata from a remote FHIR server (admin or sysadmin)',
   positionalParams: ['fhirServerUrl'],
   schemaObject: {

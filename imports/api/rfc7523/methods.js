@@ -32,6 +32,7 @@ Meteor.ServerMethods.define('rfc7523.checkPrivateKeyExists', {
 // only. The role check sits outside the try block so a refusal is reported as
 // not-authorized, not as a signing failure.
 Meteor.ServerMethods.define('rfc7523.generateJwtAssertion', {
+  allow: 'admin',
   description: 'Sign an RFC 7523 client-assertion JWT with the server private key',
   requireAuth: true,
   schemaObject: {
