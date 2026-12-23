@@ -73,6 +73,14 @@ describe('Communications CRUD Operations', function() {
           browser.assert.ok(true, 'Successfully created test patient');
 
           // Fetch patient from server and set in Session
+          // Link the test account to the patient it just created: a
+          // non-clinician account may only file messages about its own
+          // patient record.
+          browser.executeAsync(testUtils.linkPatientToAccountInBrowser, [result.result], function(linkResult) {
+            console.log('Link test patient to account:', linkResult.value);
+            browser.assert.ok(linkResult.value && linkResult.value.success, 'Linked the test account to its test patient');
+          });
+
           browser.executeAsync(function(patientId, done) {
             if (typeof Meteor !== 'undefined' && typeof Session !== 'undefined') {
               Meteor.call('patients.findOne', patientId, function(error, patient) {
@@ -143,23 +151,7 @@ describe('Communications CRUD Operations', function() {
       
     // IMPORTANT: Select the John Doe patient AFTER navigation to /communications
     // This ensures the patient context is set for filtering communications
-    browser.execute(function(testIdentifier) {
-      if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-        const patient = Patients.findOne({
-          'identifier.value': testIdentifier
-        });
-        if (patient) {
-          Session.set('selectedPatientId', patient._id);
-          Session.set('selectedPatient', patient);
-          console.log('Set selected patient in Session AFTER navigation:', patient._id, patient.name?.[0]?.text);
-          return { success: true, patientId: patient._id, patientName: patient.name?.[0]?.text };
-        } else {
-          console.error('Could not find test patient with identifier:', testIdentifier);
-          return { success: false, error: 'Patient not found' };
-        }
-      }
-      return { success: false, error: 'Session or Patients not available' };
-    }, ['test-patient-' + timestamp], function(result) {
+    browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId], function(result) {
       if (result.value.success) {
         console.log('Successfully set selected patient after navigation:', result.value);
       } else {
@@ -314,30 +306,7 @@ describe('Communications CRUD Operations', function() {
 
   it('04. Create new communication', browser => {
     // First, ensure patient is still set in Session
-    browser.execute(function(testIdentifier) {
-      if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-        // Try to find the test patient
-        let patient = Patients.findOne({'identifier.value': testIdentifier});
-        if (!patient) {
-          // Fallback: find by name
-          patient = Patients.findOne({
-            $or: [
-              { 'name.0.text': { $regex: 'John.*Doe' } },
-              { 'name.0.family': 'Doe' },
-              { 'name.0.given.0': 'John' }
-            ]
-          });
-        }
-        
-        if (patient) {
-          Session.set('selectedPatientId', patient._id);
-          Session.set('selectedPatient', patient);
-          console.log('Re-established patient in Session:', patient._id, patient.name?.[0]?.text);
-          return { success: true, patientId: patient._id, patientName: patient.name?.[0]?.text };
-        }
-      }
-      return { success: false };
-    }, ['test-patient-' + timestamp], function(result) {
+    browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId], function(result) {
       console.log('Patient session re-establishment:', result.value);
     });
     

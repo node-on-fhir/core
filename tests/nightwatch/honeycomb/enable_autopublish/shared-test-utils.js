@@ -149,6 +149,64 @@ module.exports = {
     });
   },
 
+  // Runs in the browser (pass it to executeAsync with [patientId]): fetches the
+  // test patient from the server by its id and makes it the selected patient.
+  // The suites used to look the patient up in the browser's Patients
+  // collection, which relied on a subscription that sent every patient to
+  // anyone signed in; publications now send an account only its own patients,
+  // so the lookup goes through the patients.findOne method instead.
+  selectPatientInBrowser: function(patientId, done) {
+    if (typeof Meteor === 'undefined' || typeof Session === 'undefined') {
+      done({ success: false, error: 'Meteor or Session not available' });
+      return;
+    }
+    if (!patientId) {
+      done({ success: false, error: 'No test patient id' });
+      return;
+    }
+    Meteor.call('patients.findOne', patientId, function(error, patient) {
+      if (error) {
+        console.error('Error fetching patient:', error);
+        done({ success: false, error: error.message });
+      } else if (patient) {
+        Session.set('selectedPatientId', patient._id);
+        Session.set('selectedPatient', patient);
+        const patientName = patient.name && patient.name[0] ? patient.name[0].text : undefined;
+        console.log('Set selected patient in Session:', patient._id, patientName);
+        done({
+          success: true,
+          loggedIn: Meteor.userId() !== null,
+          patientId: patient._id,
+          selectedPatient: patient._id,
+          patientName: patientName
+        });
+      } else {
+        console.error('Patient not found:', patientId);
+        done({ success: false, error: 'Patient not found' });
+      }
+    });
+  },
+
+  // Runs in the browser (pass it to executeAsync with [patientId]): links the
+  // signed-in test account to the patient it has just created. Needed by
+  // suites whose methods hold a non-clinician account to its own patient
+  // record (communications.*); users.linkPatient allows the link because the
+  // account created the record.
+  linkPatientToAccountInBrowser: function(patientId, done) {
+    if (typeof Meteor === 'undefined') {
+      done({ success: false, error: 'Meteor not available' });
+      return;
+    }
+    Meteor.call('users.linkPatient', patientId, function(error) {
+      if (error) {
+        console.error('Error linking patient to account:', error);
+        done({ success: false, error: error.message });
+      } else {
+        done({ success: true, patientId: patientId });
+      }
+    });
+  },
+
   // Clear test patients
   clearTestPatients: function(client, callback) {
     client.executeAsync(function(done) {

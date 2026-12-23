@@ -5,6 +5,7 @@ const loginHelper = require('../../helpers/login-helper');
 
 describe('Appointments CRUD Operations', function() {
   const timestamp = Date.now();
+  let testPatientId = null; // id of the patient this suite creates
   const testAppointment = {
     status: 'booked',
     appointmentType: `Routine Checkup ${timestamp}`,
@@ -78,20 +79,12 @@ describe('Appointments CRUD Operations', function() {
           console.error('Failed to create test patient:', result.error);
           browser.assert.fail('Failed to create test patient: ' + result.error);
         } else {
+          testPatientId = result.result;
           console.log('Test patient created with ID:', result.result);
           browser.assert.ok(true, 'Successfully created test patient');
 
           // Set the patient in Session
-          browser.execute(function(patientId) {
-            if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-              const patient = Patients.findOne({_id: patientId});
-              if (patient) {
-                Session.set('selectedPatientId', patientId);
-                Session.set('selectedPatient', patient);
-                console.log('Set selected patient in Session:', patientId);
-              }
-            }
-          }, [result.result]);
+          browser.executeAsync(testUtils.selectPatientInBrowser, [result.result]);
         }
       });
 
@@ -115,56 +108,21 @@ describe('Appointments CRUD Operations', function() {
 
       browser.pause(1000);
 
-      // Re-establish patient context
-      browser.execute(function(testIdentifier) {
-        console.log('Looking for patient with identifier:', testIdentifier);
-
-        if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-          const allPatients = Patients.find({}).fetch();
-          console.log('Total patients in collection:', allPatients.length);
-
-          let patient = Patients.findOne({
-            'identifier.value': testIdentifier
-          });
-
-          if (!patient) {
-            console.log('Patient not found by identifier, trying by name...');
-            patient = Patients.findOne({
-              $or: [
-                { 'name.0.text': { $regex: 'John.*Doe' } },
-                { 'name.0.family': 'Doe' },
-                { 'name.0.given.0': 'John' }
-              ]
-            });
+      // Re-establish patient context (inside perform, so the id is read after
+      // the create step above has stored it)
+      browser.perform(function() {
+        browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId], function(result) {
+          if (!result || !result.value) {
+            console.error('Execute block returned null');
+            return;
           }
-
-          if (!patient && allPatients.length > 0) {
-            console.log('Patient not found by name, using most recent patient');
-            patient = Patients.findOne({}, { sort: { _id: -1 } });
-          }
-
-          if (patient) {
-            console.log('Found patient:', patient._id, patient.name?.[0]?.text);
-            Session.set('selectedPatientId', patient._id);
-            Session.set('selectedPatient', patient);
-            return { success: true, patientId: patient._id, patientName: patient.name?.[0]?.text };
+          console.log('Patient selection check:', result.value);
+          if (result.value.success) {
+            browser.assert.ok(true, `Patient selected: ${result.value.patientName}`);
           } else {
-            console.error('Could not find any patient');
-            return { success: false, error: 'No patients found in collection' };
+            console.error('Failed to set selected patient:', result.value.error);
           }
-        }
-        return { success: false, error: 'Session or Patients not available' };
-      }, ['test-patient-' + timestamp], function(result) {
-        if (!result || !result.value) {
-          console.error('Execute block returned null');
-          return;
-        }
-        console.log('Patient selection check:', result.value);
-        if (result.value.success) {
-          browser.assert.ok(true, `Patient selected: ${result.value.patientName}`);
-        } else {
-          console.error('Failed to set selected patient:', result.value.error);
-        }
+        });
       });
     });
   });
@@ -214,46 +172,7 @@ describe('Appointments CRUD Operations', function() {
       .pause(1000);
 
     // Re-establish patient context as safety net
-    browser.execute(function(testIdentifier) {
-      console.log('Setting patient context after navigation to /appointments');
-      console.log('Looking for patient with identifier:', testIdentifier);
-      
-      if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-        const allPatients = Patients.find({}).fetch();
-        console.log('Total patients in collection:', allPatients.length);
-        
-        let patient = Patients.findOne({
-          'identifier.value': testIdentifier
-        });
-        
-        if (!patient) {
-          console.log('Patient not found by identifier, trying by name...');
-          patient = Patients.findOne({
-            $or: [
-              { 'name.0.text': { $regex: 'John.*Doe' } },
-              { 'name.0.family': 'Doe' },
-              { 'name.0.given.0': 'John' }
-            ]
-          });
-        }
-        
-        if (!patient && allPatients.length > 0) {
-          console.log('Patient not found by name, using most recent patient');
-          patient = Patients.findOne({}, { sort: { _id: -1 } });
-        }
-        
-        if (patient) {
-          console.log('Found patient:', patient._id, patient.name?.[0]?.text);
-          Session.set('selectedPatientId', patient._id);
-          Session.set('selectedPatient', patient);
-          return { success: true, patientId: patient._id, patientName: patient.name?.[0]?.text };
-        } else {
-          console.error('Could not find any patient');
-          return { success: false, error: 'No patients found in collection' };
-        }
-      }
-      return { success: false, error: 'Session or Patients not available' };
-    }, ['test-patient-' + timestamp], function(result) {
+    browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId], function(result) {
       console.log('Patient selection result:', result.value);
       if (result.value.success) {
         browser.assert.ok(true, `Patient selected: ${result.value.patientName}`);
@@ -288,33 +207,7 @@ describe('Appointments CRUD Operations', function() {
       .pause(500);
 
     // Re-establish patient context before clicking Add button
-    browser.execute(function(testIdentifier) {
-      console.log('Re-establishing patient context before creating new appointment');
-      
-      if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-        let patient = Patients.findOne({
-          'identifier.value': testIdentifier
-        });
-        
-        if (!patient) {
-          patient = Patients.findOne({
-            $or: [
-              { 'name.0.text': { $regex: 'John.*Doe' } },
-              { 'name.0.family': 'Doe' },
-              { 'name.0.given.0': 'John' }
-            ]
-          });
-        }
-        
-        if (patient) {
-          console.log('Patient found:', patient._id, patient.name?.[0]?.text);
-          Session.set('selectedPatientId', patient._id);
-          Session.set('selectedPatient', patient);
-          return { success: true, patientId: patient._id };
-        }
-      }
-      return { success: false };
-    }, ['test-patient-' + timestamp]);
+    browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId]);
 
     browser
       .execute(function() {
@@ -645,33 +538,7 @@ describe('Appointments CRUD Operations', function() {
     browser.pause(500);
     
     // Re-establish patient context after navigation
-    browser.execute(function(testIdentifier) {
-      console.log('Re-establishing patient context in test 05');
-      
-      if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-        let patient = Patients.findOne({
-          'identifier.value': testIdentifier
-        });
-        
-        if (!patient) {
-          patient = Patients.findOne({
-            $or: [
-              { 'name.0.text': { $regex: 'John.*Doe' } },
-              { 'name.0.family': 'Doe' },
-              { 'name.0.given.0': 'John' }
-            ]
-          });
-        }
-        
-        if (patient) {
-          console.log('Patient found:', patient._id, patient.name?.[0]?.text);
-          Session.set('selectedPatientId', patient._id);
-          Session.set('selectedPatient', patient);
-          return { success: true, patientId: patient._id, patientName: patient.name?.[0]?.text };
-        }
-      }
-      return { success: false };
-    }, ['test-patient-' + timestamp]);
+    browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId]);
     
     // First check all appointments without filter
     browser
@@ -1112,33 +979,7 @@ describe('Appointments CRUD Operations', function() {
     browser.pause(500);
     
     // Re-establish patient context after navigation
-    browser.execute(function(testIdentifier) {
-      console.log('Re-establishing patient context in test 08');
-      
-      if (typeof Session !== 'undefined' && typeof Patients !== 'undefined') {
-        let patient = Patients.findOne({
-          'identifier.value': testIdentifier
-        });
-        
-        if (!patient) {
-          patient = Patients.findOne({
-            $or: [
-              { 'name.0.text': { $regex: 'John.*Doe' } },
-              { 'name.0.family': 'Doe' },
-              { 'name.0.given.0': 'John' }
-            ]
-          });
-        }
-        
-        if (patient) {
-          console.log('Patient found:', patient._id, patient.name?.[0]?.text);
-          Session.set('selectedPatientId', patient._id);
-          Session.set('selectedPatient', patient);
-          return { success: true, patientId: patient._id, patientName: patient.name?.[0]?.text };
-        }
-      }
-      return { success: false };
-    }, ['test-patient-' + timestamp]);
+    browser.executeAsync(testUtils.selectPatientInBrowser, [testPatientId]);
     
     // Search by patient name
     browser
