@@ -71,6 +71,11 @@ if (Meteor.isProduction || get(Meteor, 'settings.public.environment') === 'produ
       if (existingUser) {
         // Update password if user exists
         await Accounts.setPasswordAsync(existingUser._id, userData.password);
+        // Test fixture (dev/TEST_RUN only): the Nightwatch CRUD suites exercise
+        // admin-gated directory/definitional and clinician-gated clinical
+        // operations, so the reused test login user carries admin + practitioner.
+        // Production authorization is unaffected. Approved: CareCommons B2 2026-12-23.
+        await Meteor.users.updateAsync({ _id: existingUser._id }, { $set: { roles: ['admin', 'healthcare practitioner'] } });
         return existingUser._id;
       }
 
@@ -92,6 +97,14 @@ if (Meteor.isProduction || get(Meteor, 'settings.public.environment') === 'produ
         }
       }
 
+      // Test fixture (dev/TEST_RUN only): grant the Nightwatch CRUD login user
+      // admin + practitioner so it can exercise the now-gated directory/
+      // definitional and clinical operations. Production authorization is
+      // unaffected (this method is never registered in a production build).
+      // Approved by the operator: CareCommons B2 2026-12-23.
+      if (userId) {
+        await Meteor.users.updateAsync({ _id: userId }, { $set: { roles: ['admin', 'healthcare practitioner'] } });
+      }
       return userId;
     },
 
