@@ -41,6 +41,16 @@ function registerPack(pack) {
   return true;
 }
 
+// Test support only (server/rpc/accessPolicyTestFixtures.js): forget package
+// packs whose name carries the given prefix.
+export function forgetPackagePacks(prefix) {
+  for (let index = registeredPackagePacks.length - 1; index >= 0; index--) {
+    if (String(registeredPackagePacks[index].name).indexOf(prefix) === 0) {
+      registeredPackagePacks.splice(index, 1);
+    }
+  }
+}
+
 // The default pack as it applies to this process: the generated consents
 // plus the two grants that depend on how the server was started.
 function corePack() {

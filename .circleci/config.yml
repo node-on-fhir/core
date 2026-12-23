@@ -859,6 +859,9 @@ jobs:
       - run:
           name: RPC method tests (conformance sweep FULL + method suites)
           command: RPC_SWEEP=all npm run test:rpc-methods
+      - run:
+          name: RPC tests that change shared server state (run one at a time)
+          command: npm run test:rpc-serial
 
 
   # Secret scanning (july-fix-now #4): the July 1 audit found force-committed

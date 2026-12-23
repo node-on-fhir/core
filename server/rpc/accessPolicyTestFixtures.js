@@ -3,13 +3,18 @@
 // Dev/test-only fixture for the access-policy tests. Registered ONLY outside
 // production, like server/rpc/rpcTestFixtures.js. It reports what the live
 // access list grants (roles, resource types, actions) and evaluates one
-// question against it. It changes nothing.
+// question against it. The pack actions (applySettingsPacks,
+// registerTestPackagePack, restorePacks) change the live list in memory only.
 
 import { Meteor } from 'meteor/meteor';
-import { get } from 'lodash';
+import { get, set } from 'lodash';
 import ServerMethods from '/imports/lib/ServerMethods.js';
-import { acl } from '/server/lib/FhirAuth.js';
+import { acl, initializeAccessControl } from '/server/lib/FhirAuth.js';
+import { forgetPackagePacks } from '/server/AccessPolicy.js';
 import { clearanceForRole } from '/server/lib/PermissionModel.js';
+
+let savedSettingsPacks;
+let settingsPacksSwitched = false;
 
 if (Meteor.isDevelopment || process.env.TEST_RUN) {
   ServerMethods.define('rpcTest.accessPolicy', {
@@ -22,7 +27,9 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
         role: { type: 'string' },
         resource: { type: 'string' },
         label: { type: 'string' },
-        actionName: { type: 'string' }
+        actionName: { type: 'string' },
+        packs: { type: 'array' },
+        pack: { type: 'object' }
       },
       required: ['action']
     }
@@ -58,6 +65,40 @@ if (Meteor.isDevelopment || process.env.TEST_RUN) {
       } catch (error) {
         return { granted: false, error: get(error, 'message', String(error)) };
       }
+    }
+
+    // Put packs into settings.private.accessPolicy.packs for this process and
+    // rebuild the access list. In memory only.
+    if (action === 'applySettingsPacks') {
+      if (!settingsPacksSwitched) {
+        savedSettingsPacks = get(Meteor, 'settings.private.accessPolicy.packs');
+        settingsPacksSwitched = true;
+      }
+      set(Meteor, 'settings.private.accessPolicy.packs', get(params, 'packs', []));
+      initializeAccessControl();
+      return { applied: true };
+    }
+
+    // Register a package pack. Its name must carry the access-test- prefix so
+    // restorePacks can remove it.
+    if (action === 'registerTestPackagePack') {
+      const pack = get(params, 'pack', {});
+      if (String(get(pack, 'name', '')).indexOf('access-test-') !== 0) {
+        throw new Meteor.Error('validation-failed', 'a test package pack needs an access-test- name');
+      }
+      const registered = Meteor.AccessPolicy.registerPack(pack);
+      initializeAccessControl();
+      return { registered: registered };
+    }
+
+    if (action === 'restorePacks') {
+      if (settingsPacksSwitched) {
+        set(Meteor, 'settings.private.accessPolicy.packs', savedSettingsPacks);
+        settingsPacksSwitched = false;
+      }
+      forgetPackagePacks('access-test-');
+      initializeAccessControl();
+      return { restored: true };
     }
 
     throw new Meteor.Error('validation-failed', 'unknown action: ' + action);
