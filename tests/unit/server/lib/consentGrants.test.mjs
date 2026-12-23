@@ -93,3 +93,102 @@ test('more than one nested provision or class is refused: one consent, one grant
 test('label codes are the HL7 confidentiality scale in order', function() {
   assert.deepEqual(LABEL_CODES, ['U', 'L', 'M', 'N', 'R', 'V']);
 });
+
+// ---- Fix round 1: refuse what cannot be read ----
+
+function withNested(changes) {
+  return consent(Object.assign({}, providerPatient, changes));
+}
+function withLabel(coding) {
+  return withNested({ securityLabel: [coding] });
+}
+function assertProblem(result, pattern) {
+  assert.equal(result.ok, false);
+  assert.equal(result.grant, undefined);
+  if (pattern) {
+    assert.match(result.problem, pattern);
+  }
+}
+
+test('display names that are Object.prototype keys are not labels', function() {
+  ['constructor', '__proto__', 'toString', 'hasOwnProperty'].forEach(function(name) {
+    assertProblem(consentToGrant(withLabel({ display: name })), /label/);
+  });
+});
+
+test('a code decides; the display is no fallback for an unreadable code', function() {
+  assertProblem(consentToGrant(withLabel({ code: 'TOPSECRET', display: 'normal' })), /label/);
+  assertProblem(consentToGrant(withLabel({ code: 'N', display: 'restricted' })), /label/);
+  assert.equal(consentToGrant(withLabel({ code: 'N', display: 'normal' })).grant.maxConfidentiality, 'N');
+  assert.equal(consentToGrant(withLabel({ code: 'n' })).grant.maxConfidentiality, 'N');
+  assert.equal(consentToGrant(withLabel({ display: 'Normal' })).grant.maxConfidentiality, 'N');
+  assertProblem(consentToGrant(withLabel('R')), /label/);
+  assertProblem(consentToGrant(withLabel(null)), /label/);
+});
+
+test('malformed label containers are problems, empty arrays are no label', function() {
+  assertProblem(consentToGrant(withNested({ securityLabel: { code: 'R' } })), /label/);
+  assertProblem(consentToGrant(withNested({ securityLabel: 'R' })), /label/);
+  const level = function(securityLevel) {
+    const nested = Object.assign({}, providerPatient, { securityLevel: securityLevel });
+    delete nested.securityLabel;
+    return consent(nested);
+  };
+  assertProblem(consentToGrant(level({ coding: [{ code: 'R' }] })), /label/);
+  assertProblem(consentToGrant(level([{ coding: { code: 'R' } }])), /label/);
+  assertProblem(consentToGrant(level([{}])), /label/);
+  assertProblem(consentToGrant(level(['R'])), /label/);
+  assert.equal(consentToGrant(level([])).grant.maxConfidentiality, null);
+  assert.equal(consentToGrant(withNested({ securityLabel: [] })).grant.maxConfidentiality, null);
+});
+
+test('elements that narrow the nested provision are refused, naming the key', function() {
+  const values = {
+    period: { start: '2026-01-01' }, dataPeriod: { start: '2026-01-01' },
+    purpose: [{ code: 'TREAT' }], data: [{ meaning: 'related' }],
+    code: [{ coding: [{ code: 'x' }] }], provision: [{ type: 'deny' }]
+  };
+  Object.keys(values).forEach(function(key) {
+    const change = {};
+    change[key] = values[key];
+    assertProblem(consentToGrant(withNested(change)), new RegExp(key));
+  });
+  const twoActors = providerPatient.actor.concat(providerPatient.actor);
+  assertProblem(consentToGrant(withNested({ actor: twoActors })), /actor/);
+});
+
+test('the top-level provision is a bare deny base', function() {
+  const keys = {
+    period: {}, dataPeriod: {}, purpose: [], data: [], code: [], actor: [],
+    action: [], class: [], securityLabel: []
+  };
+  Object.keys(keys).forEach(function(key) {
+    const c = consent(providerPatient);
+    c.provision[key] = keys[key];
+    assertProblem(consentToGrant(c), new RegExp(key));
+  });
+  const two = consent(providerPatient);
+  two.provision = [two.provision, two.provision];
+  assertProblem(consentToGrant(two), /provision/);
+});
+
+test('the base must be a deny', function() {
+  const c = consent(providerPatient);
+  c.provision.type = 'permit';
+  assertProblem(consentToGrant(c), /deny/);
+  const none = consent(providerPatient);
+  delete none.provision.type;
+  assertProblem(consentToGrant(none), /deny/);
+});
+
+test('actions must be readable codes when stated', function() {
+  assertProblem(consentToGrant(withNested({ action: [] })), /action/);
+  assertProblem(consentToGrant(withNested({ action: [{ coding: [] }] })), /action/);
+  assertProblem(consentToGrant(withNested({ action: [{ coding: [{ code: 'Access' }] }] })), /action/);
+  assertProblem(consentToGrant(withNested({ action: [{ coding: [{ code: '$where' }] }] })), /action/);
+  assertProblem(consentToGrant(withNested({ action: 'access' })), /action/);
+  assertProblem(consentToGrant(withNested({ action: [{ coding: [{ code: 'access' }, {}] }] })), /action/);
+  const noAction = Object.assign({}, providerPatient);
+  delete noAction.action;
+  assert.deepEqual(consentToGrant(consent(noAction)).grant.action, ['access']);
+});

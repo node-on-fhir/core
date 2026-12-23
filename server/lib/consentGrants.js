@@ -13,48 +13,91 @@
 // Several labels mean "up to the highest".
 //
 // Anything else is reported as a problem and yields no grant: a pack consent
-// that cannot be read must never become access by accident.
+// that cannot be read must never become access by accident. That means:
+//   - the top-level provision is a bare deny (no period, actor, action, class,
+//     label, purpose, data or code of its own) and there is exactly one;
+//   - the nested provision carries nothing that would narrow it (period,
+//     dataPeriod, purpose, data, code, a further provision, a second actor),
+//     because this shape cannot express it and dropping it would widen access;
+//   - a label container that is not an array, or a coding that is not an
+//     object, is unreadable, never "no limit";
+//   - a coding's code decides: an unknown code is a problem even if its
+//     display is valid, and a code and display naming different levels is a
+//     problem; the display is used only when there is no code;
+//   - a stated action list must yield lowercase action codes; no action key
+//     at all means ['access'].
 //
 // CommonJS, no dependencies: used by Meteor and by node --test.
 
 const LABEL_CODES = ['U', 'L', 'M', 'N', 'R', 'V'];
-const LABEL_BY_DISPLAY = {
+const LABEL_BY_DISPLAY = Object.assign(Object.create(null), {
   'unrestricted': 'U', 'low': 'L', 'moderate': 'M', 'normal': 'N',
   'restricted': 'R', 'very restricted': 'V', 'very-restricted': 'V'
-};
+});
+const ACTION_CODE_PATTERN = /^[a-z][a-z-]{0,31}$/;
+const NESTED_FORBIDDEN = ['period', 'dataPeriod', 'purpose', 'data', 'code', 'provision'];
+const TOP_FORBIDDEN = ['period', 'dataPeriod', 'purpose', 'data', 'code', 'actor', 'action', 'class', 'securityLabel'];
 const RESOURCE_TYPE_PATTERN = /^[A-Z][A-Za-z]{1,63}$/;
 
 function problem(id, text) {
   return { ok: false, id: typeof id === 'string' ? id : '', problem: text };
 }
 
-// 'N', 'normal', 'Normal' -> 'N'; anything else -> null.
-function labelCode(coding) {
-  if (!coding || typeof coding !== 'object') {
-    return null;
-  }
-  if (typeof coding.code === 'string' && LABEL_CODES.includes(coding.code.trim().toUpperCase())) {
-    return coding.code.trim().toUpperCase();
-  }
-  if (typeof coding.display === 'string') {
-    const byDisplay = LABEL_BY_DISPLAY[coding.display.trim().toLowerCase()];
-    return byDisplay || null;
-  }
-  return null;
+function isObject(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-// The codings that state a confidentiality label, in either shape.
+function levelOfDisplay(display) {
+  const key = display.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(LABEL_BY_DISPLAY, key) ? LABEL_BY_DISPLAY[key] : null;
+}
+
+// 'N', 'normal', 'Normal' -> 'N'; anything unreadable or contradictory -> null.
+// A non-empty code decides; the display is a fallback only when there is no code.
+function labelCode(coding) {
+  if (!isObject(coding)) {
+    return null;
+  }
+  const hasCode = typeof coding.code === 'string' && coding.code.trim().length > 0;
+  const hasDisplay = typeof coding.display === 'string' && coding.display.trim().length > 0;
+  if (hasCode) {
+    const byCode = coding.code.trim().toUpperCase();
+    if (!LABEL_CODES.includes(byCode)) {
+      return null;
+    }
+    if (hasDisplay) {
+      const byDisplay = levelOfDisplay(coding.display);
+      if (byDisplay !== null && byDisplay !== byCode) {
+        return null;
+      }
+    }
+    return byCode;
+  }
+  return hasDisplay ? levelOfDisplay(coding.display) : null;
+}
+
+// The codings that state a confidentiality label, in either shape. Returns
+// { problem } when a container is malformed.
 function labelCodings(nested) {
   const codings = [];
-  if (Array.isArray(nested.securityLabel)) {
+  if (nested.securityLabel !== undefined) {
+    if (!Array.isArray(nested.securityLabel)) {
+      return { problem: 'securityLabel is not an array, so its confidentiality label cannot be read' };
+    }
     nested.securityLabel.forEach(function(coding) { codings.push(coding); });
   }
-  if (Array.isArray(nested.securityLevel)) {
-    nested.securityLevel.forEach(function(concept) {
-      (concept && Array.isArray(concept.coding) ? concept.coding : []).forEach(function(coding) { codings.push(coding); });
-    });
+  if (nested.securityLevel !== undefined) {
+    if (!Array.isArray(nested.securityLevel)) {
+      return { problem: 'securityLevel is not an array, so its confidentiality label cannot be read' };
+    }
+    for (const concept of nested.securityLevel) {
+      if (!isObject(concept) || !Array.isArray(concept.coding)) {
+        return { problem: 'a securityLevel entry has no readable coding array, so its confidentiality label cannot be read' };
+      }
+      concept.coding.forEach(function(coding) { codings.push(coding); });
+    }
   }
-  return codings;
+  return { codings: codings };
 }
 
 function consentToGrant(consent) {
@@ -71,8 +114,25 @@ function consentToGrant(consent) {
   if (consent.status !== 'active') {
     return problem(id, 'the Consent is not active');
   }
-  const top = Array.isArray(consent.provision) ? consent.provision[0] : consent.provision;
-  const nestedList = top && Array.isArray(top.provision) ? top.provision : [];
+  let top = consent.provision;
+  if (Array.isArray(top)) {
+    if (top.length !== 1) {
+      return problem(id, 'a pack Consent carries exactly one provision');
+    }
+    top = top[0];
+  }
+  if (!isObject(top)) {
+    return problem(id, 'the Consent has no nested provision');
+  }
+  if (top.type !== 'deny') {
+    return problem(id, 'the top-level provision must be a deny base');
+  }
+  for (const key of TOP_FORBIDDEN) {
+    if (top[key] !== undefined) {
+      return problem(id, 'the top-level deny base carries ' + key + ', which a pack Consent cannot express');
+    }
+  }
+  const nestedList = Array.isArray(top.provision) ? top.provision : [];
   if (nestedList.length === 0) {
     return problem(id, 'the Consent has no nested provision');
   }
@@ -80,8 +140,16 @@ function consentToGrant(consent) {
     return problem(id, 'a pack Consent carries exactly one nested provision');
   }
   const nested = nestedList[0];
-  if (!nested || nested.type !== 'permit') {
+  if (!isObject(nested) || nested.type !== 'permit') {
     return problem(id, 'the nested provision is not a permit');
+  }
+  for (const key of NESTED_FORBIDDEN) {
+    if (nested[key] !== undefined) {
+      return problem(id, 'the nested provision carries ' + key + ', which a pack Consent cannot express');
+    }
+  }
+  if (Array.isArray(nested.actor) && nested.actor.length > 1) {
+    return problem(id, 'a pack Consent names exactly one actor');
   }
 
   const roleCoding = nested.actor && nested.actor[0] && nested.actor[0].role && Array.isArray(nested.actor[0].role.coding)
@@ -101,19 +169,36 @@ function consentToGrant(consent) {
   }
 
   const action = [];
-  (Array.isArray(nested.action) ? nested.action : []).forEach(function(concept) {
-    (concept && Array.isArray(concept.coding) ? concept.coding : []).forEach(function(coding) {
-      if (coding && typeof coding.code === 'string' && coding.code.length > 0 && !action.includes(coding.code)) {
-        action.push(coding.code);
-      }
-    });
-  });
-  if (action.length === 0) {
+  if (nested.action === undefined) {
     action.push('access');
+  } else {
+    if (!Array.isArray(nested.action)) {
+      return problem(id, 'the nested provision action is not an array');
+    }
+    for (const concept of nested.action) {
+      if (!isObject(concept) || !Array.isArray(concept.coding)) {
+        return problem(id, 'an action entry has no readable coding array');
+      }
+      for (const coding of concept.coding) {
+        if (!isObject(coding) || typeof coding.code !== 'string' || !ACTION_CODE_PATTERN.test(coding.code)) {
+          return problem(id, 'an action code is not a readable lowercase action name');
+        }
+        if (!action.includes(coding.code)) {
+          action.push(coding.code);
+        }
+      }
+    }
+    if (action.length === 0) {
+      return problem(id, 'the nested provision states an action list that yields no action');
+    }
   }
 
+  const read = labelCodings(nested);
+  if (read.problem) {
+    return problem(id, read.problem);
+  }
   let maxConfidentiality = null;
-  for (const coding of labelCodings(nested)) {
+  for (const coding of read.codings) {
     const code = labelCode(coding);
     if (code === null) {
       return problem(id, 'the nested provision carries a confidentiality label that is not on the HL7 scale');
