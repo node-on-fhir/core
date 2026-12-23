@@ -83,32 +83,40 @@ module.exports = {
   performLogin: function(browser, callback) {
     browser.executeAsync(function(done) {
       if (typeof Meteor !== 'undefined') {
-        Meteor.call('test.createTestUser', {
-          username: 'janedoe',
-          email: 'janedoe@test.org',
-          password: 'janedoe123'
-        }, function(err, userId) {
-          if (err) {
-            console.error('Failed to create test user:', err);
-            done({ userCreated: false, error: err.message });
-          } else {
-            console.log('Test user ready, userId:', userId);
-            Meteor.loginWithPassword('janedoe', 'janedoe123', function(loginErr) {
-              if (loginErr) {
-                console.error('Login failed:', loginErr);
-                done({ userCreated: true, loginSuccess: false, error: loginErr.message });
-              } else {
-                console.log('Login successful');
-                done({ 
-                  userCreated: true,
-                  loginSuccess: true, 
-                  userId: Meteor.userId(), 
-                  username: Meteor.user() ? Meteor.user().username : null 
-                });
-              }
-            });
-          }
-        });
+        // Dedicated test clinician/admin: the CRUD suites act on selected
+        // patients across the compartment, which requires a full-access
+        // clinician. Seeded dev/TEST_RUN-only via test.createTestUser(roles);
+        // the generic patient user is intentionally left un-elevated.
+        var finish = function() {
+          Meteor.call('test.createTestUser', {
+            username: 'testclinician',
+            email: 'testclinician@test.org',
+            password: 'testclinician123',
+            roles: ['admin', 'healthcare practitioner']
+          }, function(err, userId) {
+            if (err) {
+              console.error('Failed to create test clinician:', err);
+              done({ userCreated: false, error: err.message });
+            } else {
+              Meteor.loginWithPassword('testclinician', 'testclinician123', function(loginErr) {
+                if (loginErr) {
+                  console.error('Login failed:', loginErr);
+                  done({ userCreated: true, loginSuccess: false, error: loginErr.message });
+                } else {
+                  done({
+                    userCreated: true,
+                    loginSuccess: true,
+                    userId: Meteor.userId(),
+                    username: Meteor.user() ? Meteor.user().username : null
+                  });
+                }
+              });
+            }
+          });
+        };
+        // Clear any stale session (e.g. a DEV_AUTO_LOGIN demo user) first, so
+        // the suite always runs as the dedicated test clinician.
+        if (Meteor.userId()) { Meteor.logout(function() { finish(); }); } else { finish(); }
       } else {
         done({ userCreated: false, loginSuccess: false, error: 'Meteor not available' });
       }
@@ -170,9 +178,17 @@ module.exports = {
               }
             }
           });
+        } else if (loginState.username !== 'testclinician') {
+          // Logged in as someone else (e.g. a DEV_AUTO_LOGIN demo user, which is
+          // not a clinician). Force the dedicated test clinician so the CRUD
+          // suites have the full-access role the hardened gates require.
+          console.log('Logged in as', loginState.username, '- switching to testclinician');
+          self.performLogin(browser, function(loginResult) {
+            if (callback) callback(!!loginResult.loginSuccess);
+          });
         } else {
-          // Already logged in
-          console.log('Already logged in as:', loginState.username, 'userId:', loginState.userId);
+          // Already logged in as the dedicated test clinician
+          console.log('Already logged in as testclinician, userId:', loginState.userId);
           if (callback) callback(true);
         }
       });

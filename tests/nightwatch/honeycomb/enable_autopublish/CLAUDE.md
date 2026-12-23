@@ -214,7 +214,7 @@ if (process.env.USE_MONGO_OBJECTID) {
 ### 2. Patient Selection and Multi-Patient Data Scoping
 - **Context**: The application operates in a multi-user, multi-patient environment where data must be scoped to the selected patient
 - **Key Concepts**:
-  - Each user has an account (e.g., 'janedoe' test user)
+  - Each user has an account (e.g., 'testclinician' test user)
   - Users select a patient context via `Session.set('selectedPatient', patient)`
   - Publications and subscriptions filter data based on the selected patient
   - FHIR resources reference patients by FHIR `id`, not MongoDB `_id`
@@ -250,7 +250,7 @@ if (process.env.USE_MONGO_OBJECTID) {
   ```javascript
   // IMPORTANT: The component automatically sets the author to the current
   // logged-in user when creating a new record. This is expected behavior.
-  const expectedAuthor = 'janedoe'; // our test user
+  const expectedAuthor = 'testclinician'; // our test user
   ```
 
 ### 4. Data Transformation Issues
@@ -558,7 +558,7 @@ useEffect(() => {
 ## Patient Context and Data Scoping in Tests
 
 ### Understanding the Data Flow
-1. **User Login**: Test user 'janedoe' logs in
+1. **User Login**: Test user 'testclinician' logs in
 2. **Patient Creation**: Test creates a patient record
 3. **Patient Selection**: Patient is set in Session variables:
    ```javascript
@@ -936,7 +936,7 @@ describe('Resource CRUD Operations', function() {
     // Define test data with timestamp for uniqueness
     name: `Test Resource ${timestamp}`,
     // Document auto-populated fields
-    author: 'Will be set to logged-in user (janedoe)'
+    author: 'Will be set to logged-in user (testclinician)'
   };
 
   it('01. Setup test environment', browser => {

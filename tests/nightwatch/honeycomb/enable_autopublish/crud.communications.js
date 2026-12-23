@@ -9,10 +9,10 @@ describe('Communications CRUD Operations', function() {
   let testPatientId = null; // Store patient ID for cross-test access
 
   // IMPORTANT: The sender field is automatically populated with the logged-in user
-  // when creating a new communication. In our test environment, this is 'janedoe'.
+  // when creating a new communication. In our test environment, this is 'testclinician'.
   const testCommunication = {
     patientName: 'John Doe',
-    senderName: `Dr. Smith ${timestamp}`, // This will be overridden by 'janedoe'
+    senderName: `Dr. Smith ${timestamp}`, // This will be overridden by 'testclinician'
     recipientName: `Patient ${timestamp}`,
     // category fields removed - column is hidden by default
     status: 'in-progress',
@@ -543,7 +543,7 @@ describe('Communications CRUD Operations', function() {
         patientCommunications: patientCommunications,
         selectedPatientId: selectedPatientId,
         pageContent: pageContent.substring(0, 500), // First 500 chars for debugging
-        hasJaneDoe: pageContent.includes('janedoe'),
+        hasJaneDoe: pageContent.includes('testclinician'),
         // Category column is hidden by default
       };
     }, [], function(result) {
@@ -556,7 +556,7 @@ describe('Communications CRUD Operations', function() {
       if (result.value.hasTable) {
         // If table exists, check for our data
         browser
-          .assert.containsText('table', 'janedoe') // Auto-populated sender
+          .assert.containsText('table', 'testclinician') // Auto-populated sender
           ; // Category column is hidden - no assertion needed
       } else if (result.value.totalCommunications > 0) {
         // If we have data but showing no-data state, there might be a filtering issue
@@ -582,9 +582,9 @@ describe('Communications CRUD Operations', function() {
       .execute(function(timestamp) {
         const rows = document.querySelectorAll('table tbody tr');
         for (let row of rows) {
-          // Look for the communication by sender (janedoe) or timestamp
+          // Look for the communication by sender (testclinician) or timestamp
           // since category column is hidden
-          if (row.textContent.includes('janedoe') || row.textContent.includes(timestamp)) {
+          if (row.textContent.includes('testclinician') || row.textContent.includes(timestamp)) {
             row.click();
             return true;
           }
@@ -597,7 +597,7 @@ describe('Communications CRUD Operations', function() {
     browser
       .waitForElementVisible('#communicationDetailPage', 5000)
       // IMPORTANT: The sender is automatically set to the current logged-in user
-      .assert.valueContains('#senderDisplay', 'janedoe') // Auto-populated sender
+      .assert.valueContains('#senderDisplay', 'testclinician') // Auto-populated sender
       .assert.valueContains('#recipientDisplay', testCommunication.recipientName)
       // Category fields exist in form but column is hidden in table
       .execute(function() {

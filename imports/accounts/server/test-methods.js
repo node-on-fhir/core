@@ -2,7 +2,7 @@
 
 import { Meteor } from 'meteor/meteor';
 import { Accounts } from 'meteor/accounts-base';
-import { check } from 'meteor/check';
+import { check, Match } from 'meteor/check';
 import { get } from 'lodash';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('TestMethods') : console);
@@ -56,7 +56,8 @@ if (Meteor.isProduction || get(Meteor, 'settings.public.environment') === 'produ
       check(userData, {
         username: String,
         email: String,
-        password: String
+        password: String,
+        roles: Match.Optional([String])
       });
 
       // Only allow in test environments
@@ -71,11 +72,13 @@ if (Meteor.isProduction || get(Meteor, 'settings.public.environment') === 'produ
       if (existingUser) {
         // Update password if user exists
         await Accounts.setPasswordAsync(existingUser._id, userData.password);
-        // Test fixture (dev/TEST_RUN only): the Nightwatch CRUD suites exercise
-        // admin-gated directory/definitional and clinician-gated clinical
-        // operations, so the reused test login user carries admin + practitioner.
-        // Production authorization is unaffected. Approved: CareCommons B2 2026-12-23.
-        await Meteor.users.updateAsync({ _id: existingUser._id }, { $set: { roles: ['admin', 'healthcare practitioner'] } });
+        // Test fixture (dev/TEST_RUN only): apply the caller-specified roles, if
+        // any, so a suite can seed a role-appropriate actor (e.g. a dedicated
+        // test clinician). With no roles param the account keeps the deployment
+        // default role — the generic login user stays a plain patient.
+        if (Array.isArray(userData.roles)) {
+          await Meteor.users.updateAsync({ _id: existingUser._id }, { $set: { roles: userData.roles } });
+        }
         return existingUser._id;
       }
 
@@ -97,13 +100,12 @@ if (Meteor.isProduction || get(Meteor, 'settings.public.environment') === 'produ
         }
       }
 
-      // Test fixture (dev/TEST_RUN only): grant the Nightwatch CRUD login user
-      // admin + practitioner so it can exercise the now-gated directory/
-      // definitional and clinical operations. Production authorization is
-      // unaffected (this method is never registered in a production build).
-      // Approved by the operator: CareCommons B2 2026-12-23.
-      if (userId) {
-        await Meteor.users.updateAsync({ _id: userId }, { $set: { roles: ['admin', 'healthcare practitioner'] } });
+      // Test fixture (dev/TEST_RUN only): apply the caller-specified roles, if
+      // any, so a suite can seed a role-appropriate actor (e.g. a dedicated test
+      // clinician). With no roles param the account keeps the deployment default
+      // role (the generic login user stays a plain patient).
+      if (userId && Array.isArray(userData.roles)) {
+        await Meteor.users.updateAsync({ _id: userId }, { $set: { roles: userData.roles } });
       }
       return userId;
     },

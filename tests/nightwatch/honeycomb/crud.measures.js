@@ -27,7 +27,7 @@ describe('Measures CRUD Operations', function() {
     riskAdjustment: `Risk adjustment for ${timestamp}`,
     rationale: `Test rationale ${timestamp}`,
     // Author will be auto-populated to logged-in user
-    author: 'Will be set to logged-in user (janedoe)'
+    author: 'Will be set to logged-in user (testclinician)'
   };
 
   const updatedMeasure = {
@@ -68,22 +68,26 @@ describe('Measures CRUD Operations', function() {
     }, [], function(result) {
       console.log('Initial login state:', result.value);
       
-      if (!result.value.isLoggedIn) {
-        console.log('Not logged in, attempting programmatic login...');
+      if (!result.value.isLoggedIn || result.value.username !== 'testclinician') {
+        // Not logged in, or logged in as a stale DEV_AUTO_LOGIN demo user:
+        // (re)authenticate as the dedicated test clinician. loginWithPassword
+        // replaces any current session, so no explicit logout is needed.
+        console.log('Establishing testclinician session (was:', result.value.username, ')');
         
         browser.executeAsync(function(done) {
           if (typeof Meteor !== 'undefined') {
             Meteor.call('test.createTestUser', {
-              username: 'janedoe',
-              email: 'janedoe@test.org',
-              password: 'janedoe123'
+              username: 'testclinician',
+              email: 'testclinician@test.org',
+              password: 'testclinician123',
+              roles: ['admin', 'healthcare practitioner']
             }, function(err, userId) {
               if (err) {
                 console.error('Failed to create test user:', err);
                 done({ userCreated: false, error: err.message });
               } else {
                 console.log('Test user ready, userId:', userId);
-                Meteor.loginWithPassword('janedoe', 'janedoe123', function(loginErr) {
+                Meteor.loginWithPassword('testclinician', 'testclinician123', function(loginErr) {
                   if (loginErr) {
                     console.error('Login failed:', loginErr);
                     done({ userCreated: true, loginSuccess: false, error: loginErr.message });

@@ -8,12 +8,12 @@ describe('ServiceRequests CRUD Operations', function() {
   const timestamp = Date.now();
   
   // IMPORTANT: The requester field is automatically populated with the logged-in user
-  // when creating a new service request. In our test environment, this is 'janedoe'.
+  // when creating a new service request. In our test environment, this is 'testclinician'.
   // The requesterName in testServiceRequest is what we attempt to enter, but it will
   // be overridden by the application.
   const testServiceRequest = {
     patientName: 'John Doe',
-    requesterName: `Dr. Smith ${timestamp}`, // This will be overridden by 'janedoe'
+    requesterName: `Dr. Smith ${timestamp}`, // This will be overridden by 'testclinician'
     performerName: `Lab Tech ${timestamp}`,
     code: '104177005', // Blood chemistry SNOMED code
     codeDisplay: 'Blood chemistry test',
@@ -538,9 +538,9 @@ describe('ServiceRequests CRUD Operations', function() {
               });
             }
             
-            // Check if janedoe appears anywhere in the table
+            // Check if testclinician appears anywhere in the table
             const tableText = table ? table.textContent : '';
-            const containsJaneDoe = tableText.includes('janedoe');
+            const containsJaneDoe = tableText.includes('testclinician');
             
             return {
               rowCount: rows.length,
@@ -553,7 +553,7 @@ describe('ServiceRequests CRUD Operations', function() {
             console.log('Table content analysis:', result.value);
             
             if (!result.value.containsJaneDoe) {
-              console.log('WARNING: Table does not contain "janedoe". Table headers:', result.value.headers);
+              console.log('WARNING: Table does not contain "testclinician". Table headers:', result.value.headers);
               console.log('First few rows:', JSON.stringify(result.value.firstFewRows, null, 2));
             }
           });
@@ -565,12 +565,12 @@ describe('ServiceRequests CRUD Operations', function() {
           
           // Check what actually appears in the table
           return {
-            hasJaneDoe: tableText.includes('janedoe'),
-            hasJaneDoeReference: tableText.includes('Practitioner/') && tableText.includes('janedoe'),
+            hasJaneDoe: tableText.includes('testclinician'),
+            hasJaneDoeReference: tableText.includes('Practitioner/') && tableText.includes('testclinician'),
             tableSnippet: tableText.substring(0, 500)
           };
         }, [], function(result) {
-          // If janedoe isn't found directly, check if it's in a reference format
+          // If testclinician isn't found directly, check if it's in a reference format
           if (!result.value.hasJaneDoe && !result.value.hasJaneDoeReference) {
             console.log('Table content snippet:', result.value.tableSnippet);
             console.log('Note: The requester might be displayed differently than expected');
@@ -643,7 +643,7 @@ describe('ServiceRequests CRUD Operations', function() {
         const rows = document.querySelectorAll('#serviceRequestsTable tbody tr');
         for (let row of rows) {
           // Look for the service request by code display instead of requester
-          // since requester is auto-populated as 'janedoe'
+          // since requester is auto-populated as 'testclinician'
           if (row.textContent.includes(codeDisplay)) {
             row.click();
             return true;

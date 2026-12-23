@@ -12,7 +12,9 @@ import { rpcCall, rpcEnvelope, mintToken } from '../lib/rpcClient.mjs';
 const marker = 'rpc-test-' + process.pid + '-' + Math.floor(Math.random() * 1e9);
 
 test('compositions.insert resolves to CORE (generic insert, not the old IPS variant)', async function(t) {
-  const token = await mintToken();
+  // compositions.insert is a PHI clinical write, gated allow:'clinician'; this
+  // method-ownership regression test authenticates as a clinician accordingly.
+  const token = (await rpcCall('rpcTest.mintLoginToken', { username: 'rpc-compositions-clinician', roles: ['healthcare practitioner'] })).token;
   let compositionId = null;
 
   await t.test('insert a minimal generic Composition', async function() {

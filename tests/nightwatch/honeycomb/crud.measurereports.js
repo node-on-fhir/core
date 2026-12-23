@@ -27,7 +27,7 @@ describe('MeasureReports CRUD Operations', function() {
     stratifierCode: 'age-group',
     stratifierValue: '18-65',
     // Author will be auto-populated to logged-in user
-    author: 'Will be set to logged-in user (janedoe)'
+    author: 'Will be set to logged-in user (testclinician)'
   };
 
   const updatedMeasureReport = {

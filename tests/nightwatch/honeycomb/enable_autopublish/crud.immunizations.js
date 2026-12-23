@@ -769,8 +769,8 @@ describe('Immunizations CRUD Operations', function() {
       .waitForElementVisible('#immunizationDetailPage', 5000)
       .assert.valueContains('#vaccineDisplay', testImmunization.vaccineCodeDisplay)
       .assert.valueContains('#lotNumber', testImmunization.lotNumber)
-      // Note: performer field is auto-populated with current user (janedoe)
-      .assert.valueContains('#performerDisplay', 'janedoe')  // Auto-populated with current user
+      // Note: performer field is auto-populated with current user (testclinician)
+      .assert.valueContains('#performerDisplay', 'testclinician')  // Auto-populated with current user
       .execute(function() {
         const statusInput = document.querySelector('#statusSelect');
         const primarySourceCheckbox = document.querySelector('#primarySource');

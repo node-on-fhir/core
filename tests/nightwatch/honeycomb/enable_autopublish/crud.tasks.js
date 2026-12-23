@@ -8,10 +8,10 @@ describe('Tasks CRUD Operations', function() {
   const timestamp = Date.now();
   
   // IMPORTANT: The requester field is automatically populated with the logged-in user
-  // when creating a new task. In our test environment, this is 'janedoe'.
+  // when creating a new task. In our test environment, this is 'testclinician'.
   const testTask = {
     patientName: 'John Doe',
-    requesterName: `Dr. Smith ${timestamp}`, // This will be overridden by 'janedoe'
+    requesterName: `Dr. Smith ${timestamp}`, // This will be overridden by 'testclinician'
     ownerName: `Nurse Johnson ${timestamp}`,
     code: '432102000', // SNOMED code for Administration of medication
     codeDisplay: 'Administration of medication',
@@ -539,8 +539,8 @@ describe('Tasks CRUD Operations', function() {
           browser
             .waitForElementVisible('#tasksTable', 5000)
             // IMPORTANT: The requester is automatically set to the current logged-in user
-            // which is 'janedoe' in our test environment, not the manually entered value
-            .assert.containsText('#tasksTable', 'janedoe') // Auto-populated requester
+            // which is 'testclinician' in our test environment, not the manually entered value
+            .assert.containsText('#tasksTable', 'testclinician') // Auto-populated requester
             .assert.containsText('#tasksTable', testTask.codeDisplay)
             .assert.containsText('#tasksTable', testTask.ownerName); // Owner should still be as entered
         }
@@ -660,7 +660,7 @@ describe('Tasks CRUD Operations', function() {
         
         for (let row of rows) {
           // Look for the task by code display instead of requester
-          // since requester is auto-populated as 'janedoe'
+          // since requester is auto-populated as 'testclinician'
           if (row.textContent.includes(codeDisplay)) {
             row.click();
             return { clicked: true };
@@ -685,7 +685,7 @@ describe('Tasks CRUD Operations', function() {
     browser
       .waitForElementVisible('#taskDetailPage', 5000)
       // IMPORTANT: The requester is automatically set to the current logged-in user
-      .assert.valueContains('#requesterDisplay', 'janedoe') // Auto-populated requester
+      .assert.valueContains('#requesterDisplay', 'testclinician') // Auto-populated requester
       .assert.valueContains('#ownerDisplay', testTask.ownerName)
       .assert.valueContains('#codeCode', testTask.code)
       .assert.valueContains('#codeDisplay', testTask.codeDisplay)
@@ -1033,8 +1033,8 @@ describe('Tasks CRUD Operations', function() {
         .setValue('#taskSearchInput', 'John Doe')
         .pause(1000) // Wait for search to filter
         .waitForElementVisible('#tasksTable', 5000)
-        // IMPORTANT: The requester cannot be updated - it remains as the logged-in user 'janedoe'
-        .assert.containsText('#tasksTable', 'janedoe') // Requester stays the same
+        // IMPORTANT: The requester cannot be updated - it remains as the logged-in user 'testclinician'
+        .assert.containsText('#tasksTable', 'testclinician') // Requester stays the same
         .assert.containsText('#tasksTable', updatedTask.status) // Status should be updated
         .assert.containsText('#tasksTable', updatedTask.ownerName) // Owner should be updated
         .saveScreenshot('tests/nightwatch/screenshots/tasks/10-updated-task-in-list.png');

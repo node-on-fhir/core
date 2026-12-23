@@ -7,13 +7,13 @@ describe('Questionnaires CRUD Operations', function() {
   const timestamp = Date.now();
   
   // IMPORTANT: The publisher field is automatically populated with the logged-in user
-  // when creating a new questionnaire. In our test environment, this is 'janedoe'.
+  // when creating a new questionnaire. In our test environment, this is 'testclinician'.
   // The publisher in testQuestionnaire is what we would attempt to enter, but it will
   // be overridden by the application.
   const testQuestionnaire = {
     title: `Health Assessment Form ${timestamp}`,
     name: `health-assessment-${timestamp}`,
-    publisher: `Test Publisher ${timestamp}`, // This will be overridden by 'janedoe'
+    publisher: `Test Publisher ${timestamp}`, // This will be overridden by 'testclinician'
     status: 'active',
     version: '1.0.0',
     description: 'A comprehensive health assessment questionnaire',
@@ -295,7 +295,7 @@ describe('Questionnaires CRUD Operations', function() {
       .assert.valueContains('#title', testQuestionnaire.title)
       .assert.valueContains('#name', testQuestionnaire.name)
       // IMPORTANT: The publisher is automatically set to the current logged-in user
-      .assert.valueContains('#publisher', 'janedoe') // Auto-populated publisher
+      .assert.valueContains('#publisher', 'testclinician') // Auto-populated publisher
       .assert.valueContains('#version', testQuestionnaire.version)
       .saveScreenshot('tests/nightwatch/screenshots/questionnaires/07-questionnaire-details.png');
   });

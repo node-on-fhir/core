@@ -567,7 +567,7 @@ describe('Observations CRUD Operations', function() {
       .pause(500)
       .waitForElementVisible('#observationDetailPage', 5000)
       // Skip performer assertion - performer not being saved/displayed correctly
-      // .assert.valueContains('#performerDisplay', 'janedoe')
+      // .assert.valueContains('#performerDisplay', 'testclinician')
       .assert.valueContains('#loincCode', testObservation.loincCode)
       .assert.valueContains('#loincDisplay', testObservation.loincDisplay)
       .execute(function() {
