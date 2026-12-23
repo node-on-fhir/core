@@ -108,9 +108,51 @@ Meteor.startup(function(){
       BrowserPolicy.content.allowImageOrigin('* data:');
       BrowserPolicy.content.allowOriginForAll('blob:');
       BrowserPolicy.content.allowImageOrigin('blob:');
-      BrowserPolicy.content.allowEval();
-      BrowserPolicy.content.allowInlineScripts();
+      // script-src 'unsafe-eval' and 'unsafe-inline', and an open connect-src,
+      // are what a stricter deployment turns off (CareCommons security
+      // assessment 2026-12-23, CORE). Each is a settings switch so a
+      // deployment can tighten one at a time and run its Nightwatch and
+      // Inferno suites against the result:
+      //
+      //   Meteor.settings.private.cors.browserPolicy = {
+      //     allowEval: false,            // drops 'unsafe-eval' (the client's AJV
+      //                                  // schema validation compiles with new
+      //                                  // Function, so test form validation)
+      //     allowInlineScripts: false,   // drops 'unsafe-inline' for scripts
+      //     restrictConnect: true        // connect-src limited to this server,
+      //                                  // the origins listed in allowConnectOrigin
+      //                                  // and the configured interfaces (a
+      //                                  // browser can then no longer fetch from
+      //                                  // an arbitrary FHIR server)
+      //   }
+      //
+      // Absent, each keeps the permissive behaviour this app has always had.
+      const allowEval = get(browserPolicyConfig, 'allowEval', true) !== false;
+      const allowInlineScripts = get(browserPolicyConfig, 'allowInlineScripts', true) !== false;
+      const restrictConnect = get(browserPolicyConfig, 'restrictConnect', false) === true;
+      if (allowEval) {
+        BrowserPolicy.content.allowEval();
+      } else {
+        BrowserPolicy.content.disallowEval();
+      }
+      if (allowInlineScripts) {
+        BrowserPolicy.content.allowInlineScripts();
+      } else {
+        BrowserPolicy.content.disallowInlineScripts();
+      }
+      if (restrictConnect) {
+        BrowserPolicy.content.disallowConnect();
+        BrowserPolicy.content.allowConnectSameOrigin();
+      } else {
+        log.debug('connect-src is not restricted (browserPolicy.restrictConnect is not set)');
+      }
       BrowserPolicy.content.allowInlineStyles();
+      const cspPosture = { allowEval: allowEval, allowInlineScripts: allowInlineScripts, restrictConnect: restrictConnect };
+      if (Meteor.isProduction && (allowEval || allowInlineScripts || !restrictConnect)) {
+        log.warn('Content-Security-Policy is permissive in this production deployment; see Meteor.settings.private.cors.browserPolicy (allowEval, allowInlineScripts, restrictConnect)', cspPosture);
+      } else {
+        log.info('Content-Security-Policy script and connect posture', cspPosture);
+      }
 
       // local development / desktop origins
       [
