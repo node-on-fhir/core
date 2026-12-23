@@ -14,10 +14,9 @@ import clientAccessRules from './clientAccessRules.js';
 import writeAuthorization from './writeAuthorization.js';
 import { RateLimiter } from 'limiter';
 import { AccessControl } from './CaslAccessControl.js';
+import { resolveAccessPolicy, logAccessPolicy } from '../AccessPolicy.js';
 
 import { OAuthClients } from '../../imports/collections/OAuthClients.js';
-import { Consents } from '../../imports/lib/schemas/SimpleSchemas/Consents';
-import FhirUtilities from '../../imports/lib/FhirUtilities.js';
 import { SafeNoAuth } from '../SafeNoAuth';
 
 import LoggerModule from '/imports/lib/Logger.js';
@@ -40,125 +39,38 @@ let accessControlList = [];
 let accessControlListsInitialized = false;
 let acl = new AccessControl();
 
-function initializeAccessControl() {
-  // Clear existing grants
-  accessControlList = [];
-  acl = new AccessControl();
+// Builds the access list from the access-policy packs in force
+// (server/AccessPolicy.js). There are no grants written out here any more:
+// what a role may reach is a Consent record in a pack. Runs at module load
+// (core and settings packs, so nothing sees an empty list) and again at
+// startup, once every package has had the chance to register its pack.
+function initializeAccessControl(options) {
+  const resolution = resolveAccessPolicy();
 
-  // Load consent records
-  Consents.find({'category.coding.code': 'IDSCL'}).forEach(function(consentRecord){
-    let aclRecord = FhirUtilities.consentIntoAccessControl(consentRecord);
-    log.debug('Converting Consent to ACL record', { aclRecord });
-    accessControlList.push(aclRecord);
-  });
+  accessControlList = resolution.grants;
+  accessControlListsInitialized = accessControlList.length > 0;
+  acl = new AccessControl(accessControlList);
 
-  if(accessControlList.length > 0){
-    accessControlListsInitialized = true;
-  }
-
-  // Convert our access control list to proper grant format
-  accessControlList.forEach(function(aclRecord) {
-    log.debug('Processing ACL record', { aclRecord });
-
-    if(aclRecord.role && aclRecord.resource && aclRecord.action) {
-      // Grant the permission
-      let grant = acl.grant(aclRecord.role)
-        .execute(aclRecord.action)
-        .on(aclRecord.resource, aclRecord.attributes || ['*']);
-
-      // Add condition if present
-      if(aclRecord.condition) {
-        grant.when(aclRecord.condition);
-      }
-
-      log.info('Granted role permission', { role: aclRecord.role, action: aclRecord.action, resource: aclRecord.resource });
-    }
-  });
-
-  // Always grant noauth role full access when NOAUTH is enabled
-  if(SafeNoAuth.hasRequiredEnvironmentVars()) {
-    log.info('NOAUTH mode enabled via SafeNoAuth - granting full access to noauth role');
-    const fhirResources = ['Patient', 'Practitioner', 'Organization', 'Observation', 'Condition',
-                          'Procedure', 'Medication', 'MedicationRequest', 'AllergyIntolerance',
-                          'Immunization', 'DiagnosticReport', 'DocumentReference', 'SearchParameter',
-                          'Bundle', 'CareTeam', 'CodeSystem', 'Communication', 'CommunicationRequest',
-                          'Endpoint', 'HealthcareService', 'InsurancePlan', 'Location', 'OrganizationAffiliation',
-                          'PractitionerRole', 'Provenance', 'Subscription', 'Task', 'StructureDefinition',
-                          'ValueSet', 'VerificationResult'];
-    fhirResources.forEach(function(resource) {
-      acl.grant('noauth').execute('access').on(resource, ['*']);
-    });
-  }
-
-  // Grant citizen role basic read access to public resources
-  const publicResources = ['Practitioner', 'PractitionerRole', 'Organization', 'Location', 'HealthcareService', 'Endpoint'];
-  publicResources.forEach(function(resource) {
-    acl.grant('citizen').execute('access').on(resource, ['*']);
-  });
-
-  // For development with auto-login, grant the user role access
-  if(process.env.DEV_AUTO_LOGIN === "true") {
-    log.info('DEV_AUTO_LOGIN enabled - granting access to user role');
-    const fhirResources = ['Patient', 'Practitioner', 'Organization', 'Observation', 'Condition',
-                          'Procedure', 'Medication', 'MedicationRequest', 'AllergyIntolerance',
-                          'Immunization', 'DiagnosticReport', 'DocumentReference'];
-    fhirResources.forEach(function(resource) {
-      acl.grant('user').execute('access').on(resource, ['*']);
-    });
-  }
-
-  // Grant SYSTEM role full access to all resources
-  log.info('Granting SYSTEM role full access to all resources');
-  const allFhirResources = ['Patient', 'Practitioner', 'Organization', 'Observation', 'Condition',
-                            'Procedure', 'Medication', 'MedicationRequest', 'MedicationStatement',
-                            'AllergyIntolerance', 'Immunization', 'DiagnosticReport', 'DocumentReference',
-                            'SearchParameter', 'Bundle', 'CareTeam', 'CarePlan', 'CodeSystem',
-                            'Communication', 'CommunicationRequest', 'Composition', 'Consent',
-                            'Encounter', 'Endpoint', 'Goal', 'Group', 'HealthcareService', 'ImagingStudy',
-                            'InsurancePlan', 'List', 'Location', 'MeasureReport', 'Measure',
-                            'NutritionOrder', 'OrganizationAffiliation', 'PractitionerRole',
-                            'Provenance', 'Questionnaire', 'QuestionnaireResponse', 'RelatedPerson',
-                            'RiskAssessment', 'ServiceRequest', 'StructureDefinition', 'Subscription',
-                            'Task', 'ValueSet', 'VerificationResult',
-                            'Binary', 'Coverage', 'Device', 'Media', 'MedicationDispense', 'Specimen'];
-  allFhirResources.forEach(function(resource) {
-    acl.grant('SYSTEM').execute('access').on(resource, ['*']);
-  });
-
-  // Define PAT role for unauthenticated requests (no permissions)
-  log.info('Defining PAT role (no permissions - unauthenticated users)');
+  // PAT is the unauthenticated role and deliberately holds nothing. A bare
+  // grant with no .execute().on() registers nothing (as before), so a
+  // question about PAT still throws "Role not found", which the endpoints
+  // catch and answer as a denial.
   acl.grant('PAT');
 
-  // Grant 'patient' role access to USCDI resources for SMART on FHIR patient-level access
-  log.info('Granting patient role access to USCDI resources');
-  const patientAccessResources = [
-    'Patient', 'AllergyIntolerance', 'CarePlan', 'CareTeam', 'Condition', 'Coverage',
-    'Device', 'DiagnosticReport', 'DocumentReference', 'Encounter', 'Goal',
-    'Immunization', 'ImagingStudy', 'Location', 'Medication', 'MedicationDispense', 'MedicationRequest',
-    'Observation', 'Organization', 'Practitioner', 'PractitionerRole', 'Procedure',
-    'Provenance', 'RelatedPerson', 'ServiceRequest', 'Media', 'Specimen'
-  ];
-  patientAccessResources.forEach(function(resource) {
-    acl.grant('patient').execute('access').on(resource, ['*']);
-  });
-
-  // Grant 'healthcare practitioner' and 'healthcare provider' roles access to all FHIR resources
-  log.info('Granting healthcare practitioner/provider roles access to all FHIR resources');
-  allFhirResources.forEach(function(resource) {
-    acl.grant('healthcare practitioner').execute('access').on(resource, ['*']);
-    acl.grant('healthcare provider').execute('access').on(resource, ['*']);
-  });
-
-  log.info('ACL initialized', { aclRecordCount: accessControlList.length });
-  log.info('Available roles', { roles: acl.getRoles() });
+  if (get(options, 'announce') === true) {
+    logAccessPolicy(resolution);
+  }
+  log.debug('ACL initialized', { aclRecordCount: accessControlList.length, roles: acl.getRoles() });
 }
 
-// Initialize ACL immediately (synchronously)
+// Core and settings packs, immediately: nothing that runs before startup may
+// see an empty list.
 initializeAccessControl();
 
-// Re-initialize on startup in case database wasn't ready
+// Again at startup, when every package's server entry has run and any pack
+// it registered is known. This is the pass that is announced in the log.
 Meteor.startup(function() {
-  initializeAccessControl();
+  initializeAccessControl({ announce: true });
 });
 
 // =============================================================================

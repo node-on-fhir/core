@@ -19,17 +19,19 @@
 //
 // CommonJS, no dependencies: used by Meteor and by node --test.
 
-// The Consent records private/AccessControlListDefaults seeds at startup.
-const SEEDED_POLICY_IDS = [
-  'ConsentAnonOrg', 'ConsentAnonPatient', 'ConsentAnonPractitioner', 'ConsentClinicianOrg',
-  'ConsentClinicianPatient', 'ConsentPatientOwner', 'ConsentSystemPatient', 'ConsentCitizenPublic'
-];
+// The Consent records the default access-policy pack seeds
+// (server/lib/defaultAccessPolicyConsents.json), plus the hand-written
+// ConsentCitizenPublic that older databases still hold.
+const SEEDED_POLICY_IDS = require('./defaultAccessPolicyConsents.json')
+  .map(function(consent) { return consent.id; })
+  .concat(['ConsentCitizenPublic']);
+const SEEDED_POLICY_ID_SET = new Set(SEEDED_POLICY_IDS);
 
 function isSeededPolicyConsent(record) {
   if (!record || typeof record !== 'object') {
     return false;
   }
-  return SEEDED_POLICY_IDS.includes(record.id) || SEEDED_POLICY_IDS.includes(record._id);
+  return SEEDED_POLICY_ID_SET.has(record.id) || SEEDED_POLICY_ID_SET.has(record._id);
 }
 
 // The bare patient id a consent names, or null when Consent.patient is absent

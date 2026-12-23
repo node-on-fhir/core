@@ -6,6 +6,7 @@ import { ValueSets } from '../imports/lib/schemas/SimpleSchemas/ValueSets';
 import { CodeSystems } from '../imports/lib/schemas/SimpleSchemas/CodeSystems';
 
 import { initializeAccessControl } from './lib/FhirAuth.js';
+import defaultAccessPolicyConsents from '/server/lib/defaultAccessPolicyConsents.json';
 import consentAccessRules from '/server/lib/consentAccessRules.js';
 import { resolvePublicationCaller } from '/server/publications/publicationAccess.js';
 
@@ -55,36 +56,16 @@ async function initConsentEngineCodeSystems(){
 }
 
 async function initConsentEngineAccessControlList(){
-  log.info('Init access control list....');
+  log.info('Seeding the default access-policy consents....');
 
-  let ConsentAnonOrg = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentAnonOrg.json'));
-  let ConsentAnonPatient = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentAnonPatient.json'));
-  let ConsentAnonPractitioner = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentAnonPractitioner.json'));
-  let ConsentClinicianOrg = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentClinicianOrg.json'));
-  let ConsentClinicianPatient = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentClinicianPatient.json'));
-  let ConsentPatientOwner = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentPatientOwner.json'));
-  let ConsentSystemPatient = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentSystemPatient.json'));
-  let ConsentCitizenPublic = JSON.parse(await Assets.getTextAsync('AccessControlListDefaults/ConsentCitizenPublic.json'));
-
-  let consentsArray = [
-      ConsentAnonOrg,
-      ConsentAnonPatient,
-      ConsentAnonPractitioner,
-      ConsentClinicianOrg,
-      ConsentClinicianPatient,
-      ConsentPatientOwner,
-      ConsentSystemPatient,
-      ConsentCitizenPublic
-  ];
-
-  for (const consent of consentsArray) {
-      if(get(consent, 'resourceType') === "Consent"){
-        await Consents.upsertAsync({id: get(consent, 'id')}, {$set: consent}, {filter: false, validate: false})
-      }
+  // The default pack's records are kept in the Consents collection so the
+  // consent pages can show them. The access list itself is built from the
+  // pack (server/AccessPolicy.js), never from what is in the collection.
+  for (const consent of defaultAccessPolicyConsents) {
+    await Consents.upsertAsync({id: get(consent, 'id')}, {$set: consent}, {filter: false, validate: false});
   }
+  log.info('Default access-policy consents seeded', { count: defaultAccessPolicyConsents.length });
 
-  // Re-initialize ACL now that consent records are in the database
-  log.info('Consent records loaded, re-initializing access control...');
   initializeAccessControl();
 }
 
@@ -122,10 +103,14 @@ async function initConsentInfrastructure(){
 }
 
 Meteor.startup(async function(){
-  if(process.env.INITIALIZE_CONSENT_ENGINE){
-      await initConsentInfrastructure();
+  try {
+    await initConsentInfrastructure();
+  } catch (error) {
+    // The access list does not depend on this (it is built from the pack);
+    // only the consent pages lose their seeded records.
+    log.error('Could not seed the consent engine records', { message: get(error, 'message') });
   }
-})
+});
 
 // ---------------------------------------------------------------------------
 // ServerMethods registry

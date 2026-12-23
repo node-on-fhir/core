@@ -143,7 +143,6 @@ module.exports = {
         ROOT_URL: "https://your-domain.com",
         MONGO_URL: "mongodb+srv://...",
         METEOR_SETTINGS: JSON.stringify(require("./settings.json")),
-        INITIALIZE_CONSENT_ENGINE: true,
         INITIALIZE_SEARCH_PARAMETERS: true
       }
     }
