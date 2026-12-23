@@ -91,7 +91,8 @@ function PatientSearchDialog(props){
     // The server already filtered, but this ensures UI matches search term
     let searchQuery = {};
     if (debouncedSearchTerm && debouncedSearchTerm.trim() !== '') {
-      const searchRegex = new RegExp(debouncedSearchTerm.trim(), 'i');
+      const escapedTerm = debouncedSearchTerm.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRegex = new RegExp(escapedTerm, 'i');
       searchQuery = {
         $or: [
           {'name.text': {$regex: searchRegex}},

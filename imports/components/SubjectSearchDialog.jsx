@@ -98,7 +98,8 @@ function SubjectSearchDialog(props) {
 
     var searchQuery = {};
     if (debouncedGroupSearch && debouncedGroupSearch.trim() !== '') {
-      var searchRegex = new RegExp(debouncedGroupSearch.trim(), 'i');
+      var escapedGroupSearch = debouncedGroupSearch.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      var searchRegex = new RegExp(escapedGroupSearch, 'i');
       searchQuery = {
         $or: [
           { 'name': { $regex: searchRegex } },
