@@ -1,7 +1,4 @@
 
-import { Consents } from '../imports/lib/schemas/SimpleSchemas/Consents';
-import { FhirUtilities } from '../imports/lib/FhirUtilities';
-
 import { AccessControl } from './lib/CaslAccessControl.js';
 import { accessControlList as accessControlListInForce } from './lib/FhirAuth.js';
 

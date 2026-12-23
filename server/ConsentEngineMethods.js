@@ -5,7 +5,7 @@ import { Consents } from '../imports/lib/schemas/SimpleSchemas/Consents';
 import { ValueSets } from '../imports/lib/schemas/SimpleSchemas/ValueSets';
 import { CodeSystems } from '../imports/lib/schemas/SimpleSchemas/CodeSystems';
 
-import { initializeAccessControl } from './lib/FhirAuth.js';
+import { userIsAdminOrSysadmin } from '/server/lib/requireSigningRole.js';
 import defaultAccessPolicyConsents from '/server/lib/defaultAccessPolicyConsents.json';
 import consentAccessRules from '/server/lib/consentAccessRules.js';
 import { resolvePublicationCaller } from '/server/publications/publicationAccess.js';
@@ -65,8 +65,6 @@ async function initConsentEngineAccessControlList(){
     await Consents.upsertAsync({id: get(consent, 'id')}, {$set: consent}, {filter: false, validate: false});
   }
   log.info('Default access-policy consents seeded', { count: defaultAccessPolicyConsents.length });
-
-  initializeAccessControl();
 }
 
 async function initConsentEngineValueSets(){
@@ -102,6 +100,7 @@ async function initConsentInfrastructure(){
   // await initConsentEngineValueSets();
 }
 
+// The one startup seeding pass: code systems, then the default pack's records.
 Meteor.startup(async function(){
   try {
     await initConsentInfrastructure();
@@ -185,10 +184,19 @@ ServerMethods.define('consents.revoke', {
   context.log.warn('consents.revoke called without a consent id; nothing removed');
 });
 
+// Reseeding is for administrators only.
+async function requireAdministrator(context, methodName) {
+  if (!(await userIsAdminOrSysadmin(context.userId))) {
+    log.warn('Consent-engine seeding refused: not an administrator', { method: methodName });
+    throw new Meteor.Error('not-authorized', 'Only an administrator may run ' + methodName);
+  }
+}
+
 ServerMethods.define('consentEngine.initInfrastructure', {
   description: 'Seed the consent engine code systems and access control list defaults',
   aliases: ['initConsentInfrastructure']
 }, async function(params, context){
+  await requireAdministrator(context, 'consentEngine.initInfrastructure');
   return await initConsentInfrastructure();
 });
 
@@ -196,13 +204,15 @@ ServerMethods.define('consentEngine.initCodeSystems', {
   description: 'Load the bundled consent engine CodeSystem resources into the database',
   aliases: ['initConsentEngineCodeSystems']
 }, async function(params, context){
+  await requireAdministrator(context, 'consentEngine.initCodeSystems');
   return await initConsentEngineCodeSystems();
 });
 
 ServerMethods.define('consentEngine.initAccessControlList', {
-  description: 'Load the default access control Consent records and re-initialize the ACL',
+  description: 'Seed the default access-policy Consent records into the Consents collection (administrators only; the access list is built from the pack, not the collection)',
   aliases: ['initConsentEngineAccessControlList']
 }, async function(params, context){
+  await requireAdministrator(context, 'consentEngine.initAccessControlList');
   return await initConsentEngineAccessControlList();
 });
 
@@ -210,9 +220,7 @@ ServerMethods.define('consentEngine.initValueSets', {
   description: 'Load the bundled consent engine ValueSet resources into the database',
   aliases: ['initConsentEngineValueSets']
 }, async function(params, context){
+  await requireAdministrator(context, 'consentEngine.initValueSets');
   return await initConsentEngineValueSets();
 });
 
-Meteor.startup(async function(){
-  await initConsentEngineCodeSystems();
-})

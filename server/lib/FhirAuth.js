@@ -14,7 +14,7 @@ import clientAccessRules from './clientAccessRules.js';
 import writeAuthorization from './writeAuthorization.js';
 import { RateLimiter } from 'limiter';
 import { AccessControl } from './CaslAccessControl.js';
-import { resolveAccessPolicy, logAccessPolicy } from '../AccessPolicy.js';
+import { resolveAccessPolicy, logAccessPolicy, setLateRegistrationHandler } from '../AccessPolicy.js';
 
 import { OAuthClients } from '../../imports/collections/OAuthClients.js';
 import { SafeNoAuth } from '../SafeNoAuth';
@@ -42,10 +42,12 @@ let acl = new AccessControl();
 // Builds the access list from the access-policy packs in force
 // (server/AccessPolicy.js). There are no grants written out here any more:
 // what a role may reach is a Consent record in a pack. Runs at module load
-// (core and settings packs, so nothing sees an empty list) and again at
-// startup, once every package has had the chance to register its pack.
+// (the core pack only, so nothing sees an empty list and no settings pack is
+// in force before a locked package could make it ignored), again at startup
+// once every package has had the chance to register its pack, and again
+// (announced) whenever a package registers a pack after startup.
 function initializeAccessControl(options) {
-  const resolution = resolveAccessPolicy();
+  const resolution = resolveAccessPolicy({ coreOnly: get(options, 'coreOnly') === true });
 
   accessControlList = resolution.grants;
   accessControlListsInitialized = accessControlList.length > 0;
@@ -63,9 +65,14 @@ function initializeAccessControl(options) {
   log.debug('ACL initialized', { aclRecordCount: accessControlList.length, roles: acl.getRoles() });
 }
 
-// Core and settings packs, immediately: nothing that runs before startup may
-// see an empty list.
-initializeAccessControl();
+// The core pack, immediately: nothing that runs before startup may see an
+// empty list.
+initializeAccessControl({ coreOnly: true });
+
+// A pack registered after the startup pass comes into force loudly.
+setLateRegistrationHandler(function() {
+  initializeAccessControl({ announce: true });
+});
 
 // Again at startup, when every package's server entry has run and any pack
 // it registered is known. This is the pass that is announced in the log.
@@ -726,7 +733,9 @@ export {
 // precedent in server/main.js. Consumers: extensions/pdf-parser PdfEndpoints.
 global.FhirAuth = {
   limiter,
-  acl,
+  // A getter: the access list is rebuilt at startup and after a late pack
+  // registration, so a copy taken at module load would go stale.
+  get acl() { return acl; },
   parseUserAuthorization,
   isAuthorized,
   isResourceScopeAuthorized

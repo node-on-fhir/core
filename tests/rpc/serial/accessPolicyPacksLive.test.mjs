@@ -55,7 +55,7 @@ test('access policy packs, live', async function(t) {
     try {
       await fixture('applySettingsPacks', { packs: [{ name: 'open-up', mode: 'extend', consents: [consent('access-test-open-1', 'patient', 'Location', 'R')] }] });
       const resolved = await summary();
-      assert.deepEqual(resolved.summary.widened, [{ role: 'patient', resource: 'Location', from: 'N', to: 'R', unlimited: false, by: 'open-up' }]);
+      assert.deepEqual(resolved.summary.widened, [{ role: 'patient', resource: 'Location', from: 'N', to: 'R', unlimited: false, by: 'open-up', directory: true }]);
       assert.ok(resolved.warnings.some(function(text) { return /widens/.test(text) && /patient/.test(text) && /Location/.test(text); }));
       // The pack said restricted, but the patient role's clearance is normal: still hidden.
       assert.equal((await check('patient', 'Location', 'restricted')).granted, false);
@@ -87,11 +87,33 @@ test('access policy packs, live', async function(t) {
       const resolved = await summary();
       assert.deepEqual(resolved.summary.packs, ['default', 'access-test-locked']);
       assert.deepEqual(resolved.summary.ignoredSettingsPacks, ['loosen']);
-      assert.deepEqual(resolved.summary.widened, []);
+      // The locked pack's own patient -> Group grant is reported; nothing from the
+      // ignored settings pack is, and no directory resource is widened.
+      assert.equal(resolved.summary.widened.some(function(entry) { return entry.by === 'loosen'; }), false);
+      assert.equal(resolved.summary.widened.some(function(entry) { return entry.directory === true; }), false);
       assert.equal((await check('citizen', 'Location', 'restricted')).granted, false);
     } finally {
       await fixture('restorePacks');
     }
+  });
+
+  await t.test('a malformed package pack reaches the resolver and makes settings packs ignored', async function() {
+    try {
+      const outcome = await fixture('registerTestPackagePack', { pack: { name: 'access-test-malformed', package: '@access-test/malformed', zIndex: 50, mode: 'extend', locked: 'yes',
+        consents: [consent('access-test-malformed-1', 'patient', 'Group', 'N')] } });
+      assert.equal(outcome.registered, false);
+      await fixture('applySettingsPacks', { packs: [{ name: 'loosen', mode: 'extend', consents: [consent('access-test-loosen-2', 'citizen', 'Group', 'N')] }] });
+      const resolved = await summary();
+      assert.equal(resolved.summary.malformedPackagePacks, 1);
+      assert.ok(resolved.summary.ignoredSettingsPacks.includes('loosen'));
+      assert.equal(resolved.summary.settingsPacksApplied.includes('loosen'), false);
+      assert.equal((await check('citizen', 'Group', 'unrestricted')).granted, false, 'the ignored settings grant is not in force');
+      assert.ok(resolved.warnings.some(function(text) { return /@access-test\/malformed/.test(text) && /dropped/.test(text); }));
+    } finally {
+      await fixture('restorePacks');
+    }
+    const restored = await summary();
+    assert.equal(restored.summary.malformedPackagePacks, 0, 'restorePacks forgets the stored malformed pack');
   });
 
   await t.test('a package pack may replace core', async function() {
