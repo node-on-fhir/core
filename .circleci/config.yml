@@ -1,149 +1,75 @@
 version: 2.1
 
-orbs:
-  browser-tools: circleci/browser-tools@1.4.8
+commands:
+  # Caches node_modules keyed on the lockfile as committed. The key comes from a
+  # copy because later steps rewrite package-lock.json; keyed on the live file,
+  # restore and save computed different keys and the exact key never hit.
+  restore-npm-cache:
+    steps:
+      - run:
+          name: Snapshot lockfile for the cache key
+          command: cp package-lock.json /tmp/package-lock.cachekey.json
+      - restore_cache:
+          keys:
+            - npm-deps-v6-node26-{{ arch }}-{{ checksum "/tmp/package-lock.cachekey.json" }}
+            - npm-deps-v6-node26-{{ arch }}-
+            - npm-deps-v5-
 
-# Define test groups for parallelization
-parameters:
-  test-groups:
-    type: string
-    default: |
-      [
-        {
-          "name": "accounts",
-          "tests": [
-            "tests/nightwatch/honeycomb/default/accounts.login.js",
-            "tests/nightwatch/honeycomb/default/accounts.signup.js",
-            "tests/nightwatch/honeycomb/default/accounts.viewports.js"
-          ]
-        },
-        {
-          "name": "actors",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.patients.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.practitioners.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.practitionerRoles.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.organizations.js"
-          ]
-        },
-        {
-          "name": "clinical-history",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.observations.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.conditions.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.encounters.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.procedures.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.bodystructures.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.clinicalimpressions.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.riskassessments.js"
-          ]
-        },
-        {
-          "name": "autoimmune",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.allergyintolerances.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.immunizations.js"
+  # Restores ~/.meteor and downloads Meteor only when the cache missed.
+  install-meteor:
+    steps:
+      - restore_cache:
+          keys:
+            - meteor-install-v3.6.2-{{ arch }}
+            - meteor-install-v3.6.2-
+      - run:
+          name: Install Meteor
+          command: |
+            # Check the cached launcher by path. ~/.meteor is not on PATH at this
+            # point, so the old `command -v meteor` test always failed and every
+            # job deleted the restored cache and downloaded Meteor again.
+            if [ -x "$HOME/.meteor/meteor" ]; then
+              echo "Meteor restored from cache"
+            else
+              echo "Installing Meteor fresh..."
+              rm -rf ~/.meteor
+              curl https://install.meteor.com/?release=3.6.2 | sh
+            fi
+            echo 'export PATH="$HOME/.meteor:$PATH"' >> $BASH_ENV
+            sudo ln -sf $HOME/.meteor/meteor /usr/local/bin/meteor
+            $HOME/.meteor/meteor --version
 
-          ]
-        },
-        {
-          "name": "pharmacy",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.medications.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.medicationrequests.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.medicationadministrations.js"
-          ]
-        },
-        {
-          "name": "radiology",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.diagnosticreports.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.imagingstudies.js"
-          ]
-        },
-        {
-          "name": "care-management",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.careplans.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionintakes.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionorders.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionProducts.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.servicerequests.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.activitydefinitions.js"
-          ]
-        },
-        {
-          "name": "structured-data-capture",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.questionnaires.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.questionnaireresponses.js"
-          ]
-        },
-        {
-          "name": "clinical-trials",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.researchstudy.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.researchsubjects.js"
-          ]
-        },
-        {
-          "name": "administrative",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.auditevents.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.consents.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.tasks.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.plandefinitions.js"
-          ]
-        },
-        {
-          "name": "supply-chain",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.locations.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.devices.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.supplydeliveries.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.supplyRequests.js"
-          ]
-        },
-        {
-          "name": "communications",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.communications.js"
-            "tests/nightwatch/honeycomb/crud.messageheaders.js"
-          ]
-        },
-        {
-          "name": "public-health",
-          "tests": [
-            "tests/nightwatch/honeycomb/crud.measures.js",
-            "tests/nightwatch/honeycomb/crud.measurereports.js"
-          ]
-        },
-        {
-          "name": "library-sciences",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.documentreferences.js"
-          ]
-        },
-        {
-          "name": "framework",
-          "tests": [
-            "tests/nightwatch/honeycomb/enable_autopublish/simple-sorting-test.js",
-            "tests/nightwatch/honeycomb/dev_auto_login/my.profile.js",
-            "tests/nightwatch/honeycomb/default/localhost.js",
-            "tests/nightwatch/honeycomb/enable_autopublish/crud.endpoints.js"
-          ]
-        },
-        {
-          "name": "base-ehr",
-          "tests": [
-            "npmPackages/order-catalog/tests/nightwatch/170.315.a.1.test.js",
-            "npmPackages/order-catalog/tests/nightwatch/170.315.a.2.test.js",
-            "npmPackages/implantable-devices/tests/nightwatch/170.315.a.14.test.js",
-            "npmPackages/hipaa-compliance/tests/nightwatch/170.315.d.1.test.js",
-            "npmPackages/family-health-history/tests/nightwatch/170.315.a.12.test.js"
-          ]
-        }
-      ]
+  # Waits for the app itself. `meteor run` answers on port 3000 with a 200
+  # "Meteor App - Error" page when the build fails, so a bare `curl -f` reported
+  # ready and every later step failed for an unrelated-looking reason.
+  wait-for-meteor:
+    steps:
+      - run:
+          name: Wait for Meteor
+          no_output_timeout: 25m
+          command: |
+            error_pages=0
+            while [ $SECONDS -lt 1200 ]; do
+              body=$(curl -s -m 10 http://localhost:3000/baseR4/metadata -H 'Accept: application/fhir+json' || true)
+              if [[ "$body" == *'"CapabilityStatement"'* ]]; then
+                echo "Meteor is ready after ${SECONDS}s"
+                exit 0
+              fi
+              if [[ "$body" == *'Meteor App - Error'* ]]; then
+                error_pages=$((error_pages + 1))
+              else
+                error_pages=0
+              fi
+              if [ $error_pages -ge 5 ]; then
+                echo "ERROR: Meteor is serving its build-error page. See the Start Meteor step output."
+                exit 1
+              fi
+              echo "Waiting for Meteor... (${SECONDS}s elapsed)"
+              sleep 2
+            done
+            echo "ERROR: Meteor failed to start within 20 minutes"
+            ps aux | grep meteor || true
+            exit 1
 
 jobs:
   # Job template that runs a specific group of tests
@@ -191,15 +117,7 @@ jobs:
     steps:
       - checkout
 
-      - restore_cache:
-          keys:
-            - meteor-install-v3.6.2-{{ arch }}
-            - meteor-install-v3.6.2-
-
-      - restore_cache:
-          keys:
-            - npm-deps-v5-{{ checksum "package-lock.json" }}
-            - npm-deps-v5-
+      - restore-npm-cache
 
       - run:
           name: Install Chrome with retry
@@ -319,21 +237,8 @@ jobs:
               sleep 5
             done
       
-      - run:
-          name: Install Meteor
-          command: |
-            if command -v meteor &> /dev/null && meteor --version 2>/dev/null; then
-              echo "Meteor already installed (from cache)"
-              meteor --version
-            else
-              echo "Installing Meteor fresh..."
-              rm -rf ~/.meteor
-              curl https://install.meteor.com/?release=3.6.2 | sh
-            fi
-            echo 'export PATH="$HOME/.meteor:$PATH"' >> $BASH_ENV
-            source $BASH_ENV
-            sudo ln -sf $HOME/.meteor/meteor /usr/local/bin/meteor
-      
+      - install-meteor
+
       - run:
           name: Prepare build environment
           command: |
@@ -400,10 +305,6 @@ jobs:
               exit 1
             fi
 
-            # Update browserslist database to avoid warnings
-            echo "Updating browserslist database..."
-            npx update-browserslist-db@latest || true
-
       - save_cache:
           key: meteor-install-v3.6.2-{{ arch }}
           paths:
@@ -415,53 +316,8 @@ jobs:
             echo "Removing resolver-result-cache.json to prevent stale package references..."
             rm -f .meteor/local/resolver-result-cache.json
 
-      - run:
-          name: Pre-build Meteor packages
-          no_output_timeout: 20m
-          command: |
-            echo "Pre-building Meteor packages..."
-            echo "This step downloads and compiles Meteor packages to speed up the actual app start"
-            
-            # First, just download packages without building
-            echo "Downloading Meteor packages..."
-            meteor list || true
-            
-            # Run build with progress monitoring
-            export EXTRA_WORKFLOWS="<< parameters.extra-workflows >>"
-            (
-              meteor build --directory /tmp/build-test --debug &
-              BUILD_PID=$!
-              
-              # Monitor progress
-              START_TIME=$(date +%s)
-              while kill -0 $BUILD_PID 2>/dev/null; do
-                CURRENT_TIME=$(date +%s)
-                ELAPSED=$((CURRENT_TIME - START_TIME))
-                echo "[$(date)] Meteor packages building... (${ELAPSED}s elapsed)"
-                
-                # Check package cache size
-                if [ -d ".meteor/local" ]; then
-                  echo "Package cache size: $(du -sh .meteor/local 2>/dev/null | cut -f1)"
-                fi
-                
-                sleep 30
-              done
-              
-              wait $BUILD_PID
-              BUILD_EXIT=$?
-              echo "Build completed with exit code: $BUILD_EXIT"
-              exit $BUILD_EXIT
-            ) || {
-              echo "Pre-build timed out or failed, but continuing..."
-              echo "This is expected for large projects"
-            }
-            
-            # Clean up
-            rm -rf /tmp/build-test
-            echo "Pre-build completed"
-
       - save_cache:
-          key: npm-deps-v5-{{ checksum "package-lock.json" }}
+          key: npm-deps-v6-node26-{{ arch }}-{{ checksum "/tmp/package-lock.cachekey.json" }}
           paths:
             - node_modules
             - .meteor/local
@@ -511,23 +367,8 @@ jobs:
               wait $METEOR_PID
             )
       
-      - run:
-          name: Wait for Meteor
-          no_output_timeout: 25m
-          command: |
-            for i in {1..240}; do
-              if curl -f http://localhost:3000 > /dev/null 2>&1; then
-                echo "Meteor is ready after $((i * 5)) seconds!"
-                exit 0
-              fi
-              echo "Waiting for Meteor... ($i/240, $((i * 5))s elapsed)"
-              sleep 5
-            done
-            echo "ERROR: Meteor failed to start within 20 minutes"
-            echo "Checking Meteor process:"
-            ps aux | grep meteor || true
-            exit 1
-      
+      - wait-for-meteor
+
       # Security-critical endpoint layer smoke test (july-fix-now #3):
       # /api/rpc unary/validation/auth-negative/auth-positive/batch/notification
       # + /baseR4/metadata, via curl against the booted server. This is the
@@ -567,8 +408,11 @@ jobs:
             /usr/local/bin/chromedriver --port=9515 --log-level=WARNING &> /tmp/chromedriver.log &
             CHROMEDRIVER_PID=$!
             
-            # Wait for ChromeDriver
-            sleep 5
+            # Wait for ChromeDriver to answer instead of sleeping a fixed 5s
+            for i in {1..50}; do
+              curl -s -o /dev/null http://localhost:9515/status && break
+              sleep 0.2
+            done
             
             # Check if ChromeDriver is running
             if ! ps -p $CHROMEDRIVER_PID > /dev/null; then
@@ -601,6 +445,10 @@ jobs:
       - store_artifacts:
           path: tests/screenshots
           destination: screenshots
+
+      - store_artifacts:
+          path: /tmp/chromedriver.log
+          destination: chromedriver.log
 
   # Fast isomorphic-lib unit tests (node --test) — no browser, Mongo, or Meteor.
   # Complements the Nightwatch E2E groups above (FABLE-TECH-DEBT-PAYDOWN.md § P3).
@@ -735,28 +583,8 @@ jobs:
     resource_class: large
     steps:
       - checkout
-      - restore_cache:
-          keys:
-            - meteor-install-v3.6.2-{{ arch }}
-            - meteor-install-v3.6.2-
-      - restore_cache:
-          keys:
-            - npm-deps-v5-{{ checksum "package-lock.json" }}
-            - npm-deps-v5-
-      - run:
-          name: Install Meteor
-          command: |
-            if command -v meteor &> /dev/null && meteor --version 2>/dev/null; then
-              echo "Meteor already installed (from cache)"
-              meteor --version
-            else
-              echo "Installing Meteor fresh..."
-              rm -rf ~/.meteor
-              curl https://install.meteor.com/?release=3.6.2 | sh
-            fi
-            echo 'export PATH="$HOME/.meteor:$PATH"' >> $BASH_ENV
-            source $BASH_ENV
-            sudo ln -sf $HOME/.meteor/meteor /usr/local/bin/meteor
+      - restore-npm-cache
+      - install-meteor
       - run:
           name: Install npm dependencies
           no_output_timeout: 20m
@@ -782,20 +610,7 @@ jobs:
               done
               wait $METEOR_PID
             )
-      - run:
-          name: Wait for Meteor
-          no_output_timeout: 25m
-          command: |
-            for i in {1..240}; do
-              if curl -f http://localhost:3000 > /dev/null 2>&1; then
-                echo "Meteor is ready after $((i * 5)) seconds!"
-                exit 0
-              fi
-              echo "Waiting for Meteor... ($i/240, $((i * 5))s elapsed)"
-              sleep 5
-            done
-            echo "ERROR: Meteor failed to start within 20 minutes"
-            exit 1
+      - wait-for-meteor
       - run:
           name: Endpoint smoke tests
           command: ./scripts/endpoint-smoke-test.sh
@@ -901,10 +716,7 @@ jobs:
     resource_class: medium
     steps:
       - checkout
-      - restore_cache:
-          keys:
-            - npm-deps-v5-{{ checksum "package-lock.json" }}
-            - npm-deps-v5-
+      - restore-npm-cache
       - run:
           name: Install npm dependencies
           command: npm install
@@ -975,13 +787,25 @@ workflows:
           filters: &skip-dependabot
             branches:
               ignore: /^dependabot\/.*/
-          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.patients.js tests/nightwatch/honeycomb/enable_autopublish/crud.practitioners.js tests/nightwatch/honeycomb/enable_autopublish/crud.practitionerRoles.js tests/nightwatch/honeycomb/enable_autopublish/crud.careteams.js tests/nightwatch/honeycomb/enable_autopublish/crud.organizations.js"
-      
+          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.practitioners.js tests/nightwatch/honeycomb/enable_autopublish/crud.practitionerRoles.js tests/nightwatch/honeycomb/enable_autopublish/crud.careteams.js tests/nightwatch/honeycomb/enable_autopublish/crud.organizations.js"
+
+      - test-group:
+          name: patients
+          group-name: patients
+          filters: *skip-dependabot
+          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.patients.js"
+
       - test-group:
           name: clinical-history
           group-name: clinical-history
           filters: *skip-dependabot
-          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.observations.js tests/nightwatch/honeycomb/enable_autopublish/crud.conditions.js tests/nightwatch/honeycomb/enable_autopublish/crud.encounters.js tests/nightwatch/honeycomb/enable_autopublish/crud.procedures.js tests/nightwatch/honeycomb/enable_autopublish/crud.bodystructures.js tests/nightwatch/honeycomb/enable_autopublish/crud.clinicalimpressions.js tests/nightwatch/honeycomb/enable_autopublish/crud.riskassessments.js"
+          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.observations.js tests/nightwatch/honeycomb/enable_autopublish/crud.encounters.js tests/nightwatch/honeycomb/enable_autopublish/crud.procedures.js"
+
+      - test-group:
+          name: clinical-assessment
+          group-name: clinical-assessment
+          filters: *skip-dependabot
+          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.conditions.js tests/nightwatch/honeycomb/enable_autopublish/crud.clinicalimpressions.js tests/nightwatch/honeycomb/enable_autopublish/crud.riskassessments.js"
 
       - test-group:
           name: autoimmune
@@ -999,14 +823,20 @@ workflows:
           name: radiology
           group-name: radiology
           filters: *skip-dependabot
-          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.diagnosticreports.js tests/nightwatch/honeycomb/enable_autopublish/crud.imagingstudies.js"
-      
+          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.diagnosticreports.js tests/nightwatch/honeycomb/enable_autopublish/crud.imagingstudies.js tests/nightwatch/honeycomb/enable_autopublish/crud.bodystructures.js"
+
       - test-group:
           name: care-management
           group-name: care-management
           filters: *skip-dependabot
-          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.careplans.js tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionintakes.js tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionorders.js tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionProducts.js tests/nightwatch/honeycomb/enable_autopublish/crud.servicerequests.js tests/nightwatch/honeycomb/enable_autopublish/crud.activitydefinitions.js"
-      
+          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.careplans.js tests/nightwatch/honeycomb/enable_autopublish/crud.servicerequests.js tests/nightwatch/honeycomb/enable_autopublish/crud.activitydefinitions.js"
+
+      - test-group:
+          name: nutrition
+          group-name: nutrition
+          filters: *skip-dependabot
+          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionintakes.js tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionorders.js tests/nightwatch/honeycomb/enable_autopublish/crud.nutritionProducts.js"
+
       - test-group:
           name: scheduling
           group-name: scheduling
@@ -1017,8 +847,8 @@ workflows:
           name: structured-data-capture
           group-name: structured-data-capture
           filters: *skip-dependabot
-          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.questionnaires.js tests/nightwatch/honeycomb/enable_autopublish/crud.questionnaireresponses.js"
-      
+          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.questionnaires.js tests/nightwatch/honeycomb/enable_autopublish/crud.questionnaireresponses.js tests/nightwatch/honeycomb/enable_autopublish/crud.plandefinitions.js"
+
       - test-group:
           name: clinical-trials
           group-name: clinical-trials
@@ -1029,7 +859,7 @@ workflows:
           name: administrative
           group-name: administrative
           filters: *skip-dependabot
-          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.auditevents.js tests/nightwatch/honeycomb/enable_autopublish/crud.consents.js tests/nightwatch/honeycomb/enable_autopublish/crud.tasks.js tests/nightwatch/honeycomb/enable_autopublish/crud.plandefinitions.js"
+          test-files: "tests/nightwatch/honeycomb/enable_autopublish/crud.auditevents.js tests/nightwatch/honeycomb/enable_autopublish/crud.consents.js tests/nightwatch/honeycomb/enable_autopublish/crud.tasks.js"
 
       - test-group:
           name: supply-chain
@@ -1070,7 +900,3 @@ workflows:
           # Base EHR criterion route (45 CFR 170.102, HTI-1 final rule definition).
           extra-workflows: "@node-on-fhir/g10-certification,@node-on-fhir/us-core,@node-on-fhir/pacio-core,@node-on-fhir/order-catalog,@node-on-fhir/implantable-devices,@node-on-fhir/secure-messaging,@node-on-fhir/quality-measures,@node-on-fhir/decision-support,@node-on-fhir/prescription-benefit"
           test-files: "npmPackages/order-catalog/tests/nightwatch/170.315.a.1.test.js npmPackages/order-catalog/tests/nightwatch/170.315.a.2.test.js npmPackages/order-catalog/tests/nightwatch/170.315.a.3.test.js npmPackages/g10-certification/tests/nightwatch/170.315.a.5.test.js npmPackages/implantable-devices/tests/nightwatch/170.315.a.14.test.js npmPackages/pacio-core/tests/nightwatch/170.315.b.1.test.js npmPackages/prescription-benefit/tests/nightwatch/170.315.b.4.test.js npmPackages/decision-support/tests/nightwatch/170.315.b.11.test.js npmPackages/quality-measures/tests/nightwatch/170.315.c.1.test.js npmPackages/g10-certification/tests/nightwatch/170.315.g.7.test.js npmPackages/g10-certification/tests/nightwatch/170.315.g.9.test.js npmPackages/g10-certification/tests/nightwatch/170.315.g.10.test.js npmPackages/secure-messaging/tests/nightwatch/170.315.h.1.test.js"
-      
-
-
-            
