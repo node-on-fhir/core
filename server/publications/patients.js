@@ -160,10 +160,16 @@ Meteor.publish('patients.search', async function(query = {}, options = {}) {
 
     if (user) {
       const authorizedRole = getAuthorizedRole(get(user, 'roles', []));
+      const caller = await resolvePublicationCaller(this.userId);
       log.debug('User authorized role:', { authorizedRole, userId: this.userId });
 
-      // Healthcare practitioners/providers access
-      if (authorizedRole === 'healthcare practitioner' || authorizedRole === 'healthcare provider') {
+      // Administrators see every patient, as they do on patients.all and
+      // patients.byId (publicationRules.describeCaller). Without this branch an
+      // admin/sysadmin account with no clinician role fell through to the
+      // patient rule below and received nothing.
+      if (caller && caller.isAdministrator === true) {
+        log.info('Administrator access (full) - no patient restrictions applied'); // phi-audit: ok
+      } else if (authorizedRole === 'healthcare practitioner' || authorizedRole === 'healthcare provider') {
         const practitionerFullAccess = get(Meteor, 'settings.private.accessControl.practitionerFullAccess', true);
 
         if (practitionerFullAccess) {
