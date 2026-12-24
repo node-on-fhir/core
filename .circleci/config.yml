@@ -51,11 +51,11 @@ commands:
             error_pages=0
             while [ $SECONDS -lt 1200 ]; do
               body=$(curl -s -m 10 http://localhost:3000/baseR4/metadata -H 'Accept: application/fhir+json' || true)
-              if grep -q '"CapabilityStatement"' <<< "$body"; then
+              if [[ "$body" == *'"CapabilityStatement"'* ]]; then
                 echo "Meteor is ready after ${SECONDS}s"
                 exit 0
               fi
-              if grep -q 'Meteor App - Error' <<< "$body"; then
+              if [[ "$body" == *'Meteor App - Error'* ]]; then
                 error_pages=$((error_pages + 1))
               else
                 error_pages=0
