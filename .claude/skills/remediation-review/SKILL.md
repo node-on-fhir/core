@@ -76,7 +76,13 @@ Keep these sections, in this order. Reuse the markup of the live page.
 3. **Workflow packages** collapsible alert (`<details>`): summary line with
    listed / loading / skipped counts; inside, one row per package with
    directory, methods, undeclared, publications, repository state.
-4. Severity tiles: Critical | High | Moderate | Low | Re-verified closed.
+4. "Where things stand": the five severity tiles (Critical | High | Moderate |
+   Low | Re-verified closed) shown twice, each row captioned.
+   - **This launch**: findings that apply to the command's settings file and
+     the packages it loads. "Closed" here includes findings the settings file
+     mitigates; name those under the row.
+   - **All outstanding**: every open finding across core, npmPackages and
+     extensions, whatever the launch. Say what the whole-tree count rests on.
 5. **Settings changes needed** info alert: one line item per change: key,
    current value, recommended value, the finding it closes. Mark the ones that
    are an operator decision (for example a sandbox that wants open sign-up).

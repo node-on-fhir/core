@@ -77,7 +77,8 @@ async function sub(id, what, name, params, token, expectEmpty) {
     const r = await ddpSubscribe(name, params, { loginToken: token });
     const cols = {};
     r.docs.forEach(function(d) { cols[d.collection] = (cols[d.collection] || 0) + 1; });
-    const n = r.docs.length;
+    // The subscriber's own account document arrives with the login, not from the publication.
+    const n = r.docs.filter(function(d) { return d.collection !== 'users'; }).length;
     line(id, what, (n === 0) === expectEmpty ? (n === 0 ? 'no documents (expected)' : 'documents (expected)') : (n === 0 ? 'EMPTY (unexpected)' : 'DOCUMENTS RETURNED (UNEXPECTED)'), 'docs=' + n + ' ' + JSON.stringify(cols) + (r.error ? ' error=' + String(r.error.reason || r.error.error).slice(0, 100) : ''));
   } catch (e) { line(id, what, 'TRANSPORT-ERROR', String(e.message)); }
 }
