@@ -12,7 +12,7 @@ import { AccountsServer } from './accounts-server';
 import { OAuthIntegration } from './oauth-integration';
 import { AuthMiddleware } from './middleware';
 import './methods'; // Import account methods
-import { ensureOperatorAccount } from './operatorAccount.js';
+import { ensureOperatorAccount, ensureClinicianAccount } from './operatorAccount.js';
 import './backupCodeLogin.js'; // sign-in with a two-factor backup code
 
 // Import test methods in non-production environments
@@ -83,6 +83,13 @@ Meteor.startup(async () => {
       await ensureOperatorAccount();
     } catch (operatorError) {
       console.error('Failed to seed the operator account:', operatorError.message);
+    }
+
+    // Settings-declared clinician account, if any (private.accounts.clinician).
+    try {
+      await ensureClinicianAccount();
+    } catch (clinicianError) {
+      console.error('Failed to seed the clinician account:', clinicianError.message);
     }
 
     // Check for first run

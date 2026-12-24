@@ -17,11 +17,33 @@
 //     "roles": ["sysadmin"]              // optional; admin and/or sysadmin
 //   } } }
 //
+// A second, optional declaration seeds one clinician account the same way
+// (demo and sandbox servers whose default sign-up role is patient still need
+// someone who can open a chart):
+//
+//   "private": { "accounts": { "clinician": {
+//     "username": "demo-clinician",
+//     "email": "clinician@example.org",
+//     "password": "<at least 16 characters>",
+//     "roles": ["healthcare practitioner"]   // optional; clinician roles only
+//   } } }
+//
+// It can never carry an administrator role, and it may not reuse the
+// operator's username or email (the two declarations would fight over one
+// account's roles on every boot).
+//
 // CommonJS on purpose: loaded by the Meteor server bundle and by `node --test`
 // (same dual-context pattern as server/lib/signingRole.js).
 
 const OPERATOR_ROLES = ['admin', 'sysadmin'];
 const DEFAULT_ROLES = ['sysadmin'];
+// Same names as CLINICIAN_ROLES in server/lib/patientLinkRules.js (kept in
+// step by tests/unit/server/lib/operatorSeed.test.mjs).
+const CLINICIAN_ROLES = [
+  'healthcare practitioner', 'healthcare-practitioner', 'practitioner',
+  'healthcare provider', 'healthcare-provider'
+];
+const DEFAULT_CLINICIAN_ROLES = ['healthcare practitioner'];
 const MIN_USERNAME_LENGTH = 3;
 const MIN_PASSWORD_LENGTH = 16;
 
@@ -29,54 +51,56 @@ function refuse(reason) {
   return { configured: true, valid: false, reason: reason };
 }
 
+// Shared reader. `spec` is { key, allowedRoles, defaultRoles, rolesHint }.
 // Returns one of:
 //   { configured: false }                       nothing declared
 //   { configured: true, valid: false, reason }  declared but unusable
 //   { configured: true, valid: true, username, password, email, roles }
-function readOperatorSeed(settings) {
+function readAccountSeed(settings, spec) {
   const accounts = settings && settings.private && settings.private.accounts;
-  const operator = accounts && accounts.operator;
+  const declared = accounts && accounts[spec.key];
+  const where = 'private.accounts.' + spec.key;
 
-  if (operator === undefined || operator === null) {
+  if (declared === undefined || declared === null) {
     return { configured: false };
   }
-  if (typeof operator !== 'object' || Array.isArray(operator)) {
-    return refuse('private.accounts.operator must be an object');
+  if (typeof declared !== 'object' || Array.isArray(declared)) {
+    return refuse(where + ' must be an object');
   }
 
-  const username = typeof operator.username === 'string' ? operator.username.trim() : '';
+  const username = typeof declared.username === 'string' ? declared.username.trim() : '';
   if (username.length < MIN_USERNAME_LENGTH) {
-    return refuse('private.accounts.operator.username must be at least ' + MIN_USERNAME_LENGTH + ' characters');
+    return refuse(where + '.username must be at least ' + MIN_USERNAME_LENGTH + ' characters');
   }
 
-  const password = operator.password;
+  const password = declared.password;
   if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
-    return refuse('private.accounts.operator.password must be at least ' + MIN_PASSWORD_LENGTH + ' characters');
+    return refuse(where + '.password must be at least ' + MIN_PASSWORD_LENGTH + ' characters');
   }
   if (password.toLowerCase().includes(username.toLowerCase())) {
-    return refuse('private.accounts.operator.password must not contain the username');
+    return refuse(where + '.password must not contain the username');
   }
 
-  // Required: the sign-in card is email-first, so an operator without an
+  // Required: the sign-in card is email-first, so an account without an
   // address could not sign in through the UI.
-  if (typeof operator.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(operator.email.trim())) {
-    return refuse('private.accounts.operator.email must be a valid address (the sign-in page asks for it)');
+  if (typeof declared.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(declared.email.trim())) {
+    return refuse(where + '.email must be a valid address (the sign-in page asks for it)');
   }
-  const email = operator.email.trim().toLowerCase();
+  const email = declared.email.trim().toLowerCase();
 
-  let roles = DEFAULT_ROLES.slice();
-  if (operator.roles !== undefined) {
-    if (!Array.isArray(operator.roles) || operator.roles.length === 0) {
-      return refuse('private.accounts.operator.roles must be a non-empty array');
+  let roles = spec.defaultRoles.slice();
+  if (declared.roles !== undefined) {
+    if (!Array.isArray(declared.roles) || declared.roles.length === 0) {
+      return refuse(where + '.roles must be a non-empty array');
     }
-    const unknown = operator.roles.filter(function(role) {
-      return OPERATOR_ROLES.indexOf(role) === -1;
+    const unknown = declared.roles.filter(function(role) {
+      return spec.allowedRoles.indexOf(role) === -1;
     });
     if (unknown.length > 0) {
-      return refuse('private.accounts.operator.roles may only hold admin and sysadmin');
+      return refuse(where + '.roles may only hold ' + spec.rolesHint);
     }
-    roles = operator.roles.filter(function(role, index) {
-      return operator.roles.indexOf(role) === index;
+    roles = declared.roles.filter(function(role, index) {
+      return declared.roles.indexOf(role) === index;
     });
   }
 
@@ -90,8 +114,44 @@ function readOperatorSeed(settings) {
   };
 }
 
+function readOperatorSeed(settings) {
+  return readAccountSeed(settings, {
+    key: 'operator',
+    allowedRoles: OPERATOR_ROLES,
+    defaultRoles: DEFAULT_ROLES,
+    rolesHint: 'admin and sysadmin'
+  });
+}
+
+function readClinicianSeed(settings) {
+  const seed = readAccountSeed(settings, {
+    key: 'clinician',
+    allowedRoles: CLINICIAN_ROLES,
+    defaultRoles: DEFAULT_CLINICIAN_ROLES,
+    rolesHint: 'clinician roles (' + CLINICIAN_ROLES.join(', ') + ')'
+  });
+  if (!seed.valid) {
+    return seed;
+  }
+
+  const operator = readOperatorSeed(settings);
+  if (operator.valid) {
+    if (operator.username.toLowerCase() === seed.username.toLowerCase()) {
+      return refuse('private.accounts.clinician.username must differ from the operator username');
+    }
+    if (operator.email === seed.email) {
+      return refuse('private.accounts.clinician.email must differ from the operator email');
+    }
+  } else {
+    // Nothing to collide with: the operator is absent or was itself refused.
+  }
+  return seed;
+}
+
 module.exports = {
   OPERATOR_ROLES: OPERATOR_ROLES,
+  CLINICIAN_ROLES: CLINICIAN_ROLES,
   MIN_PASSWORD_LENGTH: MIN_PASSWORD_LENGTH,
-  readOperatorSeed: readOperatorSeed
+  readOperatorSeed: readOperatorSeed,
+  readClinicianSeed: readClinicianSeed
 };
