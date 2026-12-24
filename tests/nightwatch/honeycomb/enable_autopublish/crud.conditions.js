@@ -879,9 +879,9 @@ describe('Conditions CRUD Operations', function() {
         totalConditions = Conditions.find({}).count();
         console.log('Total conditions in database:', totalConditions);
         
-        // Check our test condition specifically - look for janedoe asserter
+        // Check our test condition specifically - look for testclinician asserter
         const testCondition = Conditions.findOne({
-          'asserter.display': 'janedoe'
+          'asserter.display': 'testclinician'
         }, { sort: { _id: -1 } }); // Get the most recent one
         console.log('Found test condition:', testCondition);
         
@@ -963,8 +963,8 @@ describe('Conditions CRUD Operations', function() {
       .pause(1000);
 
     // Click on the first condition row containing our test data
-    // Note: The asserter is automatically set to the logged-in user (janedoe)
-    // Since conditions are sorted by newest first, click the first janedoe row
+    // Note: The asserter is automatically set to the logged-in user (testclinician)
+    // Since conditions are sorted by newest first, click the first testclinician row
     browser
       .execute(function() {
         const rows = document.querySelectorAll('#conditionsTable tbody tr');
@@ -975,23 +975,23 @@ describe('Conditions CRUD Operations', function() {
           const firstRow = rows[0];
           console.log('First row text:', firstRow.textContent);
           
-          // Verify it's a janedoe condition
-          if (firstRow.textContent.includes('janedoe')) {
+          // Verify it's a testclinician condition
+          if (firstRow.textContent.includes('testclinician')) {
             firstRow.click();
             return { clicked: true, rowText: firstRow.textContent };
           }
         }
         
-        // Fallback: look for any janedoe row
+        // Fallback: look for any testclinician row
         for (let i = 0; i < rows.length; i++) {
           const row = rows[i];
-          if (row.textContent.includes('janedoe')) {
+          if (row.textContent.includes('testclinician')) {
             console.log('Clicking row', i, 'with text:', row.textContent);
             row.click();
             return { clicked: true, rowText: row.textContent, rowIndex: i };
           }
         }
-        return { clicked: false, error: 'No janedoe rows found' };
+        return { clicked: false, error: 'No testclinician rows found' };
       }, [], function(result) {
         console.log('Click result:', result.value);
         browser.assert.equal(result.value.clicked, true, 'Found and clicked condition row');
@@ -1043,7 +1043,7 @@ describe('Conditions CRUD Operations', function() {
       }, [], function(result) {
         console.log('Form field values:', result.value);
       })
-      .assert.valueContains('#asserterDisplay', 'janedoe')  // Asserter is automatically set to logged-in user
+      .assert.valueContains('#asserterDisplay', 'testclinician')  // Asserter is automatically set to logged-in user
       .assert.valueContains('#snomedCode', testCondition.snomedCode)
       .assert.valueContains('#snomedDisplay', testCondition.conditionName)
       .execute(function() {
@@ -1100,16 +1100,16 @@ describe('Conditions CRUD Operations', function() {
       .execute(function(timestamp) {
         const rows = document.querySelectorAll('#conditionsTable tbody tr');
         for (let row of rows) {
-          // Look for the condition we created earlier - it should have janedoe as asserter
+          // Look for the condition we created earlier - it should have testclinician as asserter
           // and our test notes with the timestamp
-          if (row.textContent.includes('janedoe') && row.textContent.includes(timestamp)) {
+          if (row.textContent.includes('testclinician') && row.textContent.includes(timestamp)) {
             row.click();
             return true;
           }
         }
-        // If not found by timestamp, just click the first row with janedoe
+        // If not found by timestamp, just click the first row with testclinician
         for (let row of rows) {
-          if (row.textContent.includes('janedoe')) {
+          if (row.textContent.includes('testclinician')) {
             row.click();
             return true;
           }

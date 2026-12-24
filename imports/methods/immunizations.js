@@ -18,11 +18,17 @@ import { Immunizations } from '/imports/lib/schemas/SimpleSchemas/Immunizations'
 import { Random } from 'meteor/random';
 
 ServerMethods.define('immunizations.create', {
+  allow: 'clinician',
   description: 'Create a FHIR Immunization record for a patient',
   aliases: ['createImmunization'],
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context) {
+    const patientId = typeof params.patient === 'string'
+      ? params.patient
+      : Meteor.MethodAccess.patientIdOfRecord(params);
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
     const immunizationData = params;
     context.log.debug('immunizations.create called', { immunizationData });
 
@@ -121,6 +127,7 @@ ServerMethods.define('immunizations.create', {
 });
 
 ServerMethods.define('immunizations.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR Immunization record',
   aliases: ['updateImmunization'],
   phi: true,
@@ -137,6 +144,10 @@ ServerMethods.define('immunizations.update', {
     const immunizationId = get(params, 'immunizationId');
     const immunizationData = get(params, 'immunizationData');
     context.log.debug('immunizations.update called', { immunizationId, immunizationData });
+
+    // Resolve the target record first so access can be bound to its patient.
+    const existingImmunization = await Immunizations.findOneAsync({ _id: immunizationId });
+    await Meteor.MethodAccess.requireRecordAccess(context, existingImmunization);
 
     // Remove the _id field if present to avoid update errors
     delete immunizationData._id;
@@ -184,6 +195,7 @@ ServerMethods.define('immunizations.update', {
 });
 
 ServerMethods.define('immunizations.remove', {
+  allow: 'clinician',
   description: 'Delete a FHIR Immunization record',
   aliases: ['removeImmunization'],
   phi: true,
@@ -196,6 +208,10 @@ ServerMethods.define('immunizations.remove', {
 }, async function(params, context) {
     const immunizationId = get(params, 'immunizationId');
     context.log.debug('immunizations.remove called', { immunizationId });
+
+    // Resolve the target record first so access can be bound to its patient.
+    const existingImmunization = await Immunizations.findOneAsync({ _id: immunizationId });
+    await Meteor.MethodAccess.requireRecordAccess(context, existingImmunization);
 
     try {
       const result = await Immunizations.removeAsync({ _id: immunizationId });
@@ -213,6 +229,7 @@ ServerMethods.define('immunizations.remove', {
 });
 
 ServerMethods.define('immunizations.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR Immunization record by id',
   aliases: ['getImmunization'],
   phi: true,
@@ -227,6 +244,11 @@ ServerMethods.define('immunizations.get', {
 }, async function(params, context) {
     const immunizationId = get(params, 'immunizationId');
     context.log.debug('immunizations.get called', { immunizationId });
+
+    // Resolve and bind patient access before the try below, so the access
+    // decision is not relabeled as a generic 'get-failed' error.
+    const existingImmunization = await Immunizations.findOneAsync({ _id: immunizationId });
+    await Meteor.MethodAccess.requireRecordAccess(context, existingImmunization);
 
     try {
       const immunization = await Immunizations.findOneAsync({ _id: immunizationId });

@@ -32,6 +32,7 @@ Meteor.ServerMethods.define('rfc7523.checkPrivateKeyExists', {
 // only. The role check sits outside the try block so a refusal is reported as
 // not-authorized, not as a signing failure.
 Meteor.ServerMethods.define('rfc7523.generateJwtAssertion', {
+  allow: 'admin',
   description: 'Sign an RFC 7523 client-assertion JWT with the server private key',
   requireAuth: true,
   schemaObject: {
@@ -155,7 +156,11 @@ Meteor.ServerMethods.define('rfc7523.exchangeBackendToken', {
 // exactly; flagged for review.
 Meteor.ServerMethods.define('rfc7523.makeFhirRequest', {
   description: 'Proxy a GET request to a remote FHIR server using a caller-supplied bearer token',
-  requireAuth: false,
+  // Was pre-migration anonymous (open GET proxy). Now requires sign-in; the
+  // SSRF guard (assertSafeOutboundUrl/safeOutboundFetch) and caller-supplied
+  // bearer remain the other controls (CareCommons P0-4/CC3-3).
+  requireAuth: true,
+  allow: 'authenticated',
   phi: true,
   schemaObject: {
     type: 'object',

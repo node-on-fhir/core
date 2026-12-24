@@ -32,6 +32,7 @@ async function resolveOne(loinc, patient, observation) {
 // true — behavior change noted in the migration report). Callers already pass
 // a single named-params object, so no positionalParams adapter is needed.
 ServerMethods.define('referenceRanges.resolve', {
+  allow: 'clinician',
   description: 'Resolve the applicable reference range for a LOINC code given optional patient and observation context',
   phi: true,   // reads patient demographics for sex-for-clinical-use resolution
   schemaObject: {
@@ -45,12 +46,17 @@ ServerMethods.define('referenceRanges.resolve', {
   }
 }, async function(params, context) {
   const { loinc, patientId, observationId } = params;
+  // Bind to the patient whose demographics would be read (when one is named).
+  if (patientId) {
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+  }
   const patient = patientId ? await Patients.findOneAsync({ _id: patientId }) : null;
   const observation = observationId ? await Observations.findOneAsync({ _id: observationId }) : null;
   return await resolveOne(loinc, patient, observation);
 });
 
 ServerMethods.define('referenceRanges.resolveBatch', {
+  allow: 'clinician',
   description: 'Resolve reference ranges for a batch of LOINC codes sharing one patient context',
   phi: true,   // reads patient demographics for sex-for-clinical-use resolution
   schemaObject: {
@@ -71,6 +77,10 @@ ServerMethods.define('referenceRanges.resolveBatch', {
   }
 }, async function(params, context) {
   const { items, patientId, observationIds } = params;
+  // Bind to the shared patient context (when one is named) before reading it.
+  if (patientId) {
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+  }
   const patient = patientId ? await Patients.findOneAsync({ _id: patientId }) : null;
   const obsById = {};
   for (const oid of (observationIds || [])) {

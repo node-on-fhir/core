@@ -19,6 +19,7 @@ function getEndpoints() {
 }
 
 Meteor.ServerMethods.define('endpoints.create', {
+  allow: 'admin',
   description: 'Create a FHIR Endpoint record',
   schemaObject: { type: 'object' }
 }, async function(params, context){
@@ -58,6 +59,7 @@ Meteor.ServerMethods.define('endpoints.create', {
 });
 
 Meteor.ServerMethods.define('endpoints.update', {
+  allow: 'admin',
   description: 'Update an existing FHIR Endpoint record by MongoDB _id',
   positionalParams: ['endpointId', 'endpointData'],
   schemaObject: {
@@ -108,6 +110,7 @@ Meteor.ServerMethods.define('endpoints.update', {
 });
 
 Meteor.ServerMethods.define('endpoints.get', {
+  allow: 'authenticated',
   description: 'Fetch a single FHIR Endpoint record by MongoDB _id',
   positionalParams: ['endpointId'],
   schemaObject: {
@@ -136,6 +139,7 @@ Meteor.ServerMethods.define('endpoints.get', {
 });
 
 Meteor.ServerMethods.define('endpoints.remove', {
+  allow: 'admin',
   description: 'Remove a FHIR Endpoint record by MongoDB _id',
   positionalParams: ['endpointId'],
   schemaObject: {
@@ -168,6 +172,7 @@ Meteor.ServerMethods.define('endpoints.remove', {
 });
 
 Meteor.ServerMethods.define('endpoints.search', {
+  allow: 'authenticated',
   description: 'Search FHIR Endpoint records by name, status, or connection type',
   schemaObject: { type: 'object' }
 }, async function(params, context){

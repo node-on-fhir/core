@@ -4,11 +4,14 @@ import { Meteor } from 'meteor/meteor';
 import { FamilyMemberHistories } from '/imports/lib/schemas/SimpleSchemas/FamilyMemberHistories';
 
 Meteor.ServerMethods.define('familyMemberHistories.create', {
+  allow: 'clinician',
   description: 'Create a FHIR FamilyMemberHistory record for a patient',
   phi: true,
   aliases: ['createFamilyMemberHistory'],
   schemaObject: { type: 'object' }
 }, async function(params, context){
+  await Meteor.MethodAccess.requirePatientAccess(context, Meteor.MethodAccess.patientIdOfRecord(params));
+
   const familyMemberHistoryData = params;
 
   context.log.info('Creating family member history');
@@ -119,6 +122,7 @@ Meteor.ServerMethods.define('familyMemberHistories.create', {
 });
 
 Meteor.ServerMethods.define('familyMemberHistories.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR FamilyMemberHistory record by MongoDB _id',
   phi: true,
   aliases: ['updateFamilyMemberHistory'],
@@ -132,6 +136,9 @@ Meteor.ServerMethods.define('familyMemberHistories.update', {
     required: ['familyMemberHistoryId', 'familyMemberHistoryData']
   }
 }, async function(params, context){
+  const existingFamilyMemberHistory = await FamilyMemberHistories.findOneAsync({ _id: params.familyMemberHistoryId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existingFamilyMemberHistory);
+
   const { familyMemberHistoryId, familyMemberHistoryData } = params;
 
   context.log.info('Updating family member history', { familyMemberHistoryId: familyMemberHistoryId });
@@ -169,6 +176,7 @@ Meteor.ServerMethods.define('familyMemberHistories.update', {
 });
 
 Meteor.ServerMethods.define('familyMemberHistories.remove', {
+  allow: 'clinician',
   description: 'Remove a FHIR FamilyMemberHistory record by MongoDB _id',
   phi: true,
   aliases: ['removeFamilyMemberHistory'],
@@ -179,6 +187,9 @@ Meteor.ServerMethods.define('familyMemberHistories.remove', {
     required: ['familyMemberHistoryId']
   }
 }, async function(params, context){
+  const existingFamilyMemberHistory = await FamilyMemberHistories.findOneAsync({ _id: params.familyMemberHistoryId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existingFamilyMemberHistory);
+
   const familyMemberHistoryId = params.familyMemberHistoryId;
 
   context.log.info('Removing family member history', { familyMemberHistoryId: familyMemberHistoryId });

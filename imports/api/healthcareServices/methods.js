@@ -10,6 +10,7 @@ import { HealthcareServices } from '/imports/lib/schemas/SimpleSchemas/Healthcar
 // no phi flag on these methods.
 
 Meteor.ServerMethods.define('healthcareServices.create', {
+  allow: 'admin',
   description: 'Create a FHIR HealthcareService resource',
   schemaObject: { type: 'object' }
 }, async function(params, context){
@@ -45,6 +46,7 @@ Meteor.ServerMethods.define('healthcareServices.create', {
 });
 
 Meteor.ServerMethods.define('healthcareServices.update', {
+  allow: 'admin',
   description: 'Update an existing FHIR HealthcareService resource',
   positionalParams: ['healthcareServiceId', 'healthcareServiceData'],
   schemaObject: {
@@ -91,6 +93,7 @@ Meteor.ServerMethods.define('healthcareServices.update', {
 });
 
 Meteor.ServerMethods.define('healthcareServices.remove', {
+  allow: 'admin',
   description: 'Delete a FHIR HealthcareService resource by id',
   positionalParams: ['healthcareServiceId'],
   schemaObject: {
@@ -117,6 +120,7 @@ Meteor.ServerMethods.define('healthcareServices.remove', {
 });
 
 Meteor.ServerMethods.define('healthcareServices.get', {
+  allow: 'authenticated',
   description: 'Fetch a single FHIR HealthcareService resource by MongoDB _id or FHIR id',
   positionalParams: ['healthcareServiceId'],
   schemaObject: {

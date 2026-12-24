@@ -19,6 +19,7 @@ function getQuestionnaires() {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('questionnaires.create', {
+  allow: 'admin',
   description: 'Create a new FHIR Questionnaire definition with version metadata',
   schemaObject: { type: 'object' }   // arbitrary Questionnaire payload
 }, async function(params, context) {
@@ -50,6 +51,7 @@ Meteor.ServerMethods.define('questionnaires.create', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('questionnaires.update', {
+  allow: 'admin',
   description: 'Update an existing Questionnaire definition and bump its version',
   positionalParams: ['questionnaireId', 'questionnaireData'],
   schemaObject: {
@@ -99,6 +101,7 @@ Meteor.ServerMethods.define('questionnaires.update', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('questionnaires.remove', {
+  allow: 'admin',
   description: 'Remove a Questionnaire definition by MongoDB _id',
   positionalParams: ['questionnaireId'],
   schemaObject: {
@@ -132,6 +135,7 @@ Meteor.ServerMethods.define('questionnaires.remove', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('questionnaires.get', {
+  allow: 'authenticated',
   description: 'Fetch a single Questionnaire definition by MongoDB _id',
   positionalParams: ['questionnaireId'],
   schemaObject: {

@@ -70,6 +70,7 @@ function allergyDisplay(allergy) {
 // server-side, resolves/hydrates RxNorm concepts (cache-first), and
 // returns matches / duplicate-ingredient / allergy-class findings.
 Meteor.ServerMethods.define('rxnorm.reconciliationAssist', {
+  allow: 'clinician',
   description: 'Resolve RxNorm concepts for a patient\'s medications and return match, duplicate-ingredient, and allergy-class findings for reconciliation',
   phi: true,   // reads patient-scoped MedicationRequests / MedicationStatements / AllergyIntolerances
   positionalParams: ['patientId'],
@@ -78,8 +79,10 @@ Meteor.ServerMethods.define('rxnorm.reconciliationAssist', {
     properties: { patientId: { type: 'string' } },
     required: ['patientId']
   }
-}, async function(params) {
+}, async function(params, context) {
     const patientId = params.patientId;
+    // Bind to the patient whose medications/allergies are about to be read.
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
 
     const settings = getRxnormSettings();
     if (!settings.enabled) {
@@ -172,6 +175,7 @@ Meteor.ServerMethods.define('rxnorm.reconciliationAssist', {
 });
 
 Meteor.ServerMethods.define('rxnorm.getCacheStats', {
+  allow: 'authenticated',
   description: 'Report the size, oldest entry, and enabled state of the local RxNorm concept cache'
 }, async function() {
   const count = await RxNormConcepts.find({}).countAsync();
@@ -184,6 +188,7 @@ Meteor.ServerMethods.define('rxnorm.getCacheStats', {
 });
 
 Meteor.ServerMethods.define('rxnorm.clearCache', {
+  allow: 'admin',
   description: 'Delete every cached RxNorm concept so subsequent lookups re-fetch from RxNav'
 }, async function(params, context) {
   const removed = await RxNormConcepts.removeAsync({});

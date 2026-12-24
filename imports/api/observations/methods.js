@@ -11,10 +11,14 @@ import { get } from 'lodash';
 import { Observations } from '/imports/lib/schemas/SimpleSchemas/Observations';
 
 Meteor.ServerMethods.define('observations.create', {
+  allow: 'clinician',
   description: 'Create a new Observation resource for a patient',
   phi: true,
   schemaObject: { type: 'object' }   // params IS the Observation resource
 }, async function(params, context){
+  const patientId = Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   context.log.info('observations.create called', { userId: context.userId });
 
   // Generate FHIR id if not provided
@@ -48,6 +52,7 @@ Meteor.ServerMethods.define('observations.create', {
 });
 
 Meteor.ServerMethods.define('observations.update', {
+  allow: 'clinician',
   description: 'Replace fields of an existing Observation resource',
   phi: true,
   positionalParams: ['observationId', 'observationData'],
@@ -71,6 +76,7 @@ Meteor.ServerMethods.define('observations.update', {
   if (!existingObservation) {
     throw new Meteor.Error('not-found', 'Observation not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingObservation);
 
   // Update metadata
   const updatedObservation = {
@@ -102,6 +108,7 @@ Meteor.ServerMethods.define('observations.update', {
 });
 
 Meteor.ServerMethods.define('observations.remove', {
+  allow: 'clinician',
   description: 'Delete an Observation resource by its MongoDB _id or FHIR id',
   phi: true,
   positionalParams: ['observationId'],
@@ -121,6 +128,7 @@ Meteor.ServerMethods.define('observations.remove', {
   if (!existingObservation) {
     throw new Meteor.Error('not-found', 'Observation not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingObservation);
 
   // Remove the observation using the actual _id
   const result = await Observations._collection.removeAsync({ _id: existingObservation._id });
@@ -136,6 +144,7 @@ Meteor.ServerMethods.define('observations.remove', {
 });
 
 Meteor.ServerMethods.define('observations.get', {
+  allow: 'clinician',
   description: 'Fetch a single Observation by its MongoDB _id or FHIR id',
   phi: true,
   positionalParams: ['observationId'],
@@ -164,6 +173,8 @@ Meteor.ServerMethods.define('observations.get', {
     context.log.debug('Sample observations in DB', { samples: allObservations.map(o => ({ _id: o._id, id: o.id })) });
     throw new Meteor.Error('not-found', 'Observation not found');
   }
+
+  await Meteor.MethodAccess.requireRecordAccess(context, observation);
 
   context.log.info('Found observation', { _id: observation._id, id: observation.id });
   return observation;

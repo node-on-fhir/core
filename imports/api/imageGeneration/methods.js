@@ -61,6 +61,8 @@ async function resolvePortrait(documentReferenceId, userId) {
 }
 
 Meteor.ServerMethods.define('portraits.history', {
+  allow: 'clinician',
+  // Already patient-bound internally via resolvePatientForPhotoWrite(patientId).
   description: 'List a patient\'s past portraits, newest first, without image data.',
   phi: true,
   schemaObject: {
@@ -78,6 +80,8 @@ Meteor.ServerMethods.define('portraits.history', {
 });
 
 Meteor.ServerMethods.define('portraits.get', {
+  allow: 'clinician',
+  // Already patient-bound internally via resolvePortrait (resolvePatientForPhotoWrite).
   description: 'Return one past portrait including its image.',
   phi: true,
   schemaObject: {
@@ -93,6 +97,8 @@ Meteor.ServerMethods.define('portraits.get', {
 });
 
 Meteor.ServerMethods.define('portraits.restore', {
+  allow: 'clinician',
+  // Already patient-bound internally via resolvePortrait (resolvePatientForPhotoWrite).
   description: 'Make a past portrait the current photo again and record that in the history.',
   phi: true,
   schemaObject: {
@@ -145,6 +151,9 @@ function imageGenerationSettings() {
 }
 
 Meteor.ServerMethods.define('imageGeneration.status', {
+  allow: 'clinician',
+  // No patientId to bind: this is a per-caller capability check (feature flag /
+  // provider / the caller's own saved key), not a patient-data read.
   description: 'Whether portrait generation is available to the current user (feature flag, provider, saved key).',
   requireAuth: true,
   schemaObject: { type: 'object', properties: {} }
@@ -164,6 +173,9 @@ Meteor.ServerMethods.define('imageGeneration.status', {
 });
 
 Meteor.ServerMethods.define('imageGeneration.generatePortrait', {
+  allow: 'clinician',
+  // Already patient-bound internally via resolvePatientForPhotoWrite(params.patientId)
+  // below (same pattern as portraits.history/get/restore); do not double-bind.
   description: 'Generate one candidate portrait illustration for a patient using the caller\'s own API key. Saves nothing.',
   phi: true,
   schemaObject: {

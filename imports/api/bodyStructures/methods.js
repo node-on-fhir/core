@@ -7,10 +7,16 @@ import { get } from 'lodash';
 import { BodyStructures } from '/imports/lib/schemas/SimpleSchemas/BodyStructures';
 
 Meteor.ServerMethods.define('bodyStructures.insert', {
+  allow: 'clinician',
   description: 'Create a new BodyStructure resource for a patient',
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary FHIR BodyStructure shape
 }, async function(params, context){
+  const patientId = typeof params.patient === 'string'
+    ? params.patient
+    : Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   const bodyStructureData = params;
 
   context.log.info('Creating body structure...');
@@ -84,6 +90,7 @@ Meteor.ServerMethods.define('bodyStructures.insert', {
 });
 
 Meteor.ServerMethods.define('bodyStructures.update', {
+  allow: 'clinician',
   description: 'Update an existing BodyStructure resource by id',
   phi: true,
   positionalParams: ['bodyStructureId', 'bodyStructureData'],
@@ -105,6 +112,7 @@ Meteor.ServerMethods.define('bodyStructures.update', {
   if (!existing) {
     throw new Meteor.Error('not-found', 'Body structure not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existing);
 
   const updates = {
     active: get(bodyStructureData, 'active', existing.active),
@@ -170,6 +178,7 @@ Meteor.ServerMethods.define('bodyStructures.update', {
 });
 
 Meteor.ServerMethods.define('bodyStructures.remove', {
+  allow: 'clinician',
   description: 'Delete a BodyStructure resource by id',
   phi: true,
   positionalParams: ['bodyStructureId'],
@@ -181,6 +190,10 @@ Meteor.ServerMethods.define('bodyStructures.remove', {
     required: ['bodyStructureId']
   }
 }, async function(params, context){
+  // Resolve the target record first so access can be bound to its patient.
+  const existing = await BodyStructures.findOneAsync({ _id: params.bodyStructureId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existing);
+
   context.log.info('Removing body structure', { bodyStructureId: params.bodyStructureId });
 
   const result = await BodyStructures.removeAsync({ _id: params.bodyStructureId });
@@ -188,6 +201,7 @@ Meteor.ServerMethods.define('bodyStructures.remove', {
 });
 
 Meteor.ServerMethods.define('bodyStructures.findOne', {
+  allow: 'clinician',
   description: 'Fetch a single BodyStructure resource by id',
   phi: true,
   positionalParams: ['bodyStructureId'],
@@ -200,7 +214,8 @@ Meteor.ServerMethods.define('bodyStructures.findOne', {
   }
   // Pre-migration this method had NO auth guard (latent bug — it reads
   // patient-scoped data). requireAuth now applies (default true).
-}, async function(params){
+}, async function(params, context){
   const bodyStructure = await BodyStructures.findOneAsync({ _id: params.bodyStructureId });
+  await Meteor.MethodAccess.requireRecordAccess(context, bodyStructure);
   return bodyStructure;
 });

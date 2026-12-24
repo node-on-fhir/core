@@ -92,13 +92,19 @@ Meteor.ServerMethods.define('ePrescribing.sendMessage', {
 });
 
 Meteor.ServerMethods.define('ePrescribing.receiveMessage', {
+  allow: 'clinician',
   description: 'Parse and process an inbound NCPDP SCRIPT message from a pharmacy',
   phi: true,
-  // Historically guard-less: this is the inbound pharmacy message path (RxFill /
-  // renewal / change / status / error), processed with no user session. Kept
-  // public to preserve that behavior; flagged for a dedicated security review of
-  // the inbound transport authentication.
-  requireAuth: false,
+  // Inbound pharmacy message path (RxFill / renewal / change / status / error):
+  // it parses attacker-controllable NCPDP XML and WRITES prescription records,
+  // so it must not be anonymous. There is no authenticated machine transport
+  // wired to it (the method is only reachable via Meteor.call / the RPC bridge),
+  // so it is gated to clinician/admin. A future machine-to-machine inbound
+  // integration should present a verified transport credential — mirror
+  // secure-messaging's Direct inbound (feature flag -> shared secret ->
+  // timing-safe bearer -> domain allowlist) rather than re-opening this method
+  // to the public.
+  requireAuth: true,
   positionalParams: ['ncpdpXml'],
   schemaObject: {
     type: 'object',

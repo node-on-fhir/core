@@ -16,11 +16,14 @@ function getCarePlans() {
 }
 
 Meteor.ServerMethods.define('carePlans.create', {
+  allow: 'clinician',
   description: 'Create a new CarePlan resource for a patient',
   aliases: ['createCarePlan'],
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary FHIR CarePlan shape
 }, async function(params, context){
+  await Meteor.MethodAccess.requirePatientAccess(context, Meteor.MethodAccess.patientIdOfRecord(params));
+  Meteor.MethodAccess.assertNoOperators(params, 'carePlan');
   const carePlanData = params;
 
   // Add metadata
@@ -48,6 +51,7 @@ Meteor.ServerMethods.define('carePlans.create', {
 });
 
 Meteor.ServerMethods.define('carePlans.update', {
+  allow: 'clinician',
   description: 'Update an existing CarePlan resource by id',
   aliases: ['updateCarePlan'],
   phi: true,
@@ -71,6 +75,8 @@ Meteor.ServerMethods.define('carePlans.update', {
   if (!existingCarePlan) {
     throw new Meteor.Error('not-found', 'Care plan not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingCarePlan);
+  Meteor.MethodAccess.assertNoOperators(carePlanData, 'carePlanData');
 
   // Update metadata
   const updatedCarePlan = {
@@ -101,6 +107,7 @@ Meteor.ServerMethods.define('carePlans.update', {
 });
 
 Meteor.ServerMethods.define('carePlans.remove', {
+  allow: 'clinician',
   description: 'Delete a CarePlan resource by id',
   aliases: ['removeCarePlan'],
   phi: true,
@@ -122,6 +129,7 @@ Meteor.ServerMethods.define('carePlans.remove', {
   if (!existingCarePlan) {
     throw new Meteor.Error('not-found', 'Care plan not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingCarePlan);
 
   // Remove the care plan
   const result = await CarePlans.removeAsync({ _id: carePlanId });

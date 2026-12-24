@@ -16,10 +16,14 @@ function getMolecularSequences() {
 }
 
 Meteor.ServerMethods.define('molecularSequences.create', {
+  allow: 'clinician',
   description: 'Create a new MolecularSequence genomic resource',
   phi: true,
   schemaObject: { type: 'object' }   // params IS the MolecularSequence resource
 }, async function(params, context){
+  const patientId = Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   context.log.info('molecularSequences.create called');
 
   const cleanMolecularSequence = {
@@ -50,6 +54,7 @@ Meteor.ServerMethods.define('molecularSequences.create', {
 });
 
 Meteor.ServerMethods.define('molecularSequences.update', {
+  allow: 'clinician',
   description: 'Replace fields of an existing MolecularSequence resource',
   phi: true,
   positionalParams: ['molecularSequenceId', 'molecularSequenceData'],
@@ -71,6 +76,7 @@ Meteor.ServerMethods.define('molecularSequences.update', {
   if (!existingMolecularSequence) {
     throw new Meteor.Error('not-found', 'MolecularSequence not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingMolecularSequence);
 
   const updatedMolecularSequence = {
     ...molecularSequenceData,
@@ -99,6 +105,7 @@ Meteor.ServerMethods.define('molecularSequences.update', {
 });
 
 Meteor.ServerMethods.define('molecularSequences.remove', {
+  allow: 'clinician',
   description: 'Delete a MolecularSequence resource by its MongoDB _id',
   phi: true,
   positionalParams: ['molecularSequenceId'],
@@ -114,6 +121,7 @@ Meteor.ServerMethods.define('molecularSequences.remove', {
   if (!existingMolecularSequence) {
     throw new Meteor.Error('not-found', 'MolecularSequence not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingMolecularSequence);
 
   const result = await MolecularSequences.removeAsync({ _id: params.molecularSequenceId });
 
@@ -128,6 +136,7 @@ Meteor.ServerMethods.define('molecularSequences.remove', {
 });
 
 Meteor.ServerMethods.define('molecularSequences.get', {
+  allow: 'clinician',
   description: 'Fetch a single MolecularSequence by its MongoDB _id',
   phi: true,
   positionalParams: ['molecularSequenceId'],
@@ -148,6 +157,7 @@ Meteor.ServerMethods.define('molecularSequences.get', {
   if (!molecularSequence) {
     throw new Meteor.Error('not-found', 'MolecularSequence not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, molecularSequence);
 
   return molecularSequence;
 });

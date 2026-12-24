@@ -67,6 +67,7 @@ const relaySchema = {
 };
 
 ServerMethods.define('proxyRelay.put', {
+  allow: 'admin',
   description: 'Relay a PUT request with the supplied headers and payload to a remote server (gated by PROXY_RELAY_ENABLED)',
   aliases: ['proxyRelayPut'],
   phi: true,   // relayed payloads can be FHIR patient resources
@@ -77,6 +78,7 @@ ServerMethods.define('proxyRelay.put', {
 });
 
 ServerMethods.define('proxyRelay.post', {
+  allow: 'admin',
   description: 'Relay a POST request with the supplied headers and payload to a remote server (gated by PROXY_RELAY_ENABLED)',
   aliases: ['proxyRelayPost'],
   phi: true,   // relayed payloads can be FHIR patient resources

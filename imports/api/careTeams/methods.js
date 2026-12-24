@@ -8,6 +8,7 @@ import { CareTeams } from '/imports/lib/schemas/SimpleSchemas/CareTeams';
 import { Random } from 'meteor/random';
 
 Meteor.ServerMethods.define('careTeams.create', {
+  allow: 'clinician',
   description: 'Create a new CareTeam resource for a patient',
   aliases: ['createCareTeam'],
   phi: true,
@@ -19,6 +20,11 @@ Meteor.ServerMethods.define('careTeams.create', {
     required: ['status']
   }
 }, async function(params, context){
+  Meteor.MethodAccess.assertNoOperators(params, 'careTeam');
+  const subjectPatientId = Meteor.MethodAccess.patientIdOfRecord(params);
+  if (subjectPatientId) {
+    await Meteor.MethodAccess.requirePatientAccess(context, subjectPatientId);
+  }
   const careTeamData = params;
 
   context.log.debug('[createCareTeam] Creating new care team', { data: careTeamData });
@@ -135,6 +141,7 @@ Meteor.ServerMethods.define('careTeams.create', {
 });
 
 Meteor.ServerMethods.define('careTeams.update', {
+  allow: 'clinician',
   description: 'Update an existing CareTeam resource by id',
   aliases: ['updateCareTeam'],
   phi: true,
@@ -158,6 +165,8 @@ Meteor.ServerMethods.define('careTeams.update', {
   if (!existingCareTeam) {
     throw new Meteor.Error('not-found', 'Care team not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingCareTeam);
+  Meteor.MethodAccess.assertNoOperators(careTeamData, 'careTeamData');
 
   // Build update object
   let updateData = {
@@ -254,6 +263,7 @@ Meteor.ServerMethods.define('careTeams.update', {
 });
 
 Meteor.ServerMethods.define('careTeams.remove', {
+  allow: 'clinician',
   description: 'Delete a CareTeam resource by id (restricted to TEST_RUN environments)',
   aliases: ['removeCareTeam'],
   phi: true,
@@ -274,6 +284,11 @@ Meteor.ServerMethods.define('careTeams.remove', {
   if (!process.env.TEST_RUN) {
     context.log.info('[removeCareTeam] Deletion blocked - not in TEST_RUN mode');
     throw new Meteor.Error('not-allowed', 'Care team deletion is restricted');
+  }
+
+  const existingCareTeam = await CareTeams.findOneAsync({ _id: careTeamId });
+  if (existingCareTeam) {
+    await Meteor.MethodAccess.requireRecordAccess(context, existingCareTeam);
   }
 
   try {

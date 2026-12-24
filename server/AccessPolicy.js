@@ -151,6 +151,7 @@ export function logAccessPolicy(resolution) {
 Meteor.AccessPolicy = { registerPack: registerPack };
 
 ServerMethods.define('accessPolicy.summary', {
+  allow: 'admin',
   description: 'Which access-policy packs are in force, and any warnings from resolving them (administrators only)'
 }, async function(params, context) {
   if (!(await userIsAdminOrSysadmin(context.userId))) {

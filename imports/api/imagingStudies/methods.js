@@ -9,12 +9,22 @@ import { ImagingStudies } from '/imports/lib/schemas/SimpleSchemas/ImagingStudie
 // removeImagingStudy) are preserved as aliases.
 
 Meteor.ServerMethods.define('imagingStudies.create', {
+  allow: 'clinician',
   description: 'Create a FHIR ImagingStudy resource',
   aliases: ['createImagingStudy'],
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context){
   const imagingStudyData = params;
+
+  // Bind to the patient this study is about when one is named (patientId param
+  // or a subject reference). A subject-less study carries no patient, so it is
+  // left to the clinician gate only. FLAG.
+  const createSubjectPatientId = imagingStudyData.patientId
+    || Meteor.MethodAccess.patientIdOfRecord({ subject: imagingStudyData.subject });
+  if (createSubjectPatientId) {
+    await Meteor.MethodAccess.requirePatientAccess(context, createSubjectPatientId);
+  }
 
   context.log.debug('imagingStudies.create called', { data: imagingStudyData });
 
@@ -179,6 +189,7 @@ Meteor.ServerMethods.define('imagingStudies.create', {
 });
 
 Meteor.ServerMethods.define('imagingStudies.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR ImagingStudy resource',
   aliases: ['updateImagingStudy'],
   phi: true,
@@ -202,6 +213,8 @@ Meteor.ServerMethods.define('imagingStudies.update', {
   if (!existingStudy) {
     throw new Meteor.Error('not-found', 'Imaging study not found');
   }
+  // Bind to the patient the study belongs to before mutating it.
+  await Meteor.MethodAccess.requireRecordAccess(context, existingStudy);
 
   // Build update object, preserving FHIR structure
   let updateObj = {
@@ -321,6 +334,7 @@ Meteor.ServerMethods.define('imagingStudies.update', {
 });
 
 Meteor.ServerMethods.define('imagingStudies.addGridfsFile', {
+  allow: 'clinician',
   description: 'Link an uploaded GridFS file to an ImagingStudy as a new series instance',
   phi: true,
   positionalParams: ['imagingStudyId', 'gridfsFileId'],
@@ -342,6 +356,8 @@ Meteor.ServerMethods.define('imagingStudies.addGridfsFile', {
   if (!study) {
     throw new Meteor.Error('not-found', 'ImagingStudy not found');
   }
+  // Bind to the patient the study belongs to before attaching a file.
+  await Meteor.MethodAccess.requireRecordAccess(context, study);
 
   // Build the new instance entry
   const newInstance = {
@@ -380,6 +396,7 @@ Meteor.ServerMethods.define('imagingStudies.addGridfsFile', {
 });
 
 Meteor.ServerMethods.define('imagingStudies.remove', {
+  allow: 'clinician',
   description: 'Delete a FHIR ImagingStudy resource by id',
   aliases: ['removeImagingStudy'],
   phi: true,
@@ -393,6 +410,14 @@ Meteor.ServerMethods.define('imagingStudies.remove', {
   const _id = params.imagingStudyId;
 
   context.log.info('Removing imaging study', { _id: _id });
+
+  // Resolve first and bind to the study's patient before deleting it.
+  const studyToRemove = await ImagingStudies.findOneAsync({ _id });
+  if (!studyToRemove) {
+    context.log.info('No ImagingStudy with that _id; nothing removed');
+    return 0;
+  }
+  await Meteor.MethodAccess.requireRecordAccess(context, studyToRemove);
 
   try {
     const result = await ImagingStudies.removeAsync({ _id });

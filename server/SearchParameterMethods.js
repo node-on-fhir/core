@@ -237,6 +237,7 @@ const __searchParameterMethods = {
 };
 
 ServerMethods.define('searchParameters.initializeCore', {
+  allow: 'admin',
   description: 'Load the core bundled SearchParameter definition assets into the database',
   aliases: aliasIfFree('initSearchParameters')
 }, async function(params, context){
@@ -244,6 +245,7 @@ ServerMethods.define('searchParameters.initializeCore', {
 });
 
 ServerMethods.define('searchParameters.clear', {
+  allow: 'admin',
   description: 'Remove all SearchParameter records from the database',
   aliases: aliasIfFree('clearSearchParameters')
 }, async function(params, context){
@@ -251,6 +253,7 @@ ServerMethods.define('searchParameters.clear', {
 });
 
 ServerMethods.define('searchParameters.list', {
+  allow: 'authenticated',
   description: 'List the SearchParameter records stored in the database (id, code, base, type)',
   aliases: aliasIfFree('listSearchParameters')
 }, async function(params, context){

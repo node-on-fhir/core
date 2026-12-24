@@ -14,7 +14,9 @@ import { rpcCall, rpcEnvelope, mintToken } from '../lib/rpcClient.mjs';
 const marker = 'rpc-test-' + process.pid + '-' + Math.floor(Math.random() * 1e9);
 
 test('medications: full CRUD round-trip over /api/rpc', async function(t) {
-  const token = await mintToken();
+  // The Medications catalog is admin-only (CareCommons directory/definitional
+  // authorization decision), so this CRUD round-trip runs as an administrator.
+  const token = (await rpcCall('rpcTest.mintLoginToken', { username: 'rpc-medications-admin', roles: ['admin'] })).token;
   let medicationId = null;
 
   await t.test('create returns the new _id', async function() {

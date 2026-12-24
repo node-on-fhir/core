@@ -860,8 +860,8 @@ describe('Medias CRUD Operations', function() {
       .waitForElementVisible('#mediaDetailPage', 5000)
       .assert.valueContains('#modalityInput', testMedia.modality)
       .assert.valueContains('#contentTitleInput', testMedia.contentTitle)
-      // Note: operator field is auto-populated with current user (janedoe)
-      .assert.valueContains('#operatorInput', 'janedoe')  // Auto-populated with current user
+      // Note: operator field is auto-populated with current user (testclinician)
+      .assert.valueContains('#operatorInput', 'testclinician')  // Auto-populated with current user
       .execute(function() {
         const statusInput = document.querySelector('#statusSelect');
         const typeInput = document.querySelector('#typeSelect');

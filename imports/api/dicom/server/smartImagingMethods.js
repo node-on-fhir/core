@@ -71,9 +71,13 @@ function writeBufferToGridFs(filename, buffer, metadata) {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('dicom.smartImaging.discoverStudies', {
+  allow: 'clinician',
   description: 'Discover ImagingStudies and SmartWadoEndpoints from an external SMART Imaging FHIR server.',
   phi: true,
   requireAuth: true,
+  // remotePatientId identifies a patient on the EXTERNAL FHIR server, not a local
+  // Patient record, so it cannot be bound to the caller's local set; clinician
+  // gate only (outbound query is URL-guarded by guardedFetch). FLAG.
   positionalParams: ['request'],
   schemaObject: {
     type: 'object',
@@ -131,6 +135,7 @@ Meteor.ServerMethods.define('dicom.smartImaging.discoverStudies', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('dicom.smartImaging.fetchStudy', {
+  allow: 'clinician',
   description: 'Retrieve a DICOM study via SMART Imaging WADO-RS, store instances in GridFS, and index a local ImagingStudy.',
   phi: true,
   requireAuth: true,
@@ -153,6 +158,10 @@ Meteor.ServerMethods.define('dicom.smartImaging.fetchStudy', {
   }
 }, async function(params, context) {
   const { wadoBaseUrl, studyInstanceUid, accessToken, localPatientId } = params.request;
+
+  // The fetched study is written to GridFS and indexed against this local
+  // Patient; bind to it before reaching out to the remote WADO-RS endpoint.
+  await Meteor.MethodAccess.requirePatientAccess(context, localPatientId);
 
   if (!GridFSManager.isInitialized()) {
     throw new Meteor.Error('gridfs-unavailable', 'DICOM GridFS storage is not initialized');

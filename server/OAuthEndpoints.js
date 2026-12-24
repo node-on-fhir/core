@@ -2325,6 +2325,10 @@ async function requirePatientAuthority(context, boundPatientId, methodName) {
  * Called from OAuthPatientPickerPage after user selects a patient
  */
 ServerMethods.define('oauth.completeWithPatient', {
+  // Patient/guardian self-service launch: already bound below via
+  // requirePatientAuthority (self/guardian/admin), so declare the auth gate only.
+  // NOT 'clinician' — that would block a patient's own standalone SMART launch.
+  allow: 'authenticated',
   description: 'Complete a standalone SMART launch by binding the selected patient and minting an authorization code',
   aliases: ['OAuth.completeWithPatient'],
   // The patient picker requires a login; the caller must be signed in and
@@ -2439,6 +2443,10 @@ ServerMethods.define('oauth.completeWithPatient', {
  * Returns a launch token that can be passed to the app's launch URL
  */
 ServerMethods.define('oauth.createEhrLaunchContext', {
+  // Bound below via requirePatientAuthority (self/guardian/admin). Declared as
+  // 'authenticated' rather than 'clinician' so a patient/guardian launch for
+  // their own record still works; the per-patient authority check is internal.
+  allow: 'authenticated',
   description: 'Create an EHR launch context (launch token, patient, encounter, DICOM context) for a registered SMART client',
   aliases: ['OAuth.createEhrLaunchContext'],
   // The caller must be signed in and may only create a launch for a patient
@@ -2614,6 +2622,10 @@ ServerMethods.define('oauth.createEhrLaunchContext', {
  * ONC g(10) 9.3.01 - Patient access to authorized applications
  */
 ServerMethods.define('oauth.getPatientAuthorizations', {
+  // Self-service read: has NO patient-id param — it reads only the signed-in
+  // user's OWN linked patient (user.patientId). 'authenticated', not 'clinician'
+  // (a clinician gate would break the patient-facing authorizations list).
+  allow: 'authenticated',
   description: 'List active OAuth authorizations for the signed-in user\'s linked patient (sanitized, no tokens)',
   aliases: ['OAuth.getPatientAuthorizations'],
   phi: true   // enumerates apps authorized against the user's patient record
@@ -2657,6 +2669,10 @@ ServerMethods.define('oauth.getPatientAuthorizations', {
  * ONC g(10) 9.3.01 - Patient-initiated token revocation within 1 hour
  */
 ServerMethods.define('oauth.revokePatientAuthorization', {
+  // Self-service revoke: bound below to the caller's OWN linked patient
+  // (authorization.patient_id must equal user.patientId). 'authenticated', not
+  // 'clinician' — this is the ONC patient-initiated revocation path.
+  allow: 'authenticated',
   description: 'Revoke an OAuth authorization owned by the signed-in user\'s linked patient',
   aliases: ['OAuth.revokePatientAuthorization'],
   phi: true,   // revocation is scoped to the user's patient record

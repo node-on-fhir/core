@@ -5,13 +5,26 @@ import { Random } from 'meteor/random';
 import { get } from 'lodash';
 
 import { SupplyRequests } from '/imports/lib/schemas/SimpleSchemas/SupplyRequests';
+import MethodAccess from '/server/rpc/methodAccess.js';
+
+// FLAG (CareCommons hardening 2026-12-23): SupplyRequest (FHIR R4B) carries no
+// subject/patient reference — the only possible patient link is the optional
+// deliverTo (Organization | Location | Patient), which these handlers neither
+// require nor persist reliably. With no dependable patient context to bind
+// against, every PHI method here is gated admin-only per the no-patient-context
+// safety rule. Needs human review: if supply requests are to be a clinician
+// workflow, a persisted patient/subject reference must be added first so the
+// methods can be patient-scoped and relaxed to allow:'clinician'.
 
 Meteor.ServerMethods.define('supplyRequests.insert', {
+  allow: 'admin',   // FLAG: no patient context on SupplyRequest (see header note)
   description: 'Create a new FHIR SupplyRequest with generated ids and whitelisted optional fields',
   aliases: ['createSupplyRequest'],
   phi: true,
   schemaObject: { type: 'object' }   // the SupplyRequest resource payload itself
 }, async function(params, context) {
+  MethodAccess.assertNoOperators(params, 'supplyRequest');
+
   const supplyRequestData = params;
 
   context.log.debug('supplyRequests.insert creating new supply request');
@@ -87,6 +100,7 @@ Meteor.ServerMethods.define('supplyRequests.insert', {
 });
 
 Meteor.ServerMethods.define('supplyRequests.update', {
+  allow: 'admin',   // FLAG: no patient context on SupplyRequest (see header note)
   description: 'Update whitelisted fields of an existing FHIR SupplyRequest',
   aliases: ['updateSupplyRequest'],
   phi: true,
@@ -102,6 +116,8 @@ Meteor.ServerMethods.define('supplyRequests.update', {
 }, async function(params, context) {
   const supplyRequestId = params.supplyRequestId;
   const supplyRequestData = params.supplyRequestData;
+
+  MethodAccess.assertNoOperators(supplyRequestData, 'supplyRequestData');
 
   context.log.debug('supplyRequests.update updating', { supplyRequestId: supplyRequestId });
 
@@ -163,6 +179,7 @@ Meteor.ServerMethods.define('supplyRequests.update', {
 });
 
 Meteor.ServerMethods.define('supplyRequests.remove', {
+  allow: 'admin',   // FLAG: no patient context on SupplyRequest (see header note)
   description: 'Delete a FHIR SupplyRequest by its MongoDB _id',
   aliases: ['removeSupplyRequest'],
   phi: true,
@@ -181,6 +198,7 @@ Meteor.ServerMethods.define('supplyRequests.remove', {
 });
 
 Meteor.ServerMethods.define('supplyRequests.findOne', {
+  allow: 'admin',   // FLAG: no patient context on SupplyRequest (see header note)
   description: 'Fetch a single FHIR SupplyRequest by its MongoDB _id',
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change, noted in the migration report.

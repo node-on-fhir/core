@@ -12,6 +12,7 @@ import { Measures } from '/imports/lib/schemas/SimpleSchemas/Measures';
 // updateMeasure, removeMeasure) are preserved as aliases.
 
 Meteor.ServerMethods.define('measures.create', {
+  allow: 'admin',
   description: 'Create a FHIR Measure resource from flattened form data',
   aliases: ['createMeasure'],
   schemaObject: { type: 'object' }
@@ -112,6 +113,7 @@ Meteor.ServerMethods.define('measures.create', {
 });
 
 Meteor.ServerMethods.define('measures.update', {
+  allow: 'admin',
   description: 'Update an existing FHIR Measure resource from flattened form data',
   aliases: ['updateMeasure'],
   positionalParams: ['measureId', 'measureData'],
@@ -211,6 +213,7 @@ Meteor.ServerMethods.define('measures.update', {
 });
 
 Meteor.ServerMethods.define('measures.remove', {
+  allow: 'admin',
   description: 'Delete a FHIR Measure resource by id',
   aliases: ['removeMeasure'],
   positionalParams: ['measureId'],

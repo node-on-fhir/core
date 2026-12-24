@@ -90,6 +90,7 @@ async function insertItem(item, context) {
 }
 
 Meteor.ServerMethods.define('contextStash.add', {
+  allow: 'authenticated',
   description: 'Add one item to the caller\'s ContextSidebar stash',
   requireAuth: true
 }, async function(params, context) {
@@ -98,6 +99,7 @@ Meteor.ServerMethods.define('contextStash.add', {
 });
 
 Meteor.ServerMethods.define('contextStash.addMany', {
+  allow: 'authenticated',
   description: 'Add several items to the caller\'s stash (client pre-wraps asBundle)',
   requireAuth: true
 }, async function(params, context) {
@@ -113,6 +115,7 @@ Meteor.ServerMethods.define('contextStash.addMany', {
 });
 
 Meteor.ServerMethods.define('contextStash.remove', {
+  allow: 'authenticated',
   description: 'Remove one of the caller\'s stash items',
   requireAuth: true
 }, async function(params, context) {
@@ -124,6 +127,7 @@ Meteor.ServerMethods.define('contextStash.remove', {
 });
 
 Meteor.ServerMethods.define('contextStash.pin', {
+  allow: 'authenticated',
   description: 'Pin or unpin one of the caller\'s stash items',
   requireAuth: true
 }, async function(params, context) {
@@ -135,6 +139,7 @@ Meteor.ServerMethods.define('contextStash.pin', {
 });
 
 Meteor.ServerMethods.define('contextStash.rename', {
+  allow: 'authenticated',
   description: 'Rename one of the caller\'s stash items',
   requireAuth: true
 }, async function(params, context) {
@@ -150,6 +155,7 @@ Meteor.ServerMethods.define('contextStash.rename', {
 });
 
 Meteor.ServerMethods.define('contextStash.clear', {
+  allow: 'authenticated',
   description: 'Clear the caller\'s ENTIRE stash (pins included — the expiry contract)',
   requireAuth: true
 }, async function(params, context) {
@@ -159,6 +165,7 @@ Meteor.ServerMethods.define('contextStash.clear', {
 });
 
 Meteor.ServerMethods.define('contextStash.clearUnpinned', {
+  allow: 'authenticated',
   description: 'Clear the caller\'s unpinned stash items (the panel\'s Clear unpinned button)',
   requireAuth: true
 }, async function(params, context) {

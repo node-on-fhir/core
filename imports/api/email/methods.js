@@ -100,6 +100,7 @@ Meteor.startup(async function() {
 });
 
 Meteor.ServerMethods.define('email.smtpStatus', {
+  allow: 'admin',
   description: 'Redacted SMTP configuration status (host/port/protocol only — never credentials).',
   requireAuth: true,
   schemaObject: { type: 'object', properties: {} }
@@ -134,6 +135,7 @@ Meteor.ServerMethods.define('email.smtpStatus', {
 });
 
 Meteor.ServerMethods.define('email.saveSmtpConfig', {
+  allow: 'admin',
   description: 'Save outbound SMTP relay configuration to ServerConfiguration and apply MAIL_URL (admin or sysadmin).',
   requireAuth: true,
   schemaObject: {
@@ -224,6 +226,7 @@ Meteor.ServerMethods.define('email.saveSmtpConfig', {
 });
 
 Meteor.ServerMethods.define('email.sendTestEmail', {
+  allow: 'admin',
   description: 'Send a test email to verify SMTP connectivity (admin or sysadmin). Returns { ok, error }.',
   requireAuth: true,
   schemaObject: {

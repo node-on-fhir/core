@@ -15,6 +15,7 @@ import auditEventRulesModule from '../../../server/lib/auditEventRules.js';
 const { resolveActor, normalizeAction, sanitizeAdditionalData, sanitizeEntities } = auditEventRulesModule;
 
 Meteor.ServerMethods.define('auditEvents.insert', {
+  allow: 'admin',
   description: 'Create a new AuditEvent resource',
   schemaObject: { type: 'object' }   // arbitrary FHIR AuditEvent shape
 }, async function(params, context){
@@ -56,6 +57,7 @@ Meteor.ServerMethods.define('auditEvents.insert', {
 });
 
 Meteor.ServerMethods.define('auditEvents.update', {
+  allow: 'admin',
   description: 'Update an existing AuditEvent resource unless the audit trail is immutable',
   positionalParams: ['auditEventId', 'auditEventData'],
   schemaObject: {
@@ -101,6 +103,7 @@ Meteor.ServerMethods.define('auditEvents.update', {
 });
 
 Meteor.ServerMethods.define('auditEvents.remove', {
+  allow: 'admin',
   description: 'Delete an AuditEvent resource unless the audit trail is immutable',
   positionalParams: ['auditEventId'],
   schemaObject: {
@@ -122,6 +125,7 @@ Meteor.ServerMethods.define('auditEvents.remove', {
 });
 
 Meteor.ServerMethods.define('auditEvents.findOne', {
+  allow: 'admin',
   description: 'Fetch a single AuditEvent resource by id',
   positionalParams: ['auditEventId'],
   schemaObject: {

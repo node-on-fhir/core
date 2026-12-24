@@ -17,6 +17,7 @@ import ServerMethods from '/imports/lib/ServerMethods.js';
 
 if (Meteor.isServer) {
   ServerMethods.define('debug.showAllServiceRequests', {
+    allow: 'admin',
     description: 'Dump every ServiceRequest and test the active-interventions query (debug)',
     phi: true    // patient ServiceRequest content
   }, async function(params, context) {
@@ -94,6 +95,7 @@ if (Meteor.isServer) {
   });
 
   ServerMethods.define('debug.createTestIntervention', {
+    allow: 'admin',
     description: 'Insert a synthetic test ServiceRequest and verify the active-interventions query finds it (debug)',
     phi: false   // synthetic fixture for Patient/test-patient only
   }, async function(params, context) {
@@ -172,6 +174,7 @@ if (Meteor.isServer) {
   });
 
   ServerMethods.define('debug.checkInterventionById', {
+    allow: 'admin',
     description: 'Look up a ServiceRequest by _id or FHIR id and report why it does or does not match the active-interventions query (debug)',
     phi: true,   // patient ServiceRequest content
     positionalParams: ['interventionId'],

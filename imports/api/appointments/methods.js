@@ -8,12 +8,22 @@ import { get, set, has, unset } from 'lodash';
 import { Appointments } from '/imports/lib/schemas/SimpleSchemas/Appointments';
 
 Meteor.ServerMethods.define('appointments.create', {
+  allow: 'clinician',
   description: 'Create a new Appointment resource',
   aliases: ['createAppointment'],
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary FHIR Appointment shape
 }, async function(params, context){
   const appointmentData = params;
+
+  Meteor.MethodAccess.assertNoOperators(appointmentData, 'appointment');
+  // Appointment patient link in this app is subject.reference; bind when present.
+  // (Patient refs carried only in participant[].actor are covered by the
+  // clinician gate — see hardening report flag.)
+  const subjectPatientId = Meteor.MethodAccess.patientIdOfRecord(appointmentData);
+  if (subjectPatientId) {
+    await Meteor.MethodAccess.requirePatientAccess(context, subjectPatientId);
+  }
 
   context.log.debug('Creating appointment', { data: appointmentData });
 
@@ -136,6 +146,7 @@ Meteor.ServerMethods.define('appointments.create', {
 });
 
 Meteor.ServerMethods.define('appointments.update', {
+  allow: 'clinician',
   description: 'Update an existing Appointment resource by id',
   aliases: ['updateAppointment'],
   phi: true,
@@ -159,6 +170,8 @@ Meteor.ServerMethods.define('appointments.update', {
   if (!existingAppointment) {
     throw new Meteor.Error('not-found', 'Appointment not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existingAppointment);
+  Meteor.MethodAccess.assertNoOperators(appointmentData, 'appointmentData');
 
   // Build update object
   let updateData = {
@@ -222,6 +235,7 @@ Meteor.ServerMethods.define('appointments.update', {
 });
 
 Meteor.ServerMethods.define('appointments.remove', {
+  allow: 'clinician',
   description: 'Delete an Appointment resource by id',
   aliases: ['removeAppointment'],
   phi: true,
@@ -243,6 +257,7 @@ Meteor.ServerMethods.define('appointments.remove', {
   if (!appointment) {
     throw new Meteor.Error('not-found', 'Appointment not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, appointment);
 
   try {
     const result = await Appointments.removeAsync({_id: appointmentId});

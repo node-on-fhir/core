@@ -7,10 +7,16 @@ import { get } from 'lodash';
 import { ClinicalImpressions } from '/imports/lib/schemas/SimpleSchemas/ClinicalImpressions';
 
 Meteor.ServerMethods.define('clinicalImpressions.insert', {
+  allow: 'clinician',
   description: 'Create a new ClinicalImpression resource for a patient',
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary FHIR ClinicalImpression shape
 }, async function(params, context){
+  const patientId = typeof params.subject === 'string'
+    ? params.subject
+    : Meteor.MethodAccess.patientIdOfRecord(params);
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
+
   const clinicalImpressionData = params;
 
   context.log.info('Creating clinical impression...');
@@ -149,6 +155,7 @@ Meteor.ServerMethods.define('clinicalImpressions.insert', {
 });
 
 Meteor.ServerMethods.define('clinicalImpressions.update', {
+  allow: 'clinician',
   description: 'Update an existing ClinicalImpression resource by id',
   phi: true,
   positionalParams: ['clinicalImpressionId', 'clinicalImpressionData'],
@@ -170,6 +177,7 @@ Meteor.ServerMethods.define('clinicalImpressions.update', {
   if (!existing) {
     throw new Meteor.Error('not-found', 'Clinical impression not found');
   }
+  await Meteor.MethodAccess.requireRecordAccess(context, existing);
 
   const updates = {
     status: get(clinicalImpressionData, 'status', existing.status),
@@ -280,6 +288,7 @@ Meteor.ServerMethods.define('clinicalImpressions.update', {
 });
 
 Meteor.ServerMethods.define('clinicalImpressions.remove', {
+  allow: 'clinician',
   description: 'Delete a ClinicalImpression resource by id',
   phi: true,
   positionalParams: ['clinicalImpressionId'],
@@ -291,6 +300,10 @@ Meteor.ServerMethods.define('clinicalImpressions.remove', {
     required: ['clinicalImpressionId']
   }
 }, async function(params, context){
+  // Resolve the target record first so access can be bound to its patient.
+  const existing = await ClinicalImpressions.findOneAsync({ _id: params.clinicalImpressionId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existing);
+
   context.log.info('Removing clinical impression', { clinicalImpressionId: params.clinicalImpressionId });
 
   const result = await ClinicalImpressions.removeAsync({ _id: params.clinicalImpressionId });
@@ -298,6 +311,7 @@ Meteor.ServerMethods.define('clinicalImpressions.remove', {
 });
 
 Meteor.ServerMethods.define('clinicalImpressions.findOne', {
+  allow: 'clinician',
   description: 'Fetch a single ClinicalImpression resource by id',
   phi: true,
   positionalParams: ['clinicalImpressionId'],
@@ -310,7 +324,8 @@ Meteor.ServerMethods.define('clinicalImpressions.findOne', {
   }
   // Pre-migration this method had NO auth guard (latent bug — it reads
   // patient-scoped data). requireAuth now applies (default true).
-}, async function(params){
+}, async function(params, context){
   const clinicalImpression = await ClinicalImpressions.findOneAsync({ _id: params.clinicalImpressionId });
+  await Meteor.MethodAccess.requireRecordAccess(context, clinicalImpression);
   return clinicalImpression;
 });

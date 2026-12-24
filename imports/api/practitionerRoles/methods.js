@@ -7,6 +7,7 @@ import { PractitionerRoles } from '../../lib/schemas/SimpleSchemas/PractitionerR
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('practitionerRoles.create', {
+  allow: 'admin',
   description: 'Create a new FHIR PractitionerRole from whitelisted fields',
   schemaObject: { type: 'object' }   // arbitrary PractitionerRole payload; whitelisted field-by-field below
 }, async function(params, context) {
@@ -135,6 +136,7 @@ Meteor.ServerMethods.define('practitionerRoles.create', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('practitionerRoles.update', {
+  allow: 'admin',
   description: 'Update an existing PractitionerRole with whitelisted fields',
   positionalParams: ['practitionerRoleId', 'practitionerRoleData'],
   schemaObject: {
@@ -241,6 +243,7 @@ Meteor.ServerMethods.define('practitionerRoles.update', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('practitionerRoles.remove', {
+  allow: 'admin',
   description: 'Remove a PractitionerRole by MongoDB _id',
   positionalParams: ['practitionerRoleId'],
   schemaObject: {
@@ -263,6 +266,7 @@ Meteor.ServerMethods.define('practitionerRoles.remove', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('practitionerRoles.findOne', {
+  allow: 'authenticated',
   description: 'Fetch a single PractitionerRole by MongoDB _id',
   positionalParams: ['practitionerRoleId'],
   schemaObject: {

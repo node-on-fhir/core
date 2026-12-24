@@ -28,6 +28,7 @@ function idFromReference(reference) {
 }
 
 Meteor.ServerMethods.define('labPanels.survey', {
+  allow: 'admin',
   description: 'Survey the DiagnosticReports on this server: which panels exist, what results they group, and which have no named panel definition yet. Codes, names and counts only.',
   requireAuth: true,
   phi: false,

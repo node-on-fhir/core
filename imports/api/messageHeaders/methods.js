@@ -7,6 +7,9 @@ import { Random } from 'meteor/random';
 import { MessageHeaders } from '/imports/lib/schemas/SimpleSchemas/MessageHeaders';
 
 Meteor.ServerMethods.define('messageHeaders.create', {
+  allow: 'clinician',
+  // No patient-binding: a MessageHeader is a message-routing resource (phi:false)
+  // with no patient/subject reference — only source/destination/sender/focus refs.
   description: 'Create a new MessageHeader routing record',
   aliases: ['createMessageHeader'],
   phi: false,
@@ -140,6 +143,8 @@ Meteor.ServerMethods.define('messageHeaders.create', {
 });
 
 Meteor.ServerMethods.define('messageHeaders.update', {
+  allow: 'clinician',
+  // No patient-binding: MessageHeader (phi:false) carries no patient/subject reference.
   description: 'Update an existing MessageHeader routing record',
   aliases: ['updateMessageHeader'],
   phi: false,
@@ -280,6 +285,8 @@ Meteor.ServerMethods.define('messageHeaders.update', {
 });
 
 Meteor.ServerMethods.define('messageHeaders.remove', {
+  allow: 'clinician',
+  // No patient-binding: MessageHeader (phi:false) carries no patient/subject reference.
   description: 'Delete a MessageHeader routing record by its MongoDB _id',
   aliases: ['removeMessageHeader'],
   phi: false,

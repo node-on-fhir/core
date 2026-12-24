@@ -204,19 +204,20 @@ describe('AllergyIntolerances CRUD Operations', function() {
       // Check if we're already logged in (from auto-login)
       const alreadyLoggedIn = !!Meteor.userId();
 
-      if (alreadyLoggedIn) {
-        console.log('Already logged in, just creating patient...');
+      if (alreadyLoggedIn && Meteor.user() && Meteor.user().username === 'testclinician') {
+        console.log('Already logged in as testclinician, just creating patient...');
         createPatient();
       } else {
         console.log('Not logged in, creating test user first...');
-        const testUsername = 'test-clinician';
-        const testEmail = 'test-clinician@test.org';
-        const testPassword = 'password2025';
+        const testUsername = 'testclinician';
+        const testEmail = 'testclinician@test.org';
+        const testPassword = 'testclinician123';
 
         Meteor.call('test.createTestUser', {
           username: testUsername,
           email: testEmail,
-          password: testPassword
+          password: testPassword,
+          roles: ['admin', 'healthcare practitioner']
         }, function(err, userId) {
           if (err) {
             done({ error: 'Failed to create user: ' + err.message });

@@ -578,6 +578,7 @@ if(Meteor.isServer){
     });
 
     ServerMethods.define('udapCore.signJwt', {
+        allow: 'admin',
         description: 'Sign a JWT payload (with optional header) using the server x509 private key',
         aliases: aliasIfFree('generateAndSignJwt'),
         // Signs with the server key: signed-in admin or sysadmin only.
@@ -683,6 +684,7 @@ if(Meteor.isServer){
     });
 
     ServerMethods.define('udapCore.generateCertificate', {
+        allow: 'admin',
         description: 'Generate a self-signed x509 certificate from the configured server key pair; SAN from the server root URL, subject from the supplied name fields (admin or sysadmin)',
         aliases: aliasIfFree('generateCertificate'),
         // Mints a certificate from the server key: signed-in admin or sysadmin only.

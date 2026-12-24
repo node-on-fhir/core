@@ -764,12 +764,14 @@ Accounts.createUser = function(options, callback) {
 
 // Add test methods to verify accounts system.
 //
+import complianceMode from '/server/lib/complianceMode.js';
+
 // SECURITY GATE (july-fix-now #1): these expose anonymous account creation,
 // user enumeration, and accounts-config disclosure, so they must NEVER ship
 // in production. Registered only in development (meteor run — which is what
 // CI uses) or when ENABLE_TEST_METHODS=true is set explicitly. No test suite
 // references them (verified 2026-07-23); they are manual dev scaffolding.
-if (Meteor.isDevelopment || process.env.ENABLE_TEST_METHODS === 'true') {
+if ((Meteor.isDevelopment || process.env.ENABLE_TEST_METHODS === 'true') && complianceMode.devToolsAllowed(Meteor.settings)) {
 Meteor.methods({
   'test.accounts': function() {
     log.debug('[Test] Accounts test method called');

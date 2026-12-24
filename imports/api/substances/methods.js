@@ -18,6 +18,7 @@ function getSubstances() {
 }
 
 Meteor.ServerMethods.define('substances.create', {
+  allow: 'admin',
   description: 'Create a new FHIR Substance resource with version metadata',
   schemaObject: { type: 'object' }   // the Substance resource payload itself
 }, async function(params, context) {
@@ -59,6 +60,7 @@ Meteor.ServerMethods.define('substances.create', {
 });
 
 Meteor.ServerMethods.define('substances.update', {
+  allow: 'admin',
   description: 'Update an existing FHIR Substance resource and increment its version',
   positionalParams: ['substanceId', 'substanceData'],
   schemaObject: {
@@ -110,6 +112,7 @@ Meteor.ServerMethods.define('substances.update', {
 });
 
 Meteor.ServerMethods.define('substances.get', {
+  allow: 'authenticated',
   description: 'Fetch a single FHIR Substance resource by its MongoDB _id',
   positionalParams: ['substanceId'],
   schemaObject: {
@@ -138,6 +141,7 @@ Meteor.ServerMethods.define('substances.get', {
 });
 
 Meteor.ServerMethods.define('substances.remove', {
+  allow: 'admin',
   description: 'Delete a FHIR Substance resource by its MongoDB _id',
   positionalParams: ['substanceId'],
   schemaObject: {
@@ -170,6 +174,7 @@ Meteor.ServerMethods.define('substances.remove', {
 });
 
 Meteor.ServerMethods.define('substances.search', {
+  allow: 'authenticated',
   description: 'Search FHIR Substance resources by name, code, or status with sort/limit options',
   schemaObject: { type: 'object' }   // searchOptions: { name?, code?, status?, query?, options? }
 }, async function(params, context) {

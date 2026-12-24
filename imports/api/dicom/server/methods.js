@@ -32,6 +32,7 @@ const MAX_DDP_FILE_SIZE = 12 * 1024 * 1024; // 12 MB
  * For large files, use POST /api/dicom/upload + dicom.createFhirResources
  */
 Meteor.ServerMethods.define('dicom.processUploadedFile', {
+  allow: 'clinician',
   description: 'Store a small base64-encoded DICOM file as a FHIR DocumentReference',
   phi: true,
   schemaObject: {
@@ -143,6 +144,7 @@ Meteor.ServerMethods.define('dicom.processUploadedFile', {
  * (legacy DDP path - small files only)
  */
 Meteor.ServerMethods.define('dicom.convertToFHIR', {
+  allow: 'clinician',
   description: 'Convert a small DICOM file into FHIR DocumentReference and ImagingStudy resources',
   phi: true,
   schemaObject: {
@@ -308,6 +310,7 @@ Meteor.ServerMethods.define('dicom.convertToFHIR', {
  * Stores only a URL reference in the DocumentReference (no inline base64 data)
  */
 Meteor.ServerMethods.define('dicom.createFhirResources', {
+  allow: 'clinician',
   description: 'Create FHIR DocumentReference and ImagingStudy resources for a GridFS-stored DICOM file',
   phi: true,
   schemaObject: {
@@ -481,8 +484,9 @@ Meteor.ServerMethods.define('dicom.createFhirResources', {
  * Returns initialization status, file count, total storage size
  */
 Meteor.ServerMethods.define('dicom.getGridFSStatus', {
+  allow: 'clinician',
   description: 'Report GridFS DICOM storage initialization status and usage stats'
-  // No PHI: storage infrastructure stats only
+  // No PHI: storage infrastructure stats only (no patient id present -> no binding)
 }, async function(params, context){
   try {
     const GridFSManager = global.GridFSManager;
@@ -514,6 +518,7 @@ Meteor.ServerMethods.define('dicom.getGridFSStatus', {
  * Returns file metadata for display in the DICOM Files table
  */
 Meteor.ServerMethods.define('dicom.listGridFSFiles', {
+  allow: 'clinician',
   description: 'List DICOM files stored in GridFS with patient and study metadata',
   phi: true,
   schemaObject: {
@@ -528,6 +533,15 @@ Meteor.ServerMethods.define('dicom.listGridFSFiles', {
   }
 }, async function(params, context){
   const options = params || {};
+  // When a patient filter is given, bind to it. The GridFS files store is a raw
+  // Mongo collection keyed by metadata.patientId (not a FHIR subject.reference),
+  // so patientScopedSelector does not apply; an unfiltered call is a roster-wide
+  // clinician read (consistent with practitioner full-access imaging pubs). FLAG.
+  Meteor.MethodAccess.assertNoOperators(options.patientId, 'patientId');
+  Meteor.MethodAccess.assertNoOperators(options.studyInstanceUid, 'studyInstanceUid');
+  if (options.patientId) {
+    await Meteor.MethodAccess.requirePatientAccess(context, options.patientId);
+  }
 
   try {
     const GridFSManager = global.GridFSManager;
@@ -621,6 +635,7 @@ Meteor.ServerMethods.define('dicom.listGridFSFiles', {
  * Does NOT create DocumentReferences (those are only for Key Images)
  */
 Meteor.ServerMethods.define('dicom.createOrUpdateImagingStudy', {
+  allow: 'clinician',
   description: 'Aggregate GridFS DICOM files into FHIR ImagingStudy resources by StudyInstanceUID',
   phi: true,
   positionalParams: ['gridfsFileIds', 'options'],
@@ -643,6 +658,13 @@ Meteor.ServerMethods.define('dicom.createOrUpdateImagingStudy', {
 }, async function(params, context){
   const gridfsFileIds = params.gridfsFileIds;
   const options = params.options || {};
+  // Bind to the explicit patient when the caller names one. When absent, the
+  // study's patient is resolved per-group from each file's stored metadata
+  // (regenerate path), which cannot be bound to a single caller id up front;
+  // that path is a clinician-gated aggregation. FLAG.
+  if (options.patientId) {
+    await Meteor.MethodAccess.requirePatientAccess(context, options.patientId);
+  }
 
   try {
     context.log.info('Processing files for ImagingStudy aggregation', { fileCount: gridfsFileIds.length });
@@ -1072,6 +1094,7 @@ Meteor.ServerMethods.define('dicom.createOrUpdateImagingStudy', {
  * Called when user marks an instance as a Key Image in the UI
  */
 Meteor.ServerMethods.define('dicom.createKeyImage', {
+  allow: 'clinician',
   description: 'Create a Key Image DocumentReference for a specific DICOM instance',
   phi: true,
   schemaObject: {
@@ -1123,6 +1146,9 @@ Meteor.ServerMethods.define('dicom.createKeyImage', {
         patientId = subjectRef.replace('Patient/', '') || patientId;
       }
     }
+    // Bind to the patient this Key Image is being attached to (resolved from the
+    // ImagingStudy subject above). Fails closed when the study/patient is unknown.
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
     const timestamp = new Date().toISOString();
 
     // Build Key Image DocumentReference using both meta.tag AND type.coding
@@ -1202,6 +1228,7 @@ Meteor.ServerMethods.define('dicom.createKeyImage', {
  * Called when user unmarks an instance as a Key Image in the UI
  */
 Meteor.ServerMethods.define('dicom.removeKeyImage', {
+  allow: 'clinician',
   description: 'Remove a Key Image DocumentReference by id',
   phi: true,
   positionalParams: ['documentReferenceId'],
@@ -1242,6 +1269,7 @@ Meteor.ServerMethods.define('dicom.removeKeyImage', {
  * This is an admin operation - processes all files regardless of owner
  */
 Meteor.ServerMethods.define('dicom.regenerateAllImagingStudies', {
+  allow: 'admin',
   description: 'Regenerate ImagingStudy resources from all DICOM files stored in GridFS',
   phi: true
 }, async function(params, context){
@@ -1302,8 +1330,11 @@ Meteor.ServerMethods.define('dicom.regenerateAllImagingStudies', {
  * Uses MongoDB aggregation to find SOPInstanceUIDs uploaded more than once
  */
 Meteor.ServerMethods.define('dicom.checkDuplicateFiles', {
+  allow: 'clinician',
   description: 'Find SOPInstanceUIDs uploaded to GridFS more than once',
   phi: true
+  // Roster-wide GridFS aggregation with no patient parameter -> not bindable to a
+  // single patient; clinician-gated only. FLAG.
 }, async function(params, context){
   try {
     const GridFSManager = global.GridFSManager;
@@ -1351,8 +1382,11 @@ Meteor.ServerMethods.define('dicom.checkDuplicateFiles', {
  * Used to detect duplicates before uploading binary files.
  */
 Meteor.ServerMethods.define('dicom.checkExistingFiles', {
+  allow: 'clinician',
   description: 'Check GridFS for already-uploaded files matching a list of filenames',
   phi: true,
+  // Filename-keyed lookup across the whole GridFS store, no patient parameter ->
+  // not bindable to a single patient; clinician-gated only. FLAG.
   schemaObject: {
     type: 'object',
     properties: {
@@ -1414,6 +1448,7 @@ Meteor.ServerMethods.define('dicom.checkExistingFiles', {
  * and also removes the linked ImagingStudy (if any)
  */
 Meteor.ServerMethods.define('dicom.deleteGridFSFile', {
+  allow: 'clinician',
   description: 'Delete a GridFS DICOM file and its linked ImagingStudy',
   phi: true,
   positionalParams: ['fileId'],
@@ -1465,6 +1500,7 @@ Meteor.ServerMethods.define('dicom.deleteGridFSFile', {
  * per-file error tolerance so one bad id doesn't abort the batch.
  */
 Meteor.ServerMethods.define('dicom.deleteGridFSFiles', {
+  allow: 'clinician',
   description: 'Bulk delete GridFS DICOM files and their linked ImagingStudies',
   phi: true,
   positionalParams: ['fileIds'],

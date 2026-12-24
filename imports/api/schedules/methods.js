@@ -17,11 +17,23 @@ function getSchedules() {
   }
 }
 
+// A Schedule's patient lives at actor[0].reference (subject.reference as a
+// fallback) — a path that patientIdOfRecord / requireRecordAccess do NOT inspect.
+// See PATIENT_SCOPED_RESOURCES and SPECIAL_REFERENCE_RESOURCES
+// ('Schedules': 'actor.0.reference') in server/publications/selectedPatient.js.
+// Normalize it so the MethodAccess helpers can scope on the real patient.
+function schedulePatientReference(schedule) {
+  return get(schedule, 'subject.reference') || get(schedule, 'actor.0.reference') || null;
+}
+
 Meteor.ServerMethods.define('schedules.create', {
+  allow: 'clinician',
   description: 'Create a new FHIR Schedule resource with version metadata',
   aliases: ['createSchedule'],
   schemaObject: { type: 'object' }   // the Schedule resource payload itself
 }, async function(params, context) {
+  await Meteor.MethodAccess.requirePatientAccess(context, schedulePatientReference(params));
+
   const scheduleData = params;
 
   context.log.debug('schedules.create called');
@@ -66,6 +78,7 @@ Meteor.ServerMethods.define('schedules.create', {
 });
 
 Meteor.ServerMethods.define('schedules.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR Schedule resource and increment its version',
   aliases: ['updateSchedule'],
   positionalParams: ['scheduleId', 'updateData'],
@@ -88,6 +101,7 @@ Meteor.ServerMethods.define('schedules.update', {
 
     // Get the existing schedule
     const existingSchedule = await Schedules.findOneAsync({ _id: scheduleId });
+    await Meteor.MethodAccess.requireRecordAccess(context, { subject: { reference: schedulePatientReference(existingSchedule) } });
     if (!existingSchedule) {
       throw new Meteor.Error('not-found', 'Schedule not found');
     }
@@ -129,6 +143,7 @@ Meteor.ServerMethods.define('schedules.update', {
 });
 
 Meteor.ServerMethods.define('schedules.remove', {
+  allow: 'clinician',
   description: 'Delete a FHIR Schedule resource by its MongoDB _id',
   aliases: ['removeSchedule'],
   positionalParams: ['scheduleId'],
@@ -147,6 +162,7 @@ Meteor.ServerMethods.define('schedules.remove', {
 
     // Check if the schedule exists
     const existingSchedule = await Schedules.findOneAsync({ _id: scheduleId });
+    await Meteor.MethodAccess.requireRecordAccess(context, { subject: { reference: schedulePatientReference(existingSchedule) } });
     if (!existingSchedule) {
       throw new Meteor.Error('not-found', 'Schedule not found');
     }
@@ -170,6 +186,7 @@ Meteor.ServerMethods.define('schedules.remove', {
 });
 
 Meteor.ServerMethods.define('schedules.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR Schedule resource by its MongoDB _id',
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change, noted in the migration report.
@@ -188,6 +205,7 @@ Meteor.ServerMethods.define('schedules.get', {
   try {
     const Schedules = getSchedules();
     const schedule = await Schedules.findOneAsync({ _id: scheduleId });
+    await Meteor.MethodAccess.requireRecordAccess(context, { subject: { reference: schedulePatientReference(schedule) } });
 
     if (!schedule) {
       throw new Meteor.Error('not-found', 'Schedule not found');
@@ -201,6 +219,7 @@ Meteor.ServerMethods.define('schedules.get', {
 });
 
 Meteor.ServerMethods.define('schedules.search', {
+  allow: 'clinician',
   description: 'Search FHIR Schedule resources by active flag, actor, service type, or planning-horizon date',
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change, noted in the migration report.
@@ -208,6 +227,7 @@ Meteor.ServerMethods.define('schedules.search', {
   schemaObject: { type: 'object' }   // searchOptions: { active?, actor?, serviceType?, date? }
 }, async function(params, context) {
   const searchOptions = params || {};
+  Meteor.MethodAccess.assertNoOperators(searchOptions, 'searchOptions');
 
   context.log.debug('schedules.search called', { searchOptions: searchOptions });
 
@@ -234,7 +254,11 @@ Meteor.ServerMethods.define('schedules.search', {
 
   try {
     const Schedules = getSchedules();
-    const schedules = await Schedules.find(query).fetchAsync();
+    // Patient-scope the search: a non-admin caller sees only schedules whose
+    // actor[0] is a patient they may reach (admins get scope.all -> no filter).
+    const caller = await Meteor.MethodAccess.resolveCaller(context);
+    const selector = Meteor.MethodAccess.patientScopedSelector(caller, null, query, { paths: ['actor.0.reference'] });
+    const schedules = await Schedules.find(selector).fetchAsync();
 
     context.log.debug('Found schedules', { count: schedules.length });
 
@@ -246,6 +270,7 @@ Meteor.ServerMethods.define('schedules.search', {
 });
 
 Meteor.ServerMethods.define('schedules.debug', {
+  allow: 'admin',
   description: 'Report Schedules collection availability, counts, and sample documents for debugging',
   // Pre-migration this method had NO auth guard. requireAuth now applies
   // (default true) — behavior change (debug info should not be anonymous anyway).

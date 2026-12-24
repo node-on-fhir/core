@@ -28,12 +28,17 @@ function generateMediaId() {
 }
 
 Meteor.ServerMethods.define('medias.create', {
+  allow: 'clinician',
   description: 'Create a FHIR Media resource',
   aliases: ['createMedia'],
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context){
   const mediaData = params;
+
+  // Bind to the patient this Media is about (subject reference).
+  await Meteor.MethodAccess.requirePatientAccess(context,
+    typeof mediaData.subject === 'string' ? mediaData.subject : (mediaData.subject && mediaData.subject.reference));
 
   context.log.debug('medias.create called', { data: mediaData });
 
@@ -160,6 +165,7 @@ Meteor.ServerMethods.define('medias.create', {
 });
 
 Meteor.ServerMethods.define('medias.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR Media resource',
   aliases: ['updateMedia'],
   phi: true,
@@ -183,6 +189,11 @@ Meteor.ServerMethods.define('medias.update', {
   if (!existingMedia) {
     throw new Meteor.Error('not-found', 'Media not found');
   }
+
+  // Bind to the patient this Media is about, and reject operator injection in
+  // the client-supplied data (it is spread into the $set document).
+  await Meteor.MethodAccess.requireRecordAccess(context, existingMedia);
+  Meteor.MethodAccess.assertNoOperators(mediaData, 'mediaData');
 
   // Clean up the data
   const cleanMedia = {
@@ -217,6 +228,7 @@ Meteor.ServerMethods.define('medias.update', {
 });
 
 Meteor.ServerMethods.define('medias.remove', {
+  allow: 'clinician',
   description: 'Delete a FHIR Media resource by id',
   aliases: ['removeMedia'],
   phi: true,
@@ -237,6 +249,9 @@ Meteor.ServerMethods.define('medias.remove', {
     throw new Meteor.Error('not-found', 'Media not found');
   }
 
+  // Bind to the patient this Media is about.
+  await Meteor.MethodAccess.requireRecordAccess(context, existingMedia);
+
   context.log.info('Removing media', { mediaId: mediaId });
 
   // Remove the media
@@ -253,6 +268,7 @@ Meteor.ServerMethods.define('medias.remove', {
 });
 
 Meteor.ServerMethods.define('medias.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR Media resource by id',
   phi: true,
   // Pre-migration this method had NO auth guard; requireAuth now applies
@@ -263,13 +279,16 @@ Meteor.ServerMethods.define('medias.get', {
     properties: { mediaId: { type: 'string' } },
     required: ['mediaId']
   }
-}, async function(params){
+}, async function(params, context){
   const Medias = getMedias();
   const media = await Medias.findOneAsync({ _id: params.mediaId });
 
   if (!media) {
     throw new Meteor.Error('not-found', 'Media not found');
   }
+
+  // Bind to the patient this Media is about.
+  await Meteor.MethodAccess.requireRecordAccess(context, media);
 
   return media;
 });

@@ -142,6 +142,7 @@ function signHealthCard(fhirBundle) {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('smartHealth.createCard', {
+  allow: 'clinician',
   description: 'Generate a SMART Health Card (JWS + shc:/ QR chunks) with Post-Quantum QR capacity assessment.',
   phi: true,
   requireAuth: true,
@@ -161,6 +162,9 @@ Meteor.ServerMethods.define('smartHealth.createCard', {
   }
 }, async function(params, context) {
   const { patientId } = params.options;
+  // Bind the card's subject to the caller (clinician ceiling: own patients, or
+  // any patient under practitionerFullAccess). Closes mint-for-any-patient.
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
   context.log.info('smartHealth.createCard', { patientId: patientId });
 
   const { bundle } = await buildPatientSummaryBundle(patientId);
@@ -177,6 +181,7 @@ Meteor.ServerMethods.define('smartHealth.createCard', {
 });
 
 Meteor.ServerMethods.define('smartHealth.createLink', {
+  allow: 'clinician',
   description: 'Create a quantum-durable AES-256-GCM encrypted SMART Health Link (shlink:/) for a patient.',
   phi: true,
   requireAuth: true,
@@ -200,6 +205,9 @@ Meteor.ServerMethods.define('smartHealth.createLink', {
 }, async function(params, context) {
   const { patientId, label, expiresInHours, includeSignedCard } = params.options;
   context.log.info('smartHealth.createLink', { patientId: patientId });
+
+  // Bind to the patient whose summary bundle is about to be built and shared.
+  await Meteor.MethodAccess.requirePatientAccess(context, patientId);
 
   const { patient, bundle } = await buildPatientSummaryBundle(patientId);
   const shlKey = SmartHealthLinks.generateShlKey();
@@ -264,6 +272,7 @@ Meteor.ServerMethods.define('smartHealth.createLink', {
 });
 
 Meteor.ServerMethods.define('smartHealth.revokeLink', {
+  allow: 'clinician',
   description: 'Revoke an active SMART Health Link by ID.',
   phi: true,
   requireAuth: true,
@@ -277,6 +286,13 @@ Meteor.ServerMethods.define('smartHealth.revokeLink', {
   const existing = await SmartHealthLinksCollection.findOneAsync({ _id: params.shlId });
   if (!existing) {
     throw new Meteor.Error('not-found', 'SMART Health Link not found');
+  }
+  // Bind to the patient this SHL was created for before revoking it. The SHL
+  // record stores a bare patientId (not a FHIR subject.reference), so bind via
+  // requirePatientAccess; when the record carries no patient id, fall back to a
+  // clinician-only gate (FLAG).
+  if (existing.patientId) {
+    await Meteor.MethodAccess.requirePatientAccess(context, existing.patientId);
   }
   await SmartHealthLinksCollection.updateAsync(
     { _id: existing._id },

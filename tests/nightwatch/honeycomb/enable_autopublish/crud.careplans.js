@@ -23,8 +23,8 @@ describe('CarePlans CRUD Operations', function() {
   
   // IMPORTANT: The CarePlanDetail component automatically sets the author to the current
   // logged-in user when creating a new care plan. This is expected behavior.
-  // The author will be 'janedoe' (our test user), not the authorName in testCarePlan.
-  const expectedAuthor = 'janedoe';
+  // The author will be 'testclinician' (our test user), not the authorName in testCarePlan.
+  const expectedAuthor = 'testclinician';
 
   const updatedCarePlan = {
     authorName: `Dr. Johnson ${timestamp}`,
@@ -244,7 +244,7 @@ describe('CarePlans CRUD Operations', function() {
     browser
       .pause(500)
       // The author field is automatically set to the current logged-in user by the component
-      // We'll verify it shows 'janedoe' instead of trying to override it
+      // We'll verify it shows 'testclinician' instead of trying to override it
       // DO NOT clear the author field - it should be pre-populated
       .pause(500)
       .execute(function() {

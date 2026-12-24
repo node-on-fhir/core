@@ -94,6 +94,7 @@ Meteor.startup(function() {
 });
 
 Meteor.ServerMethods.define('updates.getStatus', {
+  allow: 'authenticated',
   description: 'Cached update-check result + host runtime info for the About dialog.',
   requireAuth: true,
   positionalParams: [],
@@ -121,6 +122,7 @@ Meteor.ServerMethods.define('updates.getStatus', {
 });
 
 Meteor.ServerMethods.define('updates.checkNow', {
+  allow: 'admin',
   description: 'Re-fetch the release feed on demand (About dialog button).',
   requireAuth: true,
   positionalParams: [],

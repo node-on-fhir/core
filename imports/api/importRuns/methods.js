@@ -99,6 +99,7 @@ async function countByRunTag(importRunId) {
 }
 
 Meteor.ServerMethods.define('importRuns.start', {
+  allow: 'admin',
   description: 'Create an import-run registry record; returns the run id used for provenance stamping',
   phi: false,
   positionalParams: ['runData'],
@@ -166,6 +167,7 @@ Meteor.ServerMethods.define('importRuns.start', {
 });
 
 Meteor.ServerMethods.define('importRuns.complete', {
+  allow: 'admin',
   description: 'Mark an import run completed (or failed)',
   phi: false,
   positionalParams: ['importRunId', 'outcome'],
@@ -194,6 +196,7 @@ Meteor.ServerMethods.define('importRuns.complete', {
 });
 
 Meteor.ServerMethods.define('importRuns.list', {
+  allow: 'admin',
   description: 'List recent import runs (newest first)',
   phi: false,
   positionalParams: ['options'],
@@ -213,6 +216,7 @@ Meteor.ServerMethods.define('importRuns.list', {
 });
 
 Meteor.ServerMethods.define('importRuns.census', {
+  allow: 'admin',
   description: 'Count resources stamped with an import-run tag, per collection (read-only)',
   phi: false,
   positionalParams: ['importRunId'],
@@ -242,6 +246,7 @@ Meteor.ServerMethods.define('importRuns.census', {
 });
 
 Meteor.ServerMethods.define('importRuns.checkFlushSetting', {
+  allow: 'admin',
   description: 'Report whether import-run flushing is enabled on this server',
   phi: false,
   schemaObject: { type: 'object' }
@@ -250,6 +255,7 @@ Meteor.ServerMethods.define('importRuns.checkFlushSetting', {
 });
 
 Meteor.ServerMethods.define('importRuns.flush', {
+  allow: 'admin',
   description: 'Delete every resource and GridFS file created by an import run (settings-gated)',
   phi: true,
   positionalParams: ['importRunId'],

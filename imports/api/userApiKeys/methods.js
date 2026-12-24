@@ -62,6 +62,7 @@ export async function getApiKeyForProvider(userId, provider) {
 }
 
 Meteor.ServerMethods.define('userApiKeys.list', {
+  allow: 'authenticated',
   description: 'List the current user\'s saved API keys with masked values.',
   requireAuth: true,
   schemaObject: { type: 'object', properties: {} }
@@ -79,6 +80,7 @@ Meteor.ServerMethods.define('userApiKeys.list', {
 });
 
 Meteor.ServerMethods.define('userApiKeys.save', {
+  allow: 'authenticated',
   description: 'Save (upsert) an API key on the current user\'s profile. Known providers keep one slot each; custom entries upsert by keyId.',
   requireAuth: true,
   // The params carry the key itself: keep them out of the rpc debug log.
@@ -127,6 +129,7 @@ Meteor.ServerMethods.define('userApiKeys.save', {
 });
 
 Meteor.ServerMethods.define('userApiKeys.remove', {
+  allow: 'authenticated',
   description: 'Remove a saved API key from the current user\'s profile.',
   requireAuth: true,
   schemaObject: {
@@ -145,6 +148,7 @@ Meteor.ServerMethods.define('userApiKeys.remove', {
 });
 
 Meteor.ServerMethods.define('userApiKeys.reveal', {
+  allow: 'authenticated',
   description: 'Return the full value of one of the current user\'s saved API keys.',
   requireAuth: true,
   schemaObject: {
@@ -163,6 +167,7 @@ Meteor.ServerMethods.define('userApiKeys.reveal', {
 });
 
 Meteor.ServerMethods.define('userApiKeys.getForProvider', {
+  allow: 'authenticated',
   description: 'Return the current user\'s saved key for a known provider (e.g. anthropic, openai, xai), or null.',
   requireAuth: true,
   schemaObject: {

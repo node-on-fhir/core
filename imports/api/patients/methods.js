@@ -8,6 +8,7 @@ import { DocumentReferences } from '../../lib/schemas/SimpleSchemas/DocumentRefe
 import { resolvePatientForPhotoWrite } from './photoAccess.js';
 import { recordPatientCreator, patientWasCreatedFor } from './patientOwnership.js';
 import MethodAccess from '/server/rpc/methodAccess.js';
+import complianceMode from '/server/lib/complianceMode.js';
 import patientLinkRules from '/server/lib/patientLinkRules.js';
 import portraitHistoryModule from '../../../server/lib/portraitHistory.js';
 const { buildPortraitDocumentReference } = portraitHistoryModule;
@@ -43,6 +44,7 @@ function sanitizePatientExtensions(extensions) {
 // Pre-migration this method required login ('User must be logged in to create
 // patients') — requireAuth default (true) preserves that posture.
 Meteor.ServerMethods.define('patients.insert', {
+  allow: 'authenticated',   // creating a Patient record is a clinician action; this IS the create, so no patient-binding
   description: 'Create a new FHIR Patient record from sanitized demographic data',
   phi: true,
   schemaObject: { type: 'object' }   // arbitrary Patient payload; whitelisted field-by-field below
@@ -212,6 +214,7 @@ async function resolvePatientForWrite(context, mongoId, what) {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('patients.update', {
+  allow: 'clinician',   // caller already patient-bound internally via resolvePatientForWrite (PR#315); do not double-bind
   description: 'Update an existing FHIR Patient record with sanitized demographic data',
   phi: true,
   positionalParams: ['selector', 'modifier'],
@@ -335,6 +338,7 @@ Meteor.ServerMethods.define('patients.update', {
 // also records a portrait history entry (DocumentReference) in the same call.
 // Only the account owner or an admin/sysadmin may write (photoAccess.js).
 Meteor.ServerMethods.define('patients.updatePhoto', {
+  allow: 'authenticated',
   description: 'Set or clear the photo on a Patient record; setting it also records a portrait history entry',
   phi: true,
   schemaObject: {
@@ -411,6 +415,7 @@ Meteor.ServerMethods.define('patients.updatePhoto', {
 // Pre-migration this method required login — requireAuth default (true). The
 // TEST_RUN / allowPatientDeletion production gate is preserved verbatim.
 Meteor.ServerMethods.define('patients.remove', {
+  allow: 'clinician',   // caller already patient-bound internally via resolvePatientForWrite (PR#315); do not double-bind
   description: 'Remove a Patient record by MongoDB _id (restricted outside test mode)',
   phi: true,
   positionalParams: ['patientId'],
@@ -424,8 +429,11 @@ Meteor.ServerMethods.define('patients.remove', {
 
   // In production, only allow deletion in test mode or from specific contexts
   // (e.g., MyProfile page would have additional checks)
-  if (!process.env.TEST_RUN && !get(Meteor, 'settings.public.defaults.allowPatientDeletion', false)) {
-    context.log.info('[patients.remove] Deletion blocked - not in TEST_RUN mode'); // phi-audit: ok
+  // HIPAA compliance mode forbids Patient hard-deletion outright; otherwise the
+  // pre-existing TEST_RUN / allowPatientDeletion gate is preserved verbatim.
+  if (complianceMode.hipaaModeEnabled(Meteor.settings)
+    || (!process.env.TEST_RUN && !get(Meteor, 'settings.public.defaults.allowPatientDeletion', false))) {
+    context.log.info('[patients.remove] Deletion blocked (HIPAA mode or not permitted by settings)'); // phi-audit: ok
     throw new Meteor.Error('not-allowed', 'Patient deletion is restricted in production mode');
   }
 
@@ -465,6 +473,7 @@ export const ANONYMOUS_PATIENT_IDENTIFIER = {
 };
 
 Meteor.ServerMethods.define('patients.findOrCreateAnonymous', {
+  allow: 'clinician',
   description: 'Find or create the shared anonymous Patient used by de-identified imports',
   schemaObject: { type: 'object', properties: {} }
 }, async function(params, context) {
@@ -505,6 +514,7 @@ Meteor.ServerMethods.define('patients.findOrCreateAnonymous', {
 // Pre-migration this method required login (heavily used by tests AFTER the
 // alice login step) — requireAuth default (true) preserves that posture.
 Meteor.ServerMethods.define('patients.findOne', {
+  allow: 'clinician',
   description: 'Fetch a single Patient record by MongoDB _id',
   phi: true,
   positionalParams: ['patientId'],
@@ -515,6 +525,8 @@ Meteor.ServerMethods.define('patients.findOne', {
   }
 }, async function(params, context) {
   const patientId = params.patientId;
+  // The param IS the target Patient's id (looked up by _id below); bind to it.
+  await MethodAccess.requirePatientAccess(context, patientId);
 
   try {
     // IMPORTANT: Use _id only for lookups per CLAUDE.md anti-pattern guidelines

@@ -4,14 +4,19 @@ import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 
 import { MedicationAdministrations } from '/imports/lib/schemas/SimpleSchemas/MedicationAdministrations';
+import MethodAccess from '/server/rpc/methodAccess.js';
 
 // MedicationAdministration is patient-scoped clinical data — PHI-flagged.
 
 Meteor.ServerMethods.define('medicationAdministrations.create', {
+  allow: 'clinician',
   description: 'Create a FHIR MedicationAdministration resource',
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context){
+  MethodAccess.assertNoOperators(params, 'medicationAdministration');
+  await MethodAccess.requirePatientAccess(context, MethodAccess.patientIdOfRecord(params));
+
   const medicationAdministration = params;
 
   context.log.debug('medicationAdministrations.create called', { userId: context.userId, data: medicationAdministration });
@@ -47,6 +52,7 @@ Meteor.ServerMethods.define('medicationAdministrations.create', {
 });
 
 Meteor.ServerMethods.define('medicationAdministrations.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR MedicationAdministration resource',
   phi: true,
   positionalParams: ['medicationAdministrationId', 'updates'],
@@ -60,6 +66,10 @@ Meteor.ServerMethods.define('medicationAdministrations.update', {
   }
 }, async function(params, context){
   const medicationAdministrationId = params.medicationAdministrationId;
+  const existing = await MedicationAdministrations.findOneAsync({ _id: medicationAdministrationId });
+  await MethodAccess.requireRecordAccess(context, existing);
+  MethodAccess.assertNoOperators(params.updates, 'updates');
+
   const updates = params.updates;
 
   // Update metadata
@@ -86,6 +96,7 @@ Meteor.ServerMethods.define('medicationAdministrations.update', {
 });
 
 Meteor.ServerMethods.define('medicationAdministrations.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR MedicationAdministration resource by id',
   phi: true,
   // Pre-migration this method had NO auth guard; requireAuth now applies
@@ -102,6 +113,7 @@ Meteor.ServerMethods.define('medicationAdministrations.get', {
     if (!result) {
       throw new Meteor.Error('not-found', 'Medication administration not found');
     }
+    await MethodAccess.requireRecordAccess(context, result);
     context.log.debug('Retrieved medication administration', { _id: result._id });
     return result;
   } catch (error) {
@@ -111,6 +123,7 @@ Meteor.ServerMethods.define('medicationAdministrations.get', {
 });
 
 Meteor.ServerMethods.define('medicationAdministrations.remove', {
+  allow: 'clinician',
   description: 'Delete a FHIR MedicationAdministration resource by id',
   phi: true,
   positionalParams: ['medicationAdministrationId'],
@@ -121,6 +134,8 @@ Meteor.ServerMethods.define('medicationAdministrations.remove', {
   }
 }, async function(params, context){
   try {
+    const existing = await MedicationAdministrations.findOneAsync({ _id: params.medicationAdministrationId });
+    await MethodAccess.requireRecordAccess(context, existing);
     const result = await MedicationAdministrations.removeAsync({ _id: params.medicationAdministrationId });
     context.log.info('Removed medication administration', { result: result });
     return result;
@@ -131,12 +146,16 @@ Meteor.ServerMethods.define('medicationAdministrations.remove', {
 });
 
 Meteor.ServerMethods.define('medicationAdministrations.count', {
+  allow: 'clinician',
+  phi: true,
   description: 'Count all MedicationAdministration records'
   // Pre-migration this method had NO auth guard; requireAuth now applies
   // (default true) — behavior change, noted in the migration report.
 }, async function(params, context){
   try {
-    const count = await MedicationAdministrations.find().countAsync();
+    const caller = await MethodAccess.resolveCaller(context);
+    const selector = MethodAccess.patientScopedSelector(caller, null, {});
+    const count = await MedicationAdministrations.find(selector).countAsync();
     context.log.debug('MedicationAdministrations count', { count: count });
     return count;
   } catch (error) {
@@ -146,6 +165,7 @@ Meteor.ServerMethods.define('medicationAdministrations.count', {
 });
 
 Meteor.ServerMethods.define('medicationAdministrations.findAll', {
+  allow: 'clinician',
   description: 'Fetch all MedicationAdministration records',
   phi: true
   // Pre-migration this method had NO auth guard (latent bug — it returns
@@ -153,7 +173,9 @@ Meteor.ServerMethods.define('medicationAdministrations.findAll', {
   // (default true) — behavior change, noted in the migration report.
 }, async function(params, context){
   try {
-    const records = await MedicationAdministrations.find({}).fetchAsync();
+    const caller = await MethodAccess.resolveCaller(context);
+    const selector = MethodAccess.patientScopedSelector(caller, null, {});
+    const records = await MedicationAdministrations.find(selector).fetchAsync();
     context.log.debug('MedicationAdministrations findAll', { count: records.length });
     return records;
   } catch (error) {

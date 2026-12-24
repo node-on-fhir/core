@@ -17,6 +17,7 @@ import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 import ServerMethods from '/imports/lib/ServerMethods.js';
 import methodAccessRules from '/server/lib/methodAccessRules.js';
+import complianceMode from '/server/lib/complianceMode.js';
 
 async function roleAuthorizer(context, allow, methodName) {
   const wanted = methodAccessRules.normalizeAllow(allow);
@@ -31,7 +32,7 @@ async function roleAuthorizer(context, allow, methodName) {
     userId: context.userId,
     roles: roles,
     contextRole: context.role,
-    undeclaredSetting: get(Meteor, 'settings.private.rpc.undeclaredAccess'),
+    undeclaredSetting: complianceMode.effectiveUndeclaredAccess(Meteor.settings),
     methodName: methodName
   });
 }

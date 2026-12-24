@@ -9,6 +9,7 @@ import { get, set } from 'lodash';
 import { logger } from '../lib/AccountsLogger';
 import { clearStashForUser } from '/imports/api/contextStash/methods';
 import { meetsMinimumAge } from '../lib/ageGate';
+import complianceMode from '/server/lib/complianceMode.js';
 
 // Track if hooks have been initialized to prevent duplicates
 let hooksInitialized = false;
@@ -270,8 +271,10 @@ export const AccountsServer = {
       user.createdAt = new Date();
       user.lastActivityAt = new Date();
       
-      // Set default roles from settings (array) or fall back to ['user', 'patient']
-      const defaultRoles = get(Meteor, 'settings.private.accounts.defaultRole', ['user', 'patient']);
+      // Set default roles: HIPAA compliance mode pins least-privilege
+      // ['user','patient']; otherwise the configured default (or that same
+      // fallback when unset) is used.
+      const defaultRoles = complianceMode.effectiveDefaultRoles(Meteor.settings) || ['user', 'patient'];
       user.roles = Array.isArray(defaultRoles) ? defaultRoles : [defaultRoles, 'patient'];
       
       // Handle OAuth data

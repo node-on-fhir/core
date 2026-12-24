@@ -10,6 +10,7 @@
 
 import { Meteor } from 'meteor/meteor';
 import ServerMethods from '/imports/lib/ServerMethods.js';
+import complianceMode from '/server/lib/complianceMode.js';
 import { Random } from 'meteor/random';
 import { get } from 'lodash';
 
@@ -34,8 +35,8 @@ ServerMethods.define('synthea.generateResearchStudies', {
   const count = get(params, 'count', 5);
   log.info('Generating Research Studies...', { count });
 
-  if (!Meteor.settings.public.enableSyntheaDbUtils) {
-    throw new Meteor.Error('not-enabled', 'Synthea DB Utils are not enabled');
+  if (!complianceMode.syntheaEnabled(Meteor.settings)) {
+    throw new Meteor.Error('not-enabled', 'Synthea DB Utils are disabled (feature gate off, or HIPAA compliance mode active)');
   }
 
   const studies = [];
@@ -112,8 +113,8 @@ ServerMethods.define('synthea.generateResearchSubjects', {
   const count = get(params, 'count', 10);
   log.info('Generating Research Subjects...', { count });
 
-  if (!Meteor.settings.public.enableSyntheaDbUtils) {
-    throw new Meteor.Error('not-enabled', 'Synthea DB Utils are not enabled');
+  if (!complianceMode.syntheaEnabled(Meteor.settings)) {
+    throw new Meteor.Error('not-enabled', 'Synthea DB Utils are disabled (feature gate off, or HIPAA compliance mode active)');
   }
 
   const subjects = [];
@@ -200,8 +201,8 @@ ServerMethods.define('synthea.clearResearchData', {
 
   log.info('Clearing Research Data...', { source: source || 'ALL' });
 
-  if (!Meteor.settings.public.enableSyntheaDbUtils) {
-    throw new Meteor.Error('not-enabled', 'Synthea DB Utils are not enabled');
+  if (!complianceMode.syntheaEnabled(Meteor.settings)) {
+    throw new Meteor.Error('not-enabled', 'Synthea DB Utils are disabled (feature gate off, or HIPAA compliance mode active)');
   }
 
   const studiesRemoved = await ResearchStudies.removeAsync(selector);

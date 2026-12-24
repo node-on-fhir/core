@@ -40,6 +40,7 @@ ServerMethods.define('locations.createFixture', {
 });
 
 ServerMethods.define('locations.removeById', {
+    allow: 'admin',
     description: 'Remove a Location record by its MongoDB _id',
     aliases: ['removeLocationById'],
     // Pre-migration this destructive method had NO auth guard (latent bug);
@@ -72,6 +73,7 @@ ServerMethods.define('locations.drop', {
 
 // These are Chicago area hospitals
 ServerMethods.define('locations.initializeHospitals', {
+    allow: 'admin',
     description: 'Seed the hospital locations collection with Chicago-area demo hospitals'
     // Pre-migration this seed method had NO auth guard; requireAuth now
     // applies (default true).

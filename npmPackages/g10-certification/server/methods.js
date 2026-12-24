@@ -135,12 +135,25 @@ function resolveConditionalRefsInObject(obj, refMap, resolvedCount = 0) {
 // Internal callers (saveData, submitData, submitWorkflow) invoke each other
 // positionally via Meteor.call, so positionalParams preserves the legacy arg
 // order for the DDP shim's adapter.
+//
+// CareCommons hardening 2026-12-23: every referenceApp.* method is gated
+// allow:'clinician' -- deliberately NOT 'admin'. This box RUNS the ONC g(10)/
+// Inferno certification harness, and Inferno authenticates as a clinician/test
+// user; gating 'admin' would break live cert runs. Methods that take a single
+// patientId bind it to the caller via Meteor.MethodAccess.requirePatientAccess;
+// cross-patient cert operations (bundle load/remove, bulk-export Group, the
+// reference seeders) stay clinician-gated with no per-patient bind and are
+// noted individually below.
+// OPERATOR FLAG: confirm Inferno's cert-run service account carries the
+// clinician role (or full-access) in this deployment, else cert runs will be
+// refused by the 'clinician' gate / patient binding.
 
 // ---------------------------------------------------------------------------
 // GET DATA
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('referenceApp.getData', {
+  allow: 'clinician',
   description: 'Fetch a patient and their observations with a summary',
   phi: true,
   positionalParams: ['patientId'],
@@ -150,6 +163,8 @@ Meteor.ServerMethods.define('referenceApp.getData', {
   }
 }, async function(params, context) {
     const patientId = params.patientId;
+    // Bind the patient fetch to a patient this caller may reach.
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
     log.debug('referenceApp.getData', { patientId });
 
     try {
@@ -195,6 +210,7 @@ Meteor.ServerMethods.define('referenceApp.getData', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('referenceApp.saveData', {
+  allow: 'clinician',
   description: 'Create a FHIR Observation/Procedure/Condition from a form payload',
   phi: true,
   positionalParams: ['formData'],
@@ -218,6 +234,8 @@ Meteor.ServerMethods.define('referenceApp.saveData', {
   }
 }, async function(params, context) {
     const formData = params.formData;
+    // Bind the new resource to a patient this caller may reach.
+    await Meteor.MethodAccess.requirePatientAccess(context, get(formData, 'patientId'));
     console.log('referenceApp.saveData', formData);
 
     try {
@@ -296,6 +314,7 @@ Meteor.ServerMethods.define('referenceApp.saveData', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('referenceApp.submitData', {
+  allow: 'clinician',
   description: 'Save a resource then submit it to the configured FHIR server with an AuditEvent',
   phi: true,
   positionalParams: ['formData'],
@@ -306,6 +325,8 @@ Meteor.ServerMethods.define('referenceApp.submitData', {
   }
 }, async function(params, context) {
     const formData = params.formData;
+    // Bind to a patient this caller may reach (saveData re-checks downstream).
+    await Meteor.MethodAccess.requirePatientAccess(context, get(formData, 'patientId'));
     console.log('referenceApp.submitData', formData);
 
     try {
@@ -374,6 +395,7 @@ Meteor.ServerMethods.define('referenceApp.submitData', {
  * Updates a patient record to include all USCDI-required fields for (g)(10) certification
  */
 Meteor.ServerMethods.define('referenceApp.addUscdiFieldsToPatient', {
+  allow: 'clinician',
   description: 'Add USCDI MustSupport fields (suffix, old names/addresses, deceased) to a patient',
   phi: true,
   positionalParams: ['patientId'],
@@ -384,6 +406,8 @@ Meteor.ServerMethods.define('referenceApp.addUscdiFieldsToPatient', {
   }
 }, async function(params, context) {
     const patientId = params.patientId;
+    // Bind the patient patch to a patient this caller may reach.
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
     log.debug('referenceApp.addUscdiFieldsToPatient', { patientId });
 
     try {
@@ -513,6 +537,7 @@ Meteor.ServerMethods.define('referenceApp.addUscdiFieldsToPatient', {
 // ---------------------------------------------------------------------------
 
 Meteor.ServerMethods.define('referenceApp.submitWorkflow', {
+  allow: 'clinician',
   description: 'Submit reference-app form data and record a completed Task',
   phi: true,
   positionalParams: ['workflowData'],
@@ -537,6 +562,8 @@ Meteor.ServerMethods.define('referenceApp.submitWorkflow', {
   }
 }, async function(params, context) {
     const workflowData = params.workflowData;
+    // Bind to a patient this caller may reach (submitData/saveData re-check downstream).
+    await Meteor.MethodAccess.requirePatientAccess(context, get(workflowData, 'patientId'));
     console.log('referenceApp.submitWorkflow', workflowData);
 
     try {
@@ -611,7 +638,12 @@ Meteor.ServerMethods.define('referenceApp.submitWorkflow', {
    *   - Reference payor Organizations
    *   - Add identifier:memberid (MB type code)
    */
+// Cross-patient cert seeder: patientId is optional and falls back to the first
+// patient in the DB, so there is no single bound patient -- clinician-gated, no
+// per-patient bind. OPERATOR FLAG: if this is ever driven with a caller-supplied
+// patientId in a multi-tenant context, add requirePatientAccess on that id.
 Meteor.ServerMethods.define('referenceApp.seedMustSupportReferences', {
+  allow: 'clinician',
   description: 'Seed RelatedPerson/CareTeam/Organization/Coverage MustSupport references for (g)(10)',
   phi: true,
   positionalParams: ['patientId'],
@@ -1042,6 +1074,7 @@ Meteor.ServerMethods.define('referenceApp.seedMustSupportReferences', {
  * Patches any patient to add required MustSupport elements for ONC (g)(10) certification
  */
 Meteor.ServerMethods.define('referenceApp.patchPatientMustSupport', {
+  allow: 'clinician',
   description: 'Patch a patient with MustSupport old name/address, suffix, and deceasedDateTime',
   phi: true,
   positionalParams: ['patientId'],
@@ -1052,6 +1085,8 @@ Meteor.ServerMethods.define('referenceApp.patchPatientMustSupport', {
   }
 }, async function(params, context) {
     const patientId = params.patientId;
+    // Bind the patient patch (incl. deceasedDateTime) to a reachable patient.
+    await Meteor.MethodAccess.requirePatientAccess(context, patientId);
     log.debug('referenceApp.patchPatientMustSupport', { patientId });
 
     try {
@@ -1168,7 +1203,10 @@ Meteor.ServerMethods.define('referenceApp.patchPatientMustSupport', {
  * Loads the complete Daisey test patient bundle (367 resources) covering all
  * ONC (g)(10) certification requirements.
  */
+// Cross-patient cert operation: loads a fixed 367-resource test bundle (hardcoded
+// Daisey patient id) -- no caller-supplied patient to bind. Clinician-gated, no bind.
 Meteor.ServerMethods.define('referenceApp.loadDaiseyPatient', {
+  allow: 'clinician',
   description: 'Load the 367-resource Daisey test-patient bundle and patch MustSupport elements',
   phi: true
 }, async function(params, context) {
@@ -1397,7 +1435,10 @@ Meteor.ServerMethods.define('referenceApp.loadDaiseyPatient', {
 /**
  * Removes all Daisey test patient data from the database by resource ID.
  */
+// Cross-patient cert operation: removes the fixed Daisey test bundle by its
+// hardcoded resource ids -- no caller-supplied patient to bind. Clinician-gated, no bind.
 Meteor.ServerMethods.define('referenceApp.removeDaiseyPatient', {
+  allow: 'clinician',
   description: 'Remove all Daisey test-patient resources from the database',
   phi: true
 }, async function(params, context) {
@@ -1496,7 +1537,10 @@ Meteor.ServerMethods.define('referenceApp.removeDaiseyPatient', {
 /**
  * Returns the Daisey test patient bundle JSON for download.
  */
+// Returns the fixed Daisey test-patient bundle JSON (a static cert asset, no
+// caller-supplied patient) -- clinician-gated, no per-patient bind.
 Meteor.ServerMethods.define('referenceApp.getDaiseyBundleJson', {
+  allow: 'clinician',
   description: 'Return the raw Daisey test-patient bundle JSON for download',
   phi: true
 }, async function(params, context) {
@@ -1520,7 +1564,14 @@ Meteor.ServerMethods.define('referenceApp.getDaiseyBundleJson', {
 /**
  * Creates minimal stub resources for references that return 403 errors.
  */
+// Cross-patient cert seeder: creates stub resources for an arbitrary list of
+// referenced resource ids (Inferno 403 fixes). options.patientId is optional and
+// only stamps a subject/patient ref on some stub types -- there is no single
+// bound patient, so clinician-gated with no per-patient bind. OPERATOR FLAG:
+// if ever driven with a caller-supplied patientId in a multi-tenant context,
+// add requirePatientAccess on options.patientId.
 Meteor.ServerMethods.define('referenceApp.seedMissingReferences', {
+  allow: 'clinician',
   description: 'Create minimal US-Core stub resources for a list of missing references',
   phi: true,
   positionalParams: ['options'],
@@ -2056,7 +2107,10 @@ Meteor.ServerMethods.define('referenceApp.seedMissingReferences', {
  * a Group of every patient). requireAuth now applies (default true) — behavior
  * change flagged in the commit message.
  */
+// Cross-patient by definition: builds a Group of EVERY patient for bulk-export
+// cert testing -- no single patient to bind. Clinician-gated, no per-patient bind.
 Meteor.ServerMethods.define('referenceApp.createBulkExportGroup', {
+  allow: 'clinician',
   description: 'Create or update an Inferno bulk-export Group containing every patient',
   phi: true,
   positionalParams: ['groupId'],

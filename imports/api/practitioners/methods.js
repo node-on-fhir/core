@@ -7,6 +7,7 @@ import { Practitioners } from '../../lib/schemas/SimpleSchemas/Practitioners';
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('practitioners.create', {
+  allow: 'admin',
   description: 'Create a new FHIR Practitioner from whitelisted fields',
   schemaObject: { type: 'object' }   // arbitrary Practitioner payload; whitelisted field-by-field below
 }, async function(params, context) {
@@ -108,6 +109,7 @@ Meteor.ServerMethods.define('practitioners.create', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('practitioners.update', {
+  allow: 'admin',
   description: 'Update an existing Practitioner record by MongoDB _id',
   positionalParams: ['practitionerId', 'practitionerData'],
   schemaObject: {
@@ -140,6 +142,7 @@ Meteor.ServerMethods.define('practitioners.update', {
 
 // Pre-migration this method required login — requireAuth default (true).
 Meteor.ServerMethods.define('practitioners.remove', {
+  allow: 'admin',
   description: 'Remove a Practitioner record by MongoDB _id',
   positionalParams: ['practitionerId'],
   schemaObject: {
@@ -164,6 +167,7 @@ Meteor.ServerMethods.define('practitioners.remove', {
 // guard (latent gap — it reads provider records, and no pre-login caller was
 // found in the codebase). requireAuth now applies (default true).
 Meteor.ServerMethods.define('practitioners.findOne', {
+  allow: 'authenticated',
   description: 'Fetch a single Practitioner by MongoDB _id with FHIR-id fallback',
   positionalParams: ['practitionerId'],
   schemaObject: {

@@ -72,6 +72,7 @@ WebApp.handlers.post("/cds-services/{id}", async (req, res) => {
 // state.
 
 ServerMethods.define('cdsHooks.discoverServices', {
+  allow: 'authenticated',
   description: 'Proxy a CDS Hooks service discovery request to the configured CDS Hooks server',
   aliases: ['proxyDiscoverCdsServices'],
   positionalParams: ['patientId'],
@@ -103,6 +104,7 @@ ServerMethods.define('cdsHooks.discoverServices', {
 });
 
 ServerMethods.define('cdsHooks.fetchHook', {
+  allow: 'authenticated',
   description: 'Invoke a discovered CDS Hooks service with patient context and prefetch data',
   aliases: ['proxyFetchCdsHook'],
   phi: true,   // forwards the selected Patient resource as prefetch data

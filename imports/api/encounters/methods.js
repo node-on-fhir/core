@@ -19,10 +19,13 @@ function getEncounters() {
 }
 
 Meteor.ServerMethods.define('encounters.create', {
+  allow: 'clinician',
   description: 'Create a FHIR Encounter record for a patient',
   phi: true,
   schemaObject: { type: 'object' }
 }, async function(params, context){
+  await Meteor.MethodAccess.requirePatientAccess(context, Meteor.MethodAccess.patientIdOfRecord(params));
+
   const encounterData = params;
 
   // Add metadata
@@ -56,6 +59,7 @@ Meteor.ServerMethods.define('encounters.create', {
 });
 
 Meteor.ServerMethods.define('encounters.update', {
+  allow: 'clinician',
   description: 'Update an existing FHIR Encounter record by MongoDB _id',
   phi: true,
   positionalParams: ['encounterId', 'encounterData'],
@@ -74,6 +78,7 @@ Meteor.ServerMethods.define('encounters.update', {
 
   // Check if encounter exists
   const existingEncounter = await Encounters.findOneAsync({ _id: encounterId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existingEncounter);
   if (!existingEncounter) {
     throw new Meteor.Error('not-found', 'Encounter not found');
   }
@@ -107,6 +112,7 @@ Meteor.ServerMethods.define('encounters.update', {
 });
 
 Meteor.ServerMethods.define('encounters.remove', {
+  allow: 'clinician',
   description: 'Remove a FHIR Encounter record by MongoDB _id',
   phi: true,
   positionalParams: ['encounterId'],
@@ -122,6 +128,7 @@ Meteor.ServerMethods.define('encounters.remove', {
 
   // Check if encounter exists
   const existingEncounter = await Encounters.findOneAsync({ _id: encounterId });
+  await Meteor.MethodAccess.requireRecordAccess(context, existingEncounter);
   if (!existingEncounter) {
     throw new Meteor.Error('not-found', 'Encounter not found');
   }
@@ -140,6 +147,7 @@ Meteor.ServerMethods.define('encounters.remove', {
 });
 
 Meteor.ServerMethods.define('encounters.get', {
+  allow: 'clinician',
   description: 'Fetch a single FHIR Encounter record by id',
   phi: true,
   positionalParams: ['encounterId'],
@@ -171,6 +179,7 @@ Meteor.ServerMethods.define('encounters.get', {
     throw new Meteor.Error('not-found', 'Encounter not found');
   }
 
+  await Meteor.MethodAccess.requireRecordAccess(context, encounter);
   context.log.debug('Found encounter', { _id: encounter._id });
   return encounter;
 });

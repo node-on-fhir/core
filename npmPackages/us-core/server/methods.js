@@ -47,6 +47,7 @@ function importRunsCollection() {
 }
 
 Meteor.ServerMethods.define('usCore.initialize', {
+  allow: 'admin',
   description: 'Seed the vendored US Core 7.0.0 ValueSets (idempotent; created resources are tagged to an import run)',
   aliases: aliasIfFree('initUsCore'),
   requireAuth: true
@@ -89,6 +90,7 @@ Meteor.ServerMethods.define('usCore.initialize', {
 });
 
 Meteor.ServerMethods.define('usCore.status', {
+  allow: 'authenticated',
   description: 'Census of the vendored US Core ValueSets (present vs expected) and the most recent init run',
   requireAuth: true
 }, async function(params, context) {
