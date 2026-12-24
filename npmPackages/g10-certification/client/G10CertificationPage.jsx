@@ -325,6 +325,10 @@ function G10CertificationPage(props) {
   // Inferno OAuth client state
   const [infernoClient, setInfernoClient] = useState(null);
   const [showRegistration, setShowRegistration] = useState(false);
+  // Server-side verification status of the registered Inferno clients
+  // ({ clients: [{ client_id, found, verified, ... }] }), or null before the first check.
+  const [infernoClientStatus, setInfernoClientStatus] = useState(null);
+  const [validatingClients, setValidatingClients] = useState(false);
   const [registrationForm, setRegistrationForm] = useState({
     client_name: 'Inferno G10 Certification Suite',
     redirect_uris: 'https://inferno.healthit.gov/suites/custom/smart/redirect',
@@ -430,6 +434,11 @@ function G10CertificationPage(props) {
       selectedPatient: patient
     };
   });
+
+  // Only an administrator may verify an OAuth client (the server enforces it;
+  // this only decides whether to offer the button).
+  const currentRoles = get(currentUser, 'roles', []);
+  const isAdministrator = Array.isArray(currentRoles) && (currentRoles.indexOf('admin') !== -1 || currentRoles.indexOf('sysadmin') !== -1);
 
   // Daisey test patient presence (enables the Select Daisey button)
   const DAISEY_PATIENT_ID = '958c63b0-4a7f-2ee7-ef6a-e04df5931b4c';
@@ -1085,6 +1094,59 @@ function G10CertificationPage(props) {
       setSnackbarOpen(true);
     }
   }
+
+  // The three client ids the page registered (confidential, public, asymmetric).
+  function registeredInfernoClientIds() {
+    return [
+      get(infernoClient, 'client_id'),
+      get(infernoClient, 'public_client_id'),
+      get(infernoClient, 'asymmetric_client_id')
+    ].filter(function(clientId, index, list) {
+      return typeof clientId === 'string' && clientId.length > 0 && list.indexOf(clientId) === index;
+    });
+  }
+
+  // The page remembers its registration in browser storage, so ask the server
+  // whether those clients exist here and whether an administrator verified them.
+  async function refreshInfernoClientStatus() {
+    const clientIds = registeredInfernoClientIds();
+    if (clientIds.length === 0) {
+      setInfernoClientStatus(null);
+      return;
+    }
+    try {
+      const status = await Meteor.rpc('referenceApp.getInfernoClientStatus', { clientIds: clientIds });
+      setInfernoClientStatus(status);
+    } catch (error) {
+      console.error('[G10CertificationPage] referenceApp.getInfernoClientStatus failed:', error);
+      setInfernoClientStatus({ error: error.reason || error.message });
+    }
+  }
+
+  async function handleValidateInfernoClients() {
+    setValidatingClients(true);
+    try {
+      const result = await Meteor.rpc('referenceApp.validateInfernoClients', { clientIds: registeredInfernoClientIds() });
+      const missing = get(result, 'notFound', []);
+      setSnackbarMessage(missing.length > 0
+        ? 'Validated ' + get(result, 'validated', []).length + ' client(s); ' + missing.length + ' not found on this server.'
+        : 'Inferno OAuth clients validated.');
+      setSnackbarSeverity(missing.length > 0 ? 'warning' : 'success');
+      setSnackbarOpen(true);
+      await refreshInfernoClientStatus();
+    } catch (error) {
+      console.error('[G10CertificationPage] referenceApp.validateInfernoClients failed:', error);
+      setSnackbarMessage('Validation failed: ' + (error.reason || error.message));
+      setSnackbarSeverity('error');
+      setSnackbarOpen(true);
+    } finally {
+      setValidatingClients(false);
+    }
+  }
+
+  useEffect(function() {
+    refreshInfernoClientStatus();
+  }, [get(infernoClient, 'client_id'), get(infernoClient, 'public_client_id'), get(infernoClient, 'asymmetric_client_id')]);
 
   async function handleRegisterInfernoClient() {
     try {
@@ -2155,6 +2217,70 @@ function G10CertificationPage(props) {
                   <Alert severity="success" sx={{ mb: 2 }}>
                     ✓ Inferno OAuth Client Registered
                   </Alert>
+
+                  {(function() {
+                    if (!infernoClientStatus) {
+                      return null;
+                    }
+                    if (infernoClientStatus.error) {
+                      return (
+                        <Alert id="g10-inferno-client-status" severity="warning" sx={{ mb: 2 }}>
+                          Could not check whether these clients are verified: {infernoClientStatus.error}
+                        </Alert>
+                      );
+                    }
+                    const statuses = get(infernoClientStatus, 'clients', []);
+                    const missing = statuses.filter(function(status) { return !status.found; });
+                    const unverified = statuses.filter(function(status) { return status.found && !status.verified; });
+                    const allVerified = statuses.length > 0 && missing.length === 0 && unverified.length === 0;
+                    return (
+                      <Alert
+                        id="g10-inferno-client-status"
+                        severity={allVerified ? 'success' : 'warning'}
+                        sx={{ mb: 2 }}
+                        action={(isAdministrator && unverified.length > 0) ? (
+                          <Button
+                            id="g10-validate-inferno-clients-button"
+                            color="inherit"
+                            size="small"
+                            variant="outlined"
+                            disabled={validatingClients}
+                            onClick={handleValidateInfernoClients}
+                          >
+                            Validate
+                          </Button>
+                        ) : null}
+                      >
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: allVerified ? 0 : 1 }}>
+                          {statuses.map(function(status) {
+                            const label = (status.token_endpoint_auth_method || status.client_id) + ': ' +
+                              (!status.found ? 'not on this server' : (status.verified ? 'verified' : 'not verified'));
+                            return (
+                              <Chip
+                                key={status.client_id}
+                                size="small"
+                                label={label}
+                                color={!status.found ? 'error' : (status.verified ? 'success' : 'warning')}
+                                variant="outlined"
+                              />
+                            );
+                          })}
+                        </Box>
+                        {missing.length > 0 ? (
+                          <Typography variant="body2">
+                            This browser remembers a registration that this server does not have. Clear all data and register again.
+                          </Typography>
+                        ) : null}
+                        {unverified.length > 0 ? (
+                          <Typography variant="body2">
+                            {isAdministrator
+                              ? 'Unverified clients are refused for Bulk Data (client_credentials). Validate them before running those tests.'
+                              : 'Unverified clients are refused for Bulk Data (client_credentials). An administrator must validate them; your account cannot.'}
+                          </Typography>
+                        ) : null}
+                      </Alert>
+                    );
+                  })()}
 
                   <TextField
                     fullWidth

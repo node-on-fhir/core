@@ -4,6 +4,7 @@ import { Meteor } from 'meteor/meteor';
 import { check, Match } from 'meteor/check';
 import { Random } from 'meteor/random';
 import { get, set, has } from 'lodash';
+import { OAuthClients } from '/imports/collections/OAuthClients';
 
 // The Daisey reference bundle was an Atmosphere server Asset read via
 // Assets.getTextAsync(). NPM workflow packages have no Assets API, so the bundle
@@ -2205,4 +2206,79 @@ Meteor.ServerMethods.define('referenceApp.createBulkExportGroup', {
       console.error('Error in referenceApp.createBulkExportGroup:', error);
       throw new Meteor.Error('create-group-failed', error.message || 'Failed to create bulk export group');
     }
+});
+
+// ---------------------------------------------------------------------------
+// Inferno OAuth client verification
+// ---------------------------------------------------------------------------
+//
+// A client registered through /oauth/registration by anyone but an
+// administrator is stored with verified:false (server/OAuthEndpoints.js). It
+// can run user-approved launches, but the client_credentials grant (Bulk Data
+// backend services) and client Basic auth are refused until an administrator
+// verifies it. The certification page registers three clients and holds only
+// their client_ids, so these two methods work by client_id.
+
+const INFERNO_CLIENT_IDS_SCHEMA = {
+  type: 'object',
+  properties: {
+    clientIds: { type: 'array', items: { type: 'string' }, maxItems: 10 }
+  },
+  required: ['clientIds']
+};
+
+function distinctClientIds(clientIds) {
+  return (Array.isArray(clientIds) ? clientIds : []).filter(function(clientId, index, list) {
+    return typeof clientId === 'string' && clientId.length > 0 && list.indexOf(clientId) === index;
+  });
+}
+
+Meteor.ServerMethods.define('referenceApp.getInfernoClientStatus', {
+  allow: 'clinician',
+  description: 'Report whether each named OAuth client exists and has been verified by an administrator',
+  phi: false,
+  schemaObject: INFERNO_CLIENT_IDS_SCHEMA
+}, async function(params, context) {
+  const clientIds = distinctClientIds(params.clientIds);
+  const statuses = [];
+  for (const clientId of clientIds) {
+    // Status fields only: never the secret hash, tokens or keys.
+    const record = await OAuthClients.findOneAsync(
+      { client_id: clientId },
+      { fields: { client_id: 1, client_name: 1, verified: 1, token_endpoint_auth_method: 1 } }
+    );
+    if (record) {
+      statuses.push({
+        client_id: clientId,
+        found: true,
+        verified: record.verified === true,
+        client_name: get(record, 'client_name', ''),
+        token_endpoint_auth_method: get(record, 'token_endpoint_auth_method', '')
+      });
+    } else {
+      statuses.push({ client_id: clientId, found: false, verified: false });
+    }
+  }
+  return { clients: statuses };
+});
+
+Meteor.ServerMethods.define('referenceApp.validateInfernoClients', {
+  allow: 'admin',
+  description: 'Mark the named OAuth clients as verified so they may use client_credentials (Bulk Data)',
+  phi: false,
+  schemaObject: INFERNO_CLIENT_IDS_SCHEMA
+}, async function(params, context) {
+  const clientIds = distinctClientIds(params.clientIds);
+  const validated = [];
+  const notFound = [];
+  for (const clientId of clientIds) {
+    const updated = await OAuthClients.updateAsync({ client_id: clientId }, { $set: { verified: true } });
+    if (updated > 0) {
+      validated.push(clientId);
+    } else {
+      notFound.push(clientId);
+    }
+  }
+  log.info('Inferno OAuth clients validated', { validated: validated, notFound: notFound, by: context.userId });
+  return { validated: validated, notFound: notFound };
 });

@@ -49,6 +49,11 @@ const SESSION_DURATION_OPTIONS = [
   { value: 129600, label: '90 days' }
 ];
 
+// Roles that may authorize an app for any patient. Keep in step with
+// ANY_PATIENT_ROLES in server/lib/patientAuthorizationRules.js, which is the
+// rule that is enforced; this list only decides what the page offers.
+const ANY_PATIENT_ROLES = ['healthcare practitioner', 'healthcare provider', 'admin', 'sysadmin'];
+
 // ONC g(10) 9.28.4.10 - Granular scope options for Condition and Observation
 // When resource-level scopes are requested, present sub-resource scope options
 const GRANULAR_SCOPE_OPTIONS = {
@@ -98,7 +103,11 @@ export function OAuthPatientPickerPage(props) {
 
   // Authentication and user role check
   // Determines what patients the user can authorize access to:
-  // - practitionerId set: Clinician - can select any patient (full directory)
+  // - practitionerId set, or a clinician / administrator role: can select any
+  //   patient (full directory). The role half mirrors the server rule in
+  //   server/lib/patientAuthorizationRules.js (ANY_PATIENT_ROLES): an account
+  //   created from settings, or one an administrator gave a role to, has no
+  //   Practitioner link but may still authorize.
   // - patientId set: Patient - can only authorize their own record
   // - guardianshipIds set: Guardian/POA - can authorize specific records (future)
   // - None set: Account not linked - cannot authorize any patient access
@@ -109,6 +118,7 @@ export function OAuthPatientPickerPage(props) {
     userPatientId,
     userPractitionerId,
     userGuardianshipIds,
+    userMayActForAnyPatient,
     linkedPatient,
     linkedPatientsLoading
   } = useTracker(function() {
@@ -116,6 +126,13 @@ export function OAuthPatientPickerPage(props) {
     const patientId = get(currentUser, 'patientId');
     const practitionerId = get(currentUser, 'practitionerId');
     const guardianshipIds = get(currentUser, 'guardianshipIds', []);
+    const roles = get(currentUser, 'roles', []);
+    const roleNames = (Array.isArray(roles) ? roles : []).map(function(entry) {
+      return typeof entry === 'string' ? entry : get(entry, '_id');
+    });
+    const anyPatientByRole = roleNames.some(function(role) {
+      return ANY_PATIENT_ROLES.indexOf(role) !== -1;
+    });
 
     // Subscribe to user's linked patient record(s) if they have patientId
     let patientHandle = { ready: () => true };
@@ -137,13 +154,14 @@ export function OAuthPatientPickerPage(props) {
       userPatientId: patientId,
       userPractitionerId: practitionerId,
       userGuardianshipIds: guardianshipIds,
+      userMayActForAnyPatient: anyPatientByRole,
       linkedPatient: linkedPatientRecord,
       linkedPatientsLoading: !patientHandle.ready()
     };
   }, []);
 
   // Determine user access type
-  const isClinician = !!userPractitionerId;
+  const isClinician = !!userPractitionerId || userMayActForAnyPatient === true;
   const isPatient = !!userPatientId;
   const isGuardian = userGuardianshipIds && userGuardianshipIds.length > 0;
   const hasLinkedAccess = isClinician || isPatient || isGuardian;
@@ -788,8 +806,10 @@ export function OAuthPatientPickerPage(props) {
           </Box>
 
           <Alert severity="info" sx={{ mb: 2 }}>
-            You are signed in as a clinician (Practitioner ID: {userPractitionerId}).
-            You may authorize access to any patient in the directory.
+            {userPractitionerId
+              ? 'You are signed in as a clinician (Practitioner ID: ' + userPractitionerId + ').'
+              : 'Your account role allows you to act for any patient.'}
+            {' '}You may authorize access to any patient in the directory.
           </Alert>
 
           <PatientSearchDialog
