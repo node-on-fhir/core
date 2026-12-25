@@ -81,7 +81,6 @@ export default function AuthorizedAppsCard({ authorizations, onRevoke }) {
                 size="small"
                 variant="outlined"
                 startIcon={<DeleteIcon sx={{ fontSize: 13 }} />}
-                disabled={!!isExpired}
                 onClick={function() { onRevoke(auth); }}
                 sx={{ fontSize: 11, p: '3px 8px', borderRadius: '8px', color: 'var(--pf-ink-mid)', borderColor: 'var(--pf-line)' }}
               >
