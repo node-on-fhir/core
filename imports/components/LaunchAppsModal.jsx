@@ -278,6 +278,11 @@ export function LaunchAppsModal(props) {
                           {description}
                         </Typography>
                       )}
+                      {/* Apps can share a name and a launch URI (the three
+                          Inferno clients do); the client id tells them apart. */}
+                      <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                        {clientId}
+                      </Typography>
                     </Box>
                     <Button
                       variant="contained"
