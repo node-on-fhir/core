@@ -35,7 +35,7 @@ test('a user gets an allowlist with no secret in it', function() {
 test('an admin gets an exclusion list covering every secret-bearing field', function() {
   const fields = publicationFields('admin');
   assert.ok(Object.values(fields).every(function(value) { return value === 0; }));
-  for (const name of ['client_secret', 'access_token', 'refresh_token', 'id_token', 'authorization_code', 'code_challenge', 'code_verifier', 'launch_context', 'state', 'nonce']) {
+  for (const name of ['client_secret', 'access_token', 'refresh_token', 'id_token', 'authorization_code', 'code_challenge', 'code_verifier', 'launch_context', 'launch_context_used_hash', 'state', 'nonce']) {
     assert.equal(fields[name], 0, name);
   }
   assert.deepEqual(Object.keys(fields).sort(), SECRET_FIELDS.slice().sort());
