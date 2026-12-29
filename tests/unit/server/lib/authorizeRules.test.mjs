@@ -140,3 +140,33 @@ test('unknown client and unusable registration', function() {
   assert.equal(decide({ client: client({ redirect_uris: [] }), redirectUri: undefined }).action, 'reject');
   assert.equal(decide({ client: client({ redirect_uris: ['not a url'] }), redirectUri: undefined }).status, 400);
 });
+
+test('a refused launch says why', async function(t) {
+  function reasonOf(overrides) {
+    const result = decide(overrides);
+    assert.equal(result.action, 'redirect-error');
+    return { reason: result.reason, description: new URL(result.location).searchParams.get('error_description') };
+  }
+  await t.test('created for a different client', function() {
+    const refusal = reasonOf({ client: launched(5), launch: 'other-clients-launch', launchHeldByAnotherClient: true });
+    assert.equal(refusal.reason, 'other-client');
+    assert.match(refusal.description, /different registered app/);
+  });
+  await t.test('already used by this client', function() {
+    const refusal = reasonOf({ client: client(), launch: 'launch-token-1', launchAlreadyUsed: true });
+    assert.equal(refusal.reason, 'used');
+    assert.match(refusal.description, /already been used/);
+  });
+  await t.test('older than the lifetime', function() {
+    const refusal = reasonOf({ client: launched(LAUNCH_LIFETIME_SECONDS + 1), launch: 'launch-token-1' });
+    assert.equal(refusal.reason, 'expired');
+    assert.match(refusal.description, /expired/);
+  });
+  await t.test('never issued', function() {
+    assert.equal(reasonOf({ client: launched(5), launch: 'made-up' }).reason, 'unknown');
+    assert.equal(reasonOf({ client: launched(5), launch: { $ne: null } }).reason, 'unknown');
+  });
+  await t.test('neither flag turns a refusal into an issue', function() {
+    assert.equal(decide({ client: launched(5), launch: 'made-up', launchAlreadyUsed: true, launchHeldByAnotherClient: true }).action, 'redirect-error');
+  });
+});

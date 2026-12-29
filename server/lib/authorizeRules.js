@@ -76,8 +76,33 @@ function launchIsValid(client, launch, now) {
   return age >= -60 * 1000 && age <= LAUNCH_LIFETIME_SECONDS * 1000;
 }
 
+// Why a presented launch was refused, so the person running the launch can
+// tell the cases apart. The caller supplies the two facts that need a lookup:
+// launchAlreadyUsed (this client spent that launch) and
+// launchHeldByAnotherClient (the launch was created for a different client).
+const LAUNCH_REFUSALS = {
+  'other-client': 'launch was started for a different registered app than the client_id in this request; start the launch again from the EHR for this app',
+  'used': 'launch has already been used; start the launch again from the EHR',
+  'expired': 'launch has expired (a launch is valid for ten minutes); start the launch again from the EHR',
+  'unknown': 'launch is not valid or has expired; start the launch again from the EHR'
+};
+
+function launchRefusal(client, input, now) {
+  let reason = 'unknown';
+  if (input.launchHeldByAnotherClient === true) {
+    reason = 'other-client';
+  } else if (input.launchAlreadyUsed === true) {
+    reason = 'used';
+  } else if (nonEmpty(input.launch) && nonEmpty(client.launch_context) && safeEqual(input.launch, client.launch_context)
+    && toTime(client.launch_context_created_at) !== null && now - toTime(client.launch_context_created_at) > LAUNCH_LIFETIME_SECONDS * 1000) {
+    reason = 'expired';
+  }
+  return { reason: reason, description: LAUNCH_REFUSALS[reason] };
+}
+
 // input: { client, redirectUri, state, responseType, aud, expectedAud,
-//          additionalAudiences, launch, now }
+//          additionalAudiences, launch, launchAlreadyUsed,
+//          launchHeldByAnotherClient, now }
 // expectedAud is this server's own FHIR base URL. additionalAudiences is the
 // operator's list of other base URLs the same server answers on (for example a
 // hosting alias); a presented aud must equal one of them exactly.
@@ -117,7 +142,10 @@ function decideAuthorization(input) {
 
   if (input.launch !== undefined && input.launch !== null && input.launch !== '') {
     if (!launchIsValid(client, input.launch, now)) {
-      return errorRedirect(redirectUri, 'access_denied', 'launch is not valid or has expired; start the launch again from the EHR', input.state);
+      const refusal = launchRefusal(client, input, now);
+      const refused = errorRedirect(redirectUri, 'access_denied', refusal.description, input.state);
+      refused.reason = refusal.reason;
+      return refused;
     }
     return { action: 'issue', redirectUri: redirectUri };
   }
@@ -129,5 +157,6 @@ module.exports = {
   LAUNCH_LIFETIME_SECONDS,
   resolveRedirectUri,
   launchIsValid,
+  launchRefusal,
   decideAuthorization
 };

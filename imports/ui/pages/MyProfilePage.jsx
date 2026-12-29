@@ -132,14 +132,25 @@ function MyProfilePage(props) {
 
   // Get patient's authorized applications - ONC g(10) 9.3.01
   const patientAuthorizations = useTracker(function() {
+    // The signed-in user's own authorizations: those for their linked patient
+    // and those they created (approved on the patient picker, or launched from
+    // the EHR). The server rule is server/lib/authorizationOwnerRules.js.
     const user = Meteor.user();
     const patientId = get(user, 'patientId');
-    if (!patientId) {
+    const userId = get(user, '_id');
+    const ownerClauses = [];
+    if (patientId) {
+      ownerClauses.push({ patient_id: patientId });
+    }
+    if (userId) {
+      ownerClauses.push({ authorized_by_user_id: userId });
+    }
+    if (ownerClauses.length === 0) {
       return [];
     }
     return OAuthClients.find(
       {
-        patient_id: patientId,
+        $or: ownerClauses,
         revoked_at: { $exists: false }
       },
       { sort: { access_token_created_at: -1 } }

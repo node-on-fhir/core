@@ -118,6 +118,7 @@ import authorizationCodeRules from '/server/lib/authorizationCodeRules.js';
 import clientAssertionClaims from '/server/lib/clientAssertionClaims.js';
 import patientAuthorizationRules from '/server/lib/patientAuthorizationRules.js';
 import authorizeRules from '/server/lib/authorizeRules.js';
+import authorizationOwnerRules from '/server/lib/authorizationOwnerRules.js';
 import introspectionAccess from '/server/lib/introspectionAccess.js';
 import udapCertificateChain from '/server/lib/udapCertificateChain.js';
 import crlVerification from '/server/lib/crlVerification.js';
@@ -838,6 +839,10 @@ WebApp.handlers.post("/oauth/registration", async (req, res) => {
 });
 
 
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(String(value)).digest('hex');
+}
+
 // Shared authorize handler for both GET and POST
 // SMART on FHIR 2.x requires support for both methods
 async function handleAuthorize(req, res, method) {
@@ -886,6 +891,30 @@ async function handleAuthorize(req, res, method) {
   // two (see .claude/rules/anti-patterns/id-lookup.md).
   const client = await findRegisteredClient(clientId);
 
+  // When a launch is presented that this client does not hold, find out why,
+  // so the refusal can say so: it was spent by this client already, or it was
+  // created for a different registered client (the wrong app was picked in the
+  // launch dialog, or the app sent a different client_id).
+  let launchAlreadyUsed = false;
+  let launchHeldByAnotherClient = false;
+  if (client && typeof launchContext === 'string' && launchContext.length > 0 && client.launch_context !== launchContext) {
+    launchAlreadyUsed = client.launch_context_used_hash === sha256Hex(launchContext);
+    if (!launchAlreadyUsed) {
+      const holder = await OAuthClients.findOneAsync(
+        { launch_context: launchContext, _id: { $ne: client._id } },
+        { fields: { _id: 1, client_id: 1, client_name: 1 } }
+      );
+      if (holder) {
+        launchHeldByAnotherClient = true;
+        log.warn('OAuth authorize - launch presented by a client it was not created for', {
+          requestClientId: clientId,
+          launchClientId: get(holder, 'client_id') || holder._id,
+          launchClientName: get(holder, 'client_name')
+        });
+      }
+    }
+  }
+
   // What this request may do (server/lib/authorizeRules.js). This endpoint is
   // reached by a plain browser navigation with no login, so it issues a code
   // directly only for a fresh EHR launch token created by a signed-in user;
@@ -902,6 +931,8 @@ async function handleAuthorize(req, res, method) {
     // Other base URLs this deployment answers on (a hosting alias, for example).
     additionalAudiences: get(Meteor, 'settings.private.fhir.security.additionalAudiences', []),
     launch: launchContext,
+    launchAlreadyUsed: launchAlreadyUsed,
+    launchHeldByAnotherClient: launchHeldByAnotherClient,
     now: new Date()
   });
 
@@ -914,7 +945,7 @@ async function handleAuthorize(req, res, method) {
   }
 
   if (decision.action === 'redirect-error') {
-    log.warn('OAuth authorize error returned to the client', { clientId: clientId, error: decision.error });
+    log.warn('OAuth authorize error returned to the client', { clientId: clientId, error: decision.error, reason: decision.reason });
     res.setHeader('Location', decision.location);
     if (!res.headersSent){
       res.status(302).end();
@@ -953,7 +984,10 @@ async function handleAuthorize(req, res, method) {
   const issueFields = Object.assign(
     {
       authorization_code: newAuthorizationCode,
-      launch_type: 'ehr'
+      launch_type: 'ehr',
+      // Remembered (as a hash) so a second use of this launch can be told
+      // apart from a launch this server never issued.
+      launch_context_used_hash: sha256Hex(launchContext)
     },
     authorizationCodeRules.codeIssueFields(new Date(), decision.redirectUri)
   );
@@ -1206,9 +1240,16 @@ WebApp.handlers.post("/oauth/token", async (req, res) => {
             issuing_grant: 'client_credentials'  // only this grant's tokens keep system/ scopes
           },
           // A token from this new grant must not inherit an earlier
-          // revocation left on the record (the same record holds a user's
-          // authorization of this client, which My Profile can revoke).
-          Object.fromEntries(authorizationCodeRules.REVOCATION_FIELDS.map(function(field) { return [field, '']; })))
+          // revocation left on the record, and it replaces any user's
+          // authorization the record held: the patient and launch context,
+          // who granted it, its expiry and its refresh token are cleared, so
+          // a backend token is never tied to (or revocable by) the patient of
+          // an earlier launch (server/lib/authorizationOwnerRules.js).
+          Object.assign(
+            Object.fromEntries(authorizationCodeRules.REVOCATION_FIELDS.map(function(field) { return [field, '']; })),
+            Object.fromEntries(authorizationOwnerRules.USER_GRANT_CONTEXT_FIELDS.map(function(field) { return [field, '']; })),
+            storedSecrets.removalFields(['refresh_token', 'authorization_code'])
+          ))
         );
         
         await SecurityAudit.record({ event: 'token-issued', success: true, clientId: registeredClient.client_id || registeredClient._id, grant: 'client_credentials', req: req });
@@ -2403,6 +2444,9 @@ ServerMethods.define('oauth.completeWithPatient', {
     // Store user_id for ownership tracking (token revocation)
     if (context.userId) {
       updateFields.user_id = context.userId;
+      // Who created this authorization: they may see and revoke it on My
+      // Profile (server/lib/authorizationOwnerRules.js).
+      updateFields.authorized_by_user_id = context.userId;
     }
 
     // Calculate authorization expiration based on session duration (ONC g(10) 9.3.01)
@@ -2508,7 +2552,10 @@ ServerMethods.define('oauth.createEhrLaunchContext', {
       // (server/lib/authorizeRules.js).
       launch_context_created_at: new Date(),
       launch_type: 'ehr',
-      patient_id: resolvedPatientFhirId
+      patient_id: resolvedPatientFhirId,
+      // Who started this launch: they may see and revoke the resulting
+      // authorization on My Profile (server/lib/authorizationOwnerRules.js).
+      authorized_by_user_id: context.userId
     };
 
     // Encounter context for US Core 6.1.0+ compliance (context-ehr-encounter).
@@ -2630,19 +2677,22 @@ ServerMethods.define('oauth.getPatientAuthorizations', {
   aliases: ['OAuth.getPatientAuthorizations'],
   phi: true   // enumerates apps authorized against the user's patient record
 }, async function(params, context) {
-    // Get user's linked patient ID
+    // The caller's own authorizations: those for their linked patient, and
+    // those they created (server/lib/authorizationOwnerRules.js).
     const user = await Meteor.users.findOneAsync({ _id: context.userId });
     const patientId = get(user, 'patientId');
+    const ownerSelector = authorizationOwnerRules.ownerSelector({ userId: context.userId, patientId: patientId });
 
-    if (!patientId) {
-      log.debug('OAuth.getPatientAuthorizations - No linked patient for user:', { userId: context.userId });
+    if (!ownerSelector) {
+      log.debug('OAuth.getPatientAuthorizations - Caller owns no authorizations:', { userId: context.userId });
       return [];
     }
 
-    // Find all active authorizations for this patient
     const authorizations = await OAuthClients.find({
-      patient_id: patientId,
-      $or: storedSecrets.hasValueSelector('access_token').$or,
+      $and: [
+        ownerSelector,
+        { $or: storedSecrets.hasValueSelector('access_token').$or }
+      ],
       revoked_at: { $exists: false }
     }).fetchAsync();
 
@@ -2685,13 +2735,8 @@ ServerMethods.define('oauth.revokePatientAuthorization', {
 }, async function(params, context) {
     const authorizationId = params.authorizationId;
 
-    // Get user's linked patient ID
     const user = await Meteor.users.findOneAsync({ _id: context.userId });
     const patientId = get(user, 'patientId');
-
-    if (!patientId) {
-      throw new Meteor.Error('no-patient-link', 'No patient record linked to your account');
-    }
 
     // Find the authorization - use _id only (per CLAUDE.md anti-pattern guidance)
     const authorization = await OAuthClients.findOneAsync({ _id: authorizationId });
@@ -2700,9 +2745,11 @@ ServerMethods.define('oauth.revokePatientAuthorization', {
       throw new Meteor.Error('not-found', 'Authorization not found');
     }
 
-    // Verify ownership - patient_id must match
-    if (authorization.patient_id !== patientId) {
-      log.error('OAuth.revokePatientAuthorization - Ownership mismatch', { userPatientId: patientId, authPatientId: authorization.patient_id });
+    // Verify ownership: the patient the authorization is for, or the person
+    // who created it (server/lib/authorizationOwnerRules.js).
+    const ownership = authorizationOwnerRules.mayManageAuthorization(authorization, { userId: context.userId, patientId: patientId });
+    if (!ownership.allowed) {
+      log.error('OAuth.revokePatientAuthorization - Ownership mismatch', { userId: context.userId, authorizationId: authorizationId });
       throw new Meteor.Error('forbidden', 'You can only revoke your own authorizations');
     }
 
@@ -2718,10 +2765,11 @@ ServerMethods.define('oauth.revokePatientAuthorization', {
       }
     );
 
-    log.debug('OAuth.revokePatientAuthorization - Revoked auth:', { authorizationId, patientId });
+    log.debug('OAuth.revokePatientAuthorization - Revoked auth:', { authorizationId, via: ownership.via });
     await SecurityAudit.record({
       event: 'token-revoked', success: true, clientId: get(authorization, 'client_id') || authorizationId, userId: context.userId,
-      patientId: patientId, address: context.ip, description: 'Revoked by the patient'
+      patientId: authorization.patient_id, address: context.ip,
+      description: ownership.via === 'patient' ? 'Revoked by the patient' : 'Revoked by the user who authorized the app'
     });
 
     return { success: true, revoked_at: new Date() };

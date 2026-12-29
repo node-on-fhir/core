@@ -33,6 +33,8 @@ const SECRET_FIELDS = [
   'state',
   'nonce',
   'launch_context',
+  // The hash of a spent launch (server/OAuthEndpoints.js handleAuthorize).
+  'launch_context_used_hash',
   'tokens',
   'secrets',
   'used_assertion_jtis',

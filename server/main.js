@@ -206,6 +206,7 @@ import { AccountsServer } from '@accounts/server';
 import { LinksCollection } from '/imports/collections/LinksCollection';
 import { OAuthClients } from '/imports/collections/OAuthClients';
 import storedSecrets from '/server/lib/storedSecrets.js';
+import authorizationOwnerRules from '/server/lib/authorizationOwnerRules.js';
 import { ConnectedSources } from '/imports/collections/ConnectedSources';
 
 // Patient Records Connect — SMART standalone patient launch + OAuth callback.
@@ -894,17 +895,22 @@ Meteor.startup(async () => {
     const user = await Meteor.users.findOneAsync({ _id: this.userId });
     const patientId = get(user, 'patientId');
 
-    if (!patientId) {
-      log.debug('OAuthClients.forPatient - No linked patient for user', { userId: this.userId });
+    // The caller's own authorizations: those for their linked patient, and
+    // those they created (server/lib/authorizationOwnerRules.js).
+    const ownerSelector = authorizationOwnerRules.ownerSelector({ userId: this.userId, patientId: patientId });
+    if (!ownerSelector) {
+      log.debug('OAuthClients.forPatient - Caller owns no authorizations', { userId: this.userId });
       return this.ready();
     }
 
-    // Return only active authorizations for this patient
+    // Return only active authorizations
     // Exclude sensitive fields (tokens, secrets)
     return OAuthClients.find(
       {
-        patient_id: patientId,
-        $or: storedSecrets.hasValueSelector('access_token').$or,
+        $and: [
+          ownerSelector,
+          { $or: storedSecrets.hasValueSelector('access_token').$or }
+        ],
         revoked_at: { $exists: false }
       },
       {
@@ -917,6 +923,7 @@ Meteor.startup(async () => {
           requested_scope: 1,
           scope: 1,
           launch_type: 1,
+          authorized_by_user_id: 1,
           patient_id: 1
           // Explicitly exclude: access_token, refresh_token, client_secret
         }
