@@ -113,8 +113,12 @@ summary report. Refreshing it after a new test session:
    The build runs `select-inferno-report.js`, which picks the **newest
    summary by filename date** (mtime as fallback), stages it under the
    LaTeX-safe name `inferno-reports/latest-g10-summary.pdf`, and writes
-   `inferno-report-meta.tex` so the appendix prose cites the real archived
-   filenames and session date. Both staged files are gitignored.
+   `inferno-report-meta.tex` so the manual cites the real archived
+   filenames and session date. It also reads the final result and suite
+   version off the report's first page (needs `pdftotext`; without it the
+   manual says they were not read), and says whether the newest Detailed
+   edition on file is from the same session. The (g)(10) chapter and
+   Appendix F both quote these. Both staged files are gitignored.
 4. Commit the updated `.pdf`s alongside the report PDFs.
 
 Only the ~20-page summary is embedded (legibility over heft — a deliberate
