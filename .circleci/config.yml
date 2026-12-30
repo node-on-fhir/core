@@ -645,6 +645,9 @@ jobs:
           name: Bulk export writes only the types the token scope grants
           command: npm run test:bulk-export-scope
       - run:
+          name: SMART Web Messaging navigation hints stay on trusted origins
+          command: npm run test:smart-messaging-navigation
+      - run:
           name: FHIR write authorization (security sweep C-3)
           command: npm run test:write-authorization
       - run:
