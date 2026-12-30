@@ -1,96 +1,38 @@
-// packages/smart-web-messaging/client/handlers/UIHandlers.js
+// npmPackages/smart-web-messaging/client/handlers/UIHandlers.js
 
 /**
- * Security Notice:
- * This module handles navigation requests from SMART Web Messaging.
- * All URLs are validated and sanitized before navigation to prevent XSS attacks.
- * 
- * Security measures:
- * 1. URL validation - only allows safe protocols (http/https)
- * 2. Same-origin enforcement for sensitive operations
- * 3. Domain whitelisting for cross-origin navigation
- * 4. URL sanitization to remove injection attempts
- * 5. Centralized navigation through safeNavigate() function
- * 6. Security event triggering for monitoring blocked attempts
- * 
- * Configuration:
- * Trusted domains can be configured in settings:
- * settings.public.smartMessaging.trustedDomains = ['example.com', '*.trusted.org']
+ * Security notice:
+ * This module handles navigation requests from SMART Web Messaging. The url in
+ * a navigation hint comes from the embedded app and is untrusted.
+ *
+ * Every navigation goes through safeNavigate(), which asks
+ * lib/utilities/navigationTarget.js where the browser may go and navigates
+ * only to the url that rule returns:
+ *   - http(s) urls on this page's own origin;
+ *   - http(s) urls whose host is in settings.public.smartMessaging.trustedDomains
+ *     (for example ['example.com', '*.trusted.org']).
+ * Anything else is refused and reported with a
+ * smart:messaging:security:blocked event.
  */
 
 import { get } from 'lodash';
+import navigationTarget from '../../lib/utilities/navigationTarget.js';
 
-
-/**
- * Validates that a given URL is safe to be used for navigation.
- * Only allows http/https protocols and same-origin URLs.
- * @param {string} url
- * @returns {boolean}
- */
-function isSafeUrl(url) {
-  if (typeof url !== 'string' || !url) return false;
-  
-  // Allow relative paths (must start with single slash)
-  if (/^\/(?!\/)/.test(url) && !/[\s"'><`]/.test(url)) {
-    return true;
-  }
-  
-  // Allow same-origin absolute URLs
-  try {
-    const parsed = new URL(url, window.location.origin);
-    // Only allow http/https protocols
-    if (!['http:', 'https:'].includes(parsed.protocol)) {
-      return false;
-    }
-    // For same-origin navigation, allow it
-    if (parsed.origin === window.location.origin) {
-      return true;
-    }
-    // For cross-origin, only allow if explicitly whitelisted
-    return isWhitelistedDomain(parsed.hostname);
-  } catch (e) {
-    return false;
-  }
-}
+const log = (Meteor.Logger ? Meteor.Logger.for('smart-web-messaging') : console);
 
 /**
- * Check if a domain is whitelisted for navigation
- * @param {string} hostname
- * @returns {boolean}
- */
-function isWhitelistedDomain(hostname) {
-  // Get whitelist from settings or use defaults
-  const whitelist = get(Meteor, 'settings.public.smartMessaging.trustedDomains', []);
-  
-  // Add common trusted healthcare domains if needed
-  const defaultTrusted = [
-    // Add specific trusted domains here if needed
-    // 'smarthealth.cards',
-    // 'hl7.org'
-  ];
-  
-  const allTrusted = [...whitelist, ...defaultTrusted];
-  return allTrusted.some(domain => {
-    // Support wildcard subdomains (*.example.com)
-    if (domain.startsWith('*.')) {
-      const baseDomain = domain.slice(2);
-      return hostname === baseDomain || hostname.endsWith('.' + baseDomain);
-    }
-    return hostname === domain;
-  });
-}
-
-/**
- * Safe navigation wrapper that sanitizes and validates URLs
- * @param {string} url - URL to navigate to
+ * Navigate to the url of a navigation hint, if the navigation rule allows it.
+ * @param {string} url - URL from the hint (untrusted)
  * @param {string} method - Navigation method (replace, tab, history)
  * @param {string} target - Target for window.open
  * @returns {boolean} True if navigation was performed
  */
 function safeNavigate(url, method = 'replace', target = '_self') {
-  // Validate URL first
-  if (!url || !isSafeUrl(url)) {
-    console.error('Navigation blocked - unsafe URL:', url);
+  const trustedDomains = get(Meteor, 'settings.public.smartMessaging.trustedDomains', []);
+  const destination = navigationTarget.resolveNavigationTarget(url, window.location.origin, trustedDomains);
+
+  if (destination === null) {
+    log.warn('Navigation blocked: the url is not on this origin or a trusted domain', { method: method });
     $(document).trigger('smart:messaging:security:blocked', {
       type: 'unsafe_navigation',
       url: url,
@@ -98,77 +40,39 @@ function safeNavigate(url, method = 'replace', target = '_self') {
     });
     return false;
   }
-  
-  // Sanitize the URL to prevent any injection
-  let sanitizedUrl;
-  try {
-    // For relative URLs, ensure they're properly formatted
-    if (url.startsWith('/')) {
-      // Remove any potentially dangerous characters while preserving the path
-      sanitizedUrl = url.replace(/[<>"'`]/g, '');
-    } else {
-      // For absolute URLs, parse and reconstruct
-      const parsed = new URL(url, window.location.origin);
-      sanitizedUrl = parsed.href;
-    }
-  } catch (e) {
-    console.error('Failed to sanitize URL:', e);
-    return false;
-  }
-  
+
   // Perform the navigation based on method
   try {
     switch (method) {
       case 'replace':
-        // Use location.href instead of location.replace for better security
-        window.location.href = sanitizedUrl;
+        window.location.href = destination;
         break;
-        
-      case 'tab':
-        const newWindow = window.open(sanitizedUrl, target);
+
+      case 'tab': {
+        const newWindow = window.open(destination, target);
         if (newWindow && target === '_blank') {
           // Prevent window.opener attacks
           newWindow.opener = null;
         }
         break;
-        
+      }
+
       case 'history':
         if (window.history && window.history.pushState) {
-          window.history.pushState(null, '', sanitizedUrl);
+          window.history.pushState(null, '', destination);
           $(window).trigger('popstate');
         }
         break;
-        
+
       default:
-        console.error('Unknown navigation method:', method);
+        log.error('Unknown navigation method', { method: method });
         return false;
     }
-    
-    // Log successful navigation for audit
-    console.log('Navigation performed:', { url: sanitizedUrl, method: method });
-    return true;
-  } catch (e) {
-    console.error('Navigation failed:', e);
-    return false;
-  }
-}
 
-/**
- * Check if a candidate URL is strictly same-origin relative to the current page.
- * Only allows a single leading slash and no full domain or scheme.
- * @param {string} url 
- * @returns {boolean}
- */
-function isSameOriginUrl(url) {
-  if (typeof url !== 'string') return false;
-  try {
-    // New URL with base = current location
-    const resolved = new URL(url, window.location.origin);
-    // Only allow URLs whose origin exactly matches, and path starts with a single /
-    return resolved.origin === window.location.origin &&
-           /^\/(?!\/)/.test(url) && // prevent // or anything but single / at front
-           !/[\s"'><`]/.test(url);  // extra defense
-  } catch (e) {
+    log.info('Navigation performed', { method: method });
+    return true;
+  } catch (error) {
+    log.error('Navigation failed', { method: method, message: error.message });
     return false;
   }
 }

@@ -77,6 +77,7 @@
     "test:communication-access": "node --test tests/unit/server/lib/communicationAccessRules.test.mjs",
     "test:client-access": "node --test tests/unit/server/lib/clientAccessRules.test.mjs",
     "test:bulk-export-scope": "node --test tests/unit/server/lib/bulkExportScopeRules.test.mjs",
+    "test:smart-messaging-navigation": "node --test tests/unit/npmPackages/smart-web-messaging/lib/utilities/navigationTarget.test.mjs",
     "test:write-authorization": "node --test tests/unit/server/lib/writeAuthorization.test.mjs",
     "test:patient-link-rules": "node --test tests/unit/server/lib/patientLinkRules.test.mjs",
     "test:publication-rules": "node --test tests/unit/server/lib/publicationRules.test.mjs",
