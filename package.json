@@ -211,7 +211,7 @@
     "meteor-node-stubs": "1.2.32",
     "moment": "^2.31.0",
     "mongo-query": "^0.5.7",
-    "mongoose": "^8.24.10",
+    "mongoose": "^8.24.14",
     "ndjson-parse": "^1.0.4",
     "node-forge": "^1.5.0",
     "papaparse": "^5.7.2",
