@@ -642,6 +642,9 @@ jobs:
           name: Unverified OAuth client rules (security sweep C-4)
           command: npm run test:client-access
       - run:
+          name: Bulk export writes only the types the token scope grants
+          command: npm run test:bulk-export-scope
+      - run:
           name: FHIR write authorization (security sweep C-3)
           command: npm run test:write-authorization
       - run:
