@@ -44,6 +44,9 @@ import patientSetFanOut from '../imports/lib/patientSetFanOut.js';
 // Outbound schema validation (strict-out) for the bulkExport egress channel
 import { validateOutbound } from '/server/lib/OutboundValidation';
 
+// Which resource types a token's system/ scopes let a Group/$export write
+import bulkExportScopeRules from '/server/lib/bulkExportScopeRules.js';
+
 // =============================================================================
 // Collections
 // =============================================================================
@@ -922,14 +925,36 @@ async function processExportJob(jobId) {
       resourceTypes = _type.split(',').filter(t => PATIENT_COMPARTMENT_RESOURCES[t] || t === 'Patient');
     }
 
+    // Only the types the token's system/ scopes grant are written, whatever
+    // else the group's patients have on file (server/lib/bulkExportScopeRules.js).
+    const requestedTypes = resourceTypes;
+    resourceTypes = bulkExportScopeRules.typesGrantedBySystemScope(job.scope, requestedTypes);
+    const patientTypeGranted = bulkExportScopeRules.typesGrantedBySystemScope(job.scope, ['Patient']).length === 1;
+    const withheldTypes = requestedTypes.filter(function(type) { return !resourceTypes.includes(type); });
+    if (withheldTypes.length > 0) {
+      log.info('Bulk export leaves out resource types the token scope does not grant', { jobId: jobId, withheldTypes: withheldTypes });
+    } else {
+      log.debug('Bulk export token scope grants every requested resource type', { jobId: jobId });
+    }
+
     // Fetch patient resources
-    const patients = await fetchPatients(patientIds, _since);
+    let patients = [];
+    if (patientTypeGranted) {
+      patients = await fetchPatients(patientIds, _since);
+    } else {
+      log.info('Bulk export leaves out Patient resources; the token scope does not grant them', { jobId: jobId });
+    }
 
     // Fetch patient compartment resources
     const patientResources = await fetchPatientCompartmentResources(patientIds, resourceTypes, _since);
 
-    // Collect referenced resources
-    const referencedResources = await collectReferencedResources(patientResources);
+    // Collect referenced resources, keeping the types the scope grants
+    const allReferencedResources = await collectReferencedResources(patientResources);
+    const grantedReferencedTypes = bulkExportScopeRules.typesGrantedBySystemScope(job.scope, Object.keys(allReferencedResources));
+    const referencedResources = {};
+    grantedReferencedTypes.forEach(function(type) {
+      referencedResources[type] = allReferencedResources[type];
+    });
 
     // Generate NDJSON files
     const output = [];
@@ -1134,6 +1159,9 @@ async function handleGroupExport(req, res) {
       _since: _since,
       _outputFormat: _outputFormat
     },
+    // The scope of the token that started the export: the job writes only the
+    // resource types it grants (server/lib/bulkExportScopeRules.js).
+    scope: get(authorizationContext, 'scope', ''),
     requestTime: new Date().toISOString(),
     clientId: get(authorizationContext, 'clientId'),
     requireAccessToken: true,
