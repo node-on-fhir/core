@@ -132,8 +132,6 @@ These files still register methods through `Meteor.methods(` and not through the
 - `imports/accounts/server/dev-autologin.js`
 - `imports/accounts/server/methods.js`
 - `imports/accounts/server/startup.js`
-- `imports/accounts/server/test-methods.js`
-- `imports/lib/ServerMethods.js`
 - `imports/startup/server/middleware-anonymous.js`
 - `imports/startup/server/middleware-mobile.js`
 - `npmPackages/accounts-management/server/methods.js`

@@ -1,6 +1,8 @@
 // cookbook/tests/harvestSettingsFsh.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { parseFshElements } from '../scripts/harvestSettingsFsh.mjs';
 
 const SAMPLE = [
@@ -56,4 +58,15 @@ test('deprecated is read from the description and inherited by children', functi
   assert.equal(byPath['public.modules.data'].deprecated, true);
   assert.equal(byPath['public.theme'].deprecated, false);
   assert.equal(byPath['public.defaults.route'].description, '');
+});
+
+test('the committed seed has the harvested counts, unique and sorted paths', function() {
+  const seed = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../reference/seeds/settingsFshSeed.json', import.meta.url)), 'utf8'));
+  const elements = seed.elements;
+  assert.equal(elements.length, 219);
+  assert.equal(elements.filter(function(e) { return e.description && e.description.length > 0; }).length, 105);
+  assert.equal(elements.filter(function(e) { return e.deprecated === true; }).length, 22);
+  const paths = elements.map(function(e) { return e.path; });
+  assert.equal(new Set(paths).size, paths.length);
+  assert.deepEqual(paths.slice().sort(), paths);
 });

@@ -1,7 +1,7 @@
 // cookbook/tests/openRpcSnapshot.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PUBLIC_TITLE, isInternal, normalizeDocument, serialize, diffDocuments, countGaps, checkRatchet } from '../scripts/openRpcSnapshot.mjs';
+import { PUBLIC_TITLE, isInternal, normalizeDocument, serialize, diffDocuments, countGaps, checkRatchet, fetchLiveDocument, assessReplacement } from '../scripts/openRpcSnapshot.mjs';
 
 function method(name, extra) {
   return Object.assign({
@@ -95,4 +95,60 @@ test('checkRatchet holds only the counts the baseline names', function() {
   const partial = { _readme: 'text', untypedParams: 10 };
   const verdict = checkRatchet(partial, { methods: 30, untypedParams: 10, missingResult: 999, undeclaredAccess: 999 });
   assert.deepEqual(verdict, { failures: [], improvements: [] });
+});
+
+test('checkRatchet: a baseline key the tool does not produce is a failure, not a pass', function() {
+  const missing = checkRatchet({ untypedParams: 3, misspeled: 2 }, { untypedParams: 3 });
+  assert.equal(missing.failures.length, 1);
+  assert.match(missing.failures[0], /misspeled/);
+  assert.match(missing.failures[0], /does not produce/);
+  const nan = checkRatchet({ methods: 1 }, { methods: NaN });
+  assert.equal(nan.failures.length, 1);
+  assert.match(nan.failures[0], /methods/);
+});
+
+function fakeFetch(response) {
+  return async function() { return response; };
+}
+
+test('fetchLiveDocument: a network failure names the server', async function() {
+  const failing = async function() { throw new Error('connect ECONNREFUSED'); };
+  await assert.rejects(fetchLiveDocument('http://localhost:3999', failing), /http:\/\/localhost:3999/);
+});
+
+test('fetchLiveDocument: a non-OK status names the status and the URL', async function() {
+  const bad = fakeFetch({ ok: false, status: 502, json: async function() { return {}; } });
+  await assert.rejects(fetchLiveDocument('http://h:1', bad), function(error) {
+    return /502/.test(error.message) && /http:\/\/h:1/.test(error.message);
+  });
+});
+
+test('fetchLiveDocument: a body that is not JSON is reported with the URL', async function() {
+  const html = fakeFetch({ ok: true, status: 200, json: async function() { throw new SyntaxError('Unexpected token <'); } });
+  await assert.rejects(fetchLiveDocument('http://h:1', html), function(error) {
+    return /not JSON/.test(error.message) && /http:\/\/h:1/.test(error.message);
+  });
+});
+
+test('fetchLiveDocument: returns the result when the response is good', async function() {
+  const good = fakeFetch({ ok: true, status: 200, json: async function() { return { result: { methods: [] } }; } });
+  assert.deepEqual(await fetchLiveDocument('http://h:1', good), { methods: [] });
+});
+
+test('assessReplacement: empty is never allowed, even forced', function() {
+  assert.equal(assessReplacement(493, 0, false).ok, false);
+  assert.equal(assessReplacement(493, 0, true).ok, false);
+  assert.equal(assessReplacement(0, 0, true).ok, false);
+  assert.equal(typeof assessReplacement(493, 0, false).reason, 'string');
+});
+
+test('assessReplacement: a drop below half needs force', function() {
+  assert.equal(assessReplacement(100, 49, false).ok, false);
+  assert.equal(assessReplacement(100, 49, true).ok, true);
+  assert.equal(assessReplacement(100, 50, false).ok, true);
+});
+
+test('assessReplacement: a first snapshot is fine', function() {
+  assert.equal(assessReplacement(0, 5, false).ok, true);
+  assert.equal(assessReplacement(493, 500, false).ok, true);
 });

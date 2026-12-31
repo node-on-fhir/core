@@ -8,12 +8,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PUBLIC_TITLE, isInternal, countGaps, checkRatchet, normalizeDocument, serialize } from '../scripts/openRpcSnapshot.mjs';
-import { renderAll, listLegacyMethodFiles } from '../scripts/renderRpcReference.mjs';
+import { renderAll, filterLegacyMethodFiles } from '../scripts/renderRpcReference.mjs';
 import { findPrivateIdentifiers } from '../scripts/publicSurface.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const snapshotText = fs.readFileSync(path.join(repoRoot, 'cookbook', 'reference', 'openrpc.json'), 'utf8');
 const snapshot = JSON.parse(snapshotText);
+const legacy = JSON.parse(fs.readFileSync(path.join(repoRoot, 'cookbook', 'reference', 'legacyMethodFiles.json'), 'utf8'));
 const pagesDir = path.join(repoRoot, 'cookbook', 'reference', 'rpc');
 
 test('snapshot carries the public product title', function() {
@@ -44,10 +45,15 @@ test('ratchet: undocumented counts may only go down', function() {
 });
 
 test('rendered pages match the snapshot', function() {
-  const expected = renderAll(snapshot, listLegacyMethodFiles(repoRoot));
+  const expected = renderAll(snapshot, legacy.files);
   const actualFiles = fs.readdirSync(pagesDir).filter(function(file) { return file.slice(-3) === '.md'; }).sort();
   assert.deepEqual(actualFiles, Object.keys(expected).sort(), 'page list differs: run npm --prefix cookbook run rpc:render');
   actualFiles.forEach(function(file) {
     assert.equal(fs.readFileSync(path.join(pagesDir, file), 'utf8'), expected[file], file + ' is stale: run npm --prefix cookbook run rpc:render');
   });
+});
+
+test('legacy method list is sorted, and holds none of the excluded files', function() {
+  assert.deepEqual(legacy.files, legacy.files.slice().sort());
+  assert.deepEqual(filterLegacyMethodFiles(legacy.files), legacy.files);
 });

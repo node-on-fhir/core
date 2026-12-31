@@ -129,7 +129,7 @@ POST a signed UDAP software statement to a remote registration endpoint
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `url` | string | yes |  |
-| `data` |  | no |  |
+| `data` | any | no |  |
 
 The result is not described yet.
 

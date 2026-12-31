@@ -15,7 +15,7 @@ Assign a patient to a bed, opening an inpatient Encounter
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `bedId` | string | yes |  |
-| `patientId` |  | yes |  |
+| `patientId` | any | yes |  |
 | `additionalInfo` | object | no |  |
 
 The result is not described yet.

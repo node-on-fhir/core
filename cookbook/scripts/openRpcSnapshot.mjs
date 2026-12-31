@@ -7,6 +7,11 @@
 //   RPC_BASE_URL=http://localhost:3100 node cookbook/scripts/openRpcSnapshot.mjs check
 //   node cookbook/scripts/openRpcSnapshot.mjs import docs/openrpc.json
 //
+// Exit codes: 0 success; 1 the snapshot is out of date (check), or a write or
+// import was refused; 2 usage; 3 the live document could not be fetched.
+// `write` and `import` refuse an empty method list, and a list under half the
+// size of the existing snapshot unless --force is among the arguments.
+//
 // `import` normalizes an OpenRPC file already on disk, for when no server is
 // booted. It reads the file and never changes it.
 //
@@ -76,7 +81,9 @@ export function checkRatchet(baseline, counts) {
   const failures = [];
   const improvements = [];
   Object.keys(baseline).filter(function(key) { return typeof baseline[key] === 'number'; }).forEach(function(key) {
-    if (counts[key] > baseline[key]) {
+    if (!Number.isFinite(counts[key])) {
+      failures.push(key + ' is in the baseline but the tool does not produce a count by that name: fix the key in cookbook/reference/openrpc-ratchet.json');
+    } else if (counts[key] > baseline[key]) {
       failures.push(key + ' rose from ' + baseline[key] + ' to ' + counts[key] + ': describe the new methods instead of raising the baseline');
     } else if (counts[key] < baseline[key]) {
       improvements.push(key + ' fell from ' + baseline[key] + ' to ' + counts[key] + ': lower it in cookbook/reference/openrpc-ratchet.json');
@@ -85,44 +92,95 @@ export function checkRatchet(baseline, counts) {
   return { failures: failures, improvements: improvements };
 }
 
-export async function fetchLiveDocument(baseUrl) {
-  const response = await fetch(baseUrl + '/api/rpc', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'rpc.discover', params: {} }),
-    signal: AbortSignal.timeout(30000)
-  });
-  const body = await response.json();
-  if (body.error) { throw new Error('rpc.discover failed: ' + body.error.code + ' ' + body.error.message); }
-  if (!body.result || !Array.isArray(body.result.methods)) { throw new Error('rpc.discover returned no methods array'); }
+export class LiveFetchError extends Error {}
+
+export async function fetchLiveDocument(baseUrl, fetchImpl) {
+  const doFetch = fetchImpl || fetch;
+  const url = baseUrl + '/api/rpc';
+  let response;
+  try {
+    response = await doFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'rpc.discover', params: {} }),
+      signal: AbortSignal.timeout(30000)
+    });
+  } catch (error) {
+    throw new LiveFetchError('could not reach ' + baseUrl + ': ' + error.message);
+  }
+  if (!response.ok) { throw new LiveFetchError(url + ' answered HTTP ' + response.status); }
+  let body;
+  try {
+    body = await response.json();
+  } catch (error) {
+    throw new LiveFetchError('the response from ' + url + ' is not JSON: ' + error.message);
+  }
+  if (body.error) { throw new LiveFetchError('rpc.discover failed at ' + url + ': ' + body.error.code + ' ' + body.error.message); }
+  if (!body.result || !Array.isArray(body.result.methods)) { throw new LiveFetchError('rpc.discover at ' + url + ' returned no methods array'); }
   return body.result;
+}
+
+// Whether a freshly built snapshot may replace the committed one.
+export function assessReplacement(existingCount, newCount, force) {
+  if (newCount === 0) {
+    return { ok: false, reason: 'the new method list is empty; refusing to overwrite the snapshot (--force does not override this)' };
+  }
+  if (existingCount > 0 && newCount * 2 < existingCount && !force) {
+    return { ok: false, reason: 'the new method list has ' + newCount + ' methods against ' + existingCount + ' in the snapshot (under half); pass --force if that is intended' };
+  }
+  return { ok: true, reason: '' };
+}
+
+function existingMethodCount(snapshotPath) {
+  if (!fs.existsSync(snapshotPath)) { return 0; }
+  return (JSON.parse(fs.readFileSync(snapshotPath, 'utf8')).methods || []).length;
+}
+
+function writeSnapshot(snapshotPath, doc, force) {
+  const verdict = assessReplacement(existingMethodCount(snapshotPath), doc.methods.length, force);
+  if (!verdict.ok) {
+    console.error('not written: ' + verdict.reason);
+    process.exit(1);
+  }
+  fs.mkdirSync(path.dirname(snapshotPath), { recursive: true });
+  fs.writeFileSync(snapshotPath, serialize(doc));
 }
 
 async function main() {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const snapshotPath = path.join(repoRoot, 'cookbook', 'reference', 'openrpc.json');
   const baseUrl = process.env.RPC_BASE_URL || 'http://localhost:3000';
-  const command = process.argv[2];
+  const force = process.argv.slice(2).indexOf('--force') !== -1;
+  const args = process.argv.slice(2).filter(function(arg) { return arg !== '--force'; });
+  const command = args[0];
   if (command !== 'write' && command !== 'check' && command !== 'import') {
-    console.error('usage: node cookbook/scripts/openRpcSnapshot.mjs write|check|import <file>');
+    console.error('usage: node cookbook/scripts/openRpcSnapshot.mjs write|check|import <file> [--force]');
     process.exit(2);
   }
   if (command === 'import') {
-    if (!process.argv[3]) {
-      console.error('usage: node cookbook/scripts/openRpcSnapshot.mjs import <file>');
+    if (!args[1]) {
+      console.error('usage: node cookbook/scripts/openRpcSnapshot.mjs import <file> [--force]');
       process.exit(2);
     }
-    const imported = normalizeDocument(JSON.parse(fs.readFileSync(path.resolve(repoRoot, process.argv[3]), 'utf8')));
-    fs.mkdirSync(path.dirname(snapshotPath), { recursive: true });
-    fs.writeFileSync(snapshotPath, serialize(imported));
-    console.log('wrote cookbook/reference/openrpc.json from ' + process.argv[3], countGaps(imported));
+    const imported = normalizeDocument(JSON.parse(fs.readFileSync(path.resolve(repoRoot, args[1]), 'utf8')));
+    writeSnapshot(snapshotPath, imported, force);
+    console.log('wrote cookbook/reference/openrpc.json from ' + args[1], countGaps(imported));
     return;
   }
-  const live = normalizeDocument(await fetchLiveDocument(baseUrl));
+  let fetched;
+  try {
+    fetched = await fetchLiveDocument(baseUrl);
+  } catch (error) {
+    if (error instanceof LiveFetchError) {
+      console.error(error.message);
+      process.exit(3);
+    }
+    throw error;
+  }
+  const live = normalizeDocument(fetched);
   const counts = countGaps(live);
   if (command === 'write') {
-    fs.mkdirSync(path.dirname(snapshotPath), { recursive: true });
-    fs.writeFileSync(snapshotPath, serialize(live));
+    writeSnapshot(snapshotPath, live, force);
     console.log('wrote cookbook/reference/openrpc.json from ' + baseUrl, counts);
     return;
   }

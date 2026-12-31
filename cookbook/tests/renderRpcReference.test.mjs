@@ -1,7 +1,7 @@
 // cookbook/tests/renderRpcReference.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderAll, accessLabel } from '../scripts/renderRpcReference.mjs';
+import { renderAll, accessLabel, filterLegacyMethodFiles, EXCLUDED_LEGACY_FILES } from '../scripts/renderRpcReference.mjs';
 
 const DOC = {
   openrpc: '1.3.2',
@@ -76,4 +76,20 @@ test('the index lists namespaces, totals, caveats and legacy files', function() 
 
 test('rendering is deterministic', function() {
   assert.deepEqual(renderAll(DOC, ['a.js']), renderAll(DOC, ['a.js']));
+});
+
+test('filterLegacyMethodFiles drops the registry bridge and the test fixtures', function() {
+  const kept = filterLegacyMethodFiles(['imports/api/a.js', 'imports/lib/ServerMethods.js', 'imports/accounts/server/test-methods.js', 'server/b.js']);
+  assert.deepEqual(kept, ['imports/api/a.js', 'server/b.js']);
+  Object.keys(EXCLUDED_LEGACY_FILES).forEach(function(file) {
+    assert.ok(EXCLUDED_LEGACY_FILES[file].length > 0, file + ' needs a reason');
+  });
+});
+
+test('a schema with no type and no enum renders as any', function() {
+  const doc = { openrpc: '1.3.2', info: { title: 'T', version: '1' }, methods: [{
+    name: 'x.open', params: [{ name: 'params', schema: { type: 'object', properties: { blob: { description: 'anything' } } } }],
+    result: { name: 'result', schema: {} }
+  }] };
+  assert.match(renderAll(doc, [])['x.md'], /\| `blob` \| any \| no \| anything \|/);
 });

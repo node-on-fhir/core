@@ -18,7 +18,7 @@ Report a client-side error to the server error log
 | `stack` | string | no |  |
 | `url` | string | no |  |
 | `userAgent` | string | no |  |
-| `timestamp` |  | yes |  |
+| `timestamp` | any | yes |  |
 | `metadata` | object | no |  |
 
 The result is not described yet.

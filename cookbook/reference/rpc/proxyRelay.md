@@ -16,7 +16,7 @@ Relay a POST request with the supplied headers and payload to a remote server (g
 |---|---|---|---|
 | `sendToServerUrl` | string | yes |  |
 | `sendToServerHeaders` | object or null | no |  |
-| `sendToServerPayload` |  | no |  |
+| `sendToServerPayload` | any | no |  |
 
 The result is not described yet.
 
@@ -32,6 +32,6 @@ Relay a PUT request with the supplied headers and payload to a remote server (ga
 |---|---|---|---|
 | `sendToServerUrl` | string | yes |  |
 | `sendToServerHeaders` | object or null | no |  |
-| `sendToServerPayload` |  | no |  |
+| `sendToServerPayload` | any | no |  |
 
 The result is not described yet.
