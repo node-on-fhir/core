@@ -183,3 +183,65 @@ test('duplicate workflow NAME still warns and skips the whole registration', fun
   assert.equal(WorkflowRegistry.getComponent('AboutPage'), BrandAboutPage);
   assert.ok(warns.some(w => w.includes('already registered')));
 });
+
+// ------------------------------------------------------------ profile steps
+
+test('profileSteps are registered with defaults filled in', function(t) {
+  withSilencedConsole(t);
+  const isDone = function() { return true; };
+  WorkflowRegistry.registerWorkflow({
+    name: 'licensing',
+    profileSteps: [{ id: 'license', label: 'Confirm license', isDone: isDone, weight: 10, after: 'account', to: '/licensing' }]
+  });
+  assert.deepEqual(WorkflowRegistry.getProfileSteps(), [
+    { id: 'license', label: 'Confirm license', isDone: isDone, weight: 10, after: 'account', to: '/licensing', workflowName: 'licensing' }
+  ]);
+
+  WorkflowRegistry.clear();
+  WorkflowRegistry.registerWorkflow({ name: 'bare', profileSteps: [{ id: 'bare', label: 'Bare step', isDone: isDone, weight: -5 }] });
+  const bare = WorkflowRegistry.getProfileSteps()[0];
+  assert.equal(bare.weight, 0);
+  assert.equal(bare.after, null);
+  assert.equal(bare.to, null);
+});
+
+test('a malformed profile step, or one whose id is taken, is ignored', function(t) {
+  withSilencedConsole(t);
+  const isDone = function() { return false; };
+  WorkflowRegistry.registerWorkflow({
+    name: 'first',
+    profileSteps: [
+      null,
+      { label: 'No id', isDone: isDone },
+      { id: 'no-label', isDone: isDone },
+      { id: 'no-check', label: 'No isDone' },
+      { id: 'kept', label: 'Kept', isDone: isDone }
+    ]
+  });
+  WorkflowRegistry.registerWorkflow({ name: 'second', profileSteps: [{ id: 'kept', label: 'Duplicate', isDone: isDone }] });
+  const steps = WorkflowRegistry.getProfileSteps();
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].label, 'Kept');
+  assert.equal(steps[0].workflowName, 'first');
+});
+
+test('getProfileSteps returns a copy, and clear() empties the list', function(t) {
+  withSilencedConsole(t);
+  WorkflowRegistry.registerWorkflow({ name: 'one', profileSteps: [{ id: 'a', label: 'A', isDone: function() { return true; } }] });
+  WorkflowRegistry.getProfileSteps().push({ id: 'intruder' });
+  assert.equal(WorkflowRegistry.getProfileSteps().length, 1);
+  WorkflowRegistry.clear();
+  assert.deepEqual(WorkflowRegistry.getProfileSteps(), []);
+});
+
+// ------------------------------------------------------- LicenseGuard slot
+
+test('LicenseGuard is a known slot with no core default', function(t) {
+  const { warns } = withSilencedConsole(t);
+  assert.equal(WorkflowRegistry.getComponent('LicenseGuard'), null);
+
+  function Guard() { return null; }
+  WorkflowRegistry.registerWorkflow({ name: 'licensing', components: { LicenseGuard: Guard } });
+  assert.equal(WorkflowRegistry.getComponent('LicenseGuard'), Guard);
+  assert.equal(warns.filter(function(line) { return /LicenseGuard/.test(line); }).length, 0);
+});

@@ -16,7 +16,9 @@ const CANONICAL_COMPONENT_KEYS = [
   'WelcomePage', 'NotFoundPage', 'NoAuthorizationPage', 'NoSelectedPatientPage',
   'NoDataPage', 'ErrorPage', 'LoadingPage',
   'PatientChartPage',
-  'Sidebar', 'Header', 'ProminentHeader', 'Footer'
+  'Sidebar', 'Header', 'ProminentHeader', 'Footer',
+  // Wraps every route when registered; see extensions/API.md § Route license guard.
+  'LicenseGuard'
 ];
 
 // Deprecated top-level default-export keys, mapped into the components map.
@@ -55,6 +57,7 @@ const WorkflowRegistry = {
   serverConfigsByWorkflow: [],
   // [{ id, label, component, order, workflowName }] — cards packages add to /my-profile
   profileCards: [],
+  profileSteps: [],
   notFoundPage: null,
   welcomeComponent: null,
   noPatientSelectedPage: null,
@@ -138,6 +141,33 @@ const WorkflowRegistry = {
         });
       });
       log.info('Registered profile cards', { count: workflow.profileCards.length, workflow: workflowName });
+    }
+
+    // Steps a package contributes to the /my-profile checklist:
+    //   profileSteps: [{ id, label, isDone(user), weight?, after?, to? }]
+    // `after` names the step id it follows (a core step or another
+    // contributed one); `to` makes the row a link.
+    if (workflow.profileSteps && Array.isArray(workflow.profileSteps)) {
+      workflow.profileSteps.forEach((step) => {
+        if (!step || !step.id || !step.label || typeof step.isDone !== 'function') {
+          log.warn('Ignoring a malformed profile step (needs id, label and isDone)', { workflow: workflowName });
+          return;
+        }
+        if (this.profileSteps.some((existing) => existing.id === step.id)) {
+          log.warn('Ignoring a profile step whose id is already registered', { id: step.id, workflow: workflowName });
+          return;
+        }
+        this.profileSteps.push({
+          id: step.id,
+          label: step.label,
+          isDone: step.isDone,
+          weight: typeof step.weight === 'number' && step.weight > 0 ? step.weight : 0,
+          after: typeof step.after === 'string' ? step.after : null,
+          to: typeof step.to === 'string' ? step.to : null,
+          workflowName: workflowName
+        });
+      });
+      log.info('Registered profile steps', { count: workflow.profileSteps.length, workflow: workflowName });
     }
 
     if (workflow.components && typeof workflow.components === 'object') {
@@ -342,6 +372,15 @@ const WorkflowRegistry = {
   },
 
   /**
+   * Get the steps packages contribute to the /my-profile checklist, in
+   * registration order
+   * @returns {Array} Array of { id, label, isDone, weight, after, to, workflowName }
+   */
+  getProfileSteps() {
+    return [...this.profileSteps];
+  },
+
+  /**
    * Get custom 404 page element if registered by a workflow
    * @deprecated Use getComponent('NotFoundPage') — kept for the legacy
    *   `notFoundPage` default-export key.
@@ -394,6 +433,7 @@ const WorkflowRegistry = {
     this.serverConfigs = [];
     this.serverConfigsByWorkflow = [];
     this.profileCards = [];
+    this.profileSteps = [];
     this.notFoundPage = null;
     this.welcomeComponent = null;
     this.noPatientSelectedPage = null;

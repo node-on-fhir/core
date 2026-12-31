@@ -39,6 +39,7 @@
     "test:logger": "node --test imports/lib/Logger.test.mjs",
     "test:workflow-navigation": "node --test imports/lib/WorkflowNavigation.test.mjs",
     "test:workflow-registry": "node --experimental-detect-module --test imports/lib/WorkflowRegistry.test.mjs",
+    "test:profile-completion": "node --experimental-detect-module --test tests/unit/imports/ui/profile/completionModel.test.mjs",
     "test:session-key-groups": "node --experimental-detect-module --test tests/unit/imports/lib/sessionKeyGroups.test.mjs",
     "test:background-value": "node --experimental-detect-module --test tests/unit/imports/ui/theme/backgroundValue.test.mjs",
     "test:ambiance-analysis": "node --experimental-detect-module --test tests/unit/imports/ui/theme/ambianceAnalysis.test.mjs",

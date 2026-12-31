@@ -1936,6 +1936,9 @@ function StyledMainRouter(props){
   const NotFoundComponent = useOverridableComponent('NotFoundPage', NotFoundPage);
   const ErrorPageComponent = useOverridableComponent('ErrorPage', ErrorPage);
   const LoadingComponent = useOverridableComponent('LoadingPage', LoadingPage);
+  // Optional route guard supplied by a licensing package (LicenseGuard slot).
+  // Core has no default: with nothing registered, routes are not wrapped.
+  const LicenseGuardComponent = useOverridableComponent('LicenseGuard', null);
 
   // Track if prominent header is shown
   const showProminentHeader = useTracker(function(){
@@ -2051,6 +2054,18 @@ function StyledMainRouter(props){
         }
         if (route.requirePatient) {
           element = <PatientGuard>{element}</PatientGuard>;
+        }
+        if (LicenseGuardComponent) {
+          // Every route goes through the registered guard, which passes most
+          // of them straight through. It gets the route's own `requireLicense`
+          // feature (when the route declares one) and its path, so a build can
+          // also guard a route it does not own. Inside the auth guards, so
+          // sign-in is settled first.
+          element = (
+            <LicenseGuardComponent feature={route.requireLicense || null} routePath={route.path}>
+              {element}
+            </LicenseGuardComponent>
+          );
         }
         if (route.requireAdmin) {
           // Admin or sysadmin only; covers the signed-out case itself.
