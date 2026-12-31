@@ -32,10 +32,27 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-// feed × product × currentVersion → status object for the UI. Never throws;
-// every failure mode is "no update" (an updater must never break the app it
-// is trying to update).
-export function evaluateReleaseFeed(feed, productKey, currentVersion) {
+// The download for one platform ("darwin-arm64", "win32-x64"): the feed's
+// entry for that platform when it has one, otherwise the product's general
+// downloadUrl. A feed published before a platform existed has no entry for
+// it, and a server that is not a desktop install matches none.
+export function downloadUrlForPlatform(product, platformKey) {
+  const downloads = (product && product.downloads && typeof product.downloads === 'object') ? product.downloads : {};
+  const key = typeof platformKey === 'string' ? platformKey : '';
+  const specific = (key && Object.prototype.hasOwnProperty.call(downloads, key)) ? downloads[key] : '';
+  if (typeof specific === 'string' && specific) {
+    return specific;
+  }
+  const general = product && product.downloadUrl;
+  return typeof general === 'string' ? general : '';
+}
+
+// feed × product × currentVersion (× platform) → status object for the UI.
+// platformKey is the running install's "<platform>-<arch>"; with it,
+// downloadUrl is the installer for that platform. Never throws; every failure
+// mode is "no update" (an updater must never break the app it is trying to
+// update).
+export function evaluateReleaseFeed(feed, productKey, currentVersion, platformKey) {
   const product = (feed && feed.products && feed.products[productKey]) || null;
   const latest = (product && product.latest) || '';
   const current = String(currentVersion || '');
@@ -46,7 +63,7 @@ export function evaluateReleaseFeed(feed, productKey, currentVersion) {
     latest: latest,
     released: (product && product.released) || '',
     notes: (product && product.notes) || '',
-    downloadUrl: (product && product.downloadUrl) || '',
+    downloadUrl: downloadUrlForPlatform(product, platformKey),
     downloads: (product && product.downloads) || {}
   };
 

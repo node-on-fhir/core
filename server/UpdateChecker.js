@@ -59,7 +59,9 @@ export async function runUpdateCheck(reason) {
     lastStatus = evaluateReleaseFeed(
       feed,
       get(settings, 'product', ''),
-      get(settings, 'currentVersion', '')
+      get(settings, 'currentVersion', ''),
+      // The installer for the machine this server runs on (a desktop install).
+      process.platform + '-' + process.arch
     );
     lastCheckedAt = new Date();
     lastError = null;

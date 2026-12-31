@@ -64,7 +64,7 @@ Packages live in:
 
 The workflow parser resolves packages **by name** via `node_modules` symlinks, so
 location is organizational only. Register a package in `workflows/workflows.json`
-and enable it there (`enabled: true`) or at runtime via `EXTRA_WORKFLOWS`:
+and enable it there (`enabled: true`), list it under `private.workflows` in your settings file, or name it in `EXTRA_WORKFLOWS`:
 
 ```bash
 # enable specific workflow packages for this run

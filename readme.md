@@ -98,7 +98,7 @@ by name via `node_modules` symlinks — directory is organizational only):
 | `extensions/*` | Private / user-defined — each its own git repo, **not** checked into this monorepo |
 
 Packages are registered in `workflows/workflows.json` (`enabled: true/false`), and
-can be enabled at runtime via the `EXTRA_WORKFLOWS` environment variable:
+can be enabled for a build with `private.workflows` in the settings file, or with the `EXTRA_WORKFLOWS` environment variable:
 
 ```bash
 # run with a set of workflow packages enabled

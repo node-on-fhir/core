@@ -13,11 +13,19 @@
 
 const fs = require('fs');
 const path = require('path');
+const workflowSettings = require('./workflowSettings.js');
 
 class WorkflowParserPlugin {
   constructor(options = {}) {
     this.manifestPath = options.manifestPath || path.resolve(__dirname, 'workflows.json');
     this.outputDir = options.outputDir || path.resolve(__dirname, '../imports/workflows');
+    // How the settings file's workflow list is found (workflowSettings.js).
+    // 'auto' also looks at the meteor command that started the build; the
+    // default uses only the METEOR_SETTINGS_FILE variable, which keeps tests
+    // independent of whatever shell runs them.
+    this.settingsLookup = options.settingsLookup || 'variable';
+    this.projectRoot = options.projectRoot || path.resolve(__dirname, '..');
+    this.env = options.env || process.env;
   }
 
   /**
@@ -48,37 +56,79 @@ class WorkflowParserPlugin {
     });
     console.log('[WorkflowParser] Enabled workflows:', enabledWorkflows.length);
 
-    // Check EXTRA_WORKFLOWS environment variable
-    const extraWorkflows = process.env.EXTRA_WORKFLOWS ? process.env.EXTRA_WORKFLOWS.split(',') : [];
-    extraWorkflows.forEach(pkg => {
-      const pkgName = pkg.trim();
-      if (pkgName && !enabledWorkflows.find(w => w.package === pkgName)) {
-        // Verify the package is actually installed before adding it
-        try {
-          require.resolve(pkgName);
-        } catch (e) {
-          console.warn('[WorkflowParser] EXTRA_WORKFLOWS package not installed, skipping:', pkgName);
-          return;
-        }
+    // Workflows named by the settings file (private.workflows) and by the
+    // EXTRA_WORKFLOWS variable. Both add to the manifest's enabled entries.
+    // A settings file that cannot be used, or a malformed list in it, throws.
+    const lists = workflowSettings.resolveWorkflowLists({
+      env: this.env,
+      projectRoot: this.projectRoot,
+      lookup: this.settingsLookup
+    });
+    if (lists.settingsPath) {
+      console.log('[WorkflowParser] Settings file:', lists.settingsPath,
+        lists.source === 'variable' ? '(from ' + workflowSettings.SETTINGS_FILE_VARIABLE + ')' : '(from the meteor command line)');
+      console.log('[WorkflowParser] Workflows listed in settings:', lists.settingsWorkflows.length);
+    } else if (lists.variableWorkflows.length === 0) {
+      console.warn('[WorkflowParser] No settings file found and EXTRA_WORKFLOWS is not set: only workflows enabled in the manifest will load');
+    }
 
-        // Check if package exists in manifest (for serverEntry) even if disabled.
-        // serverEntry/hooksEntry are left undefined here on purpose and resolved
-        // by the normalization pass below (manifest > package workflow.json >
-        // default). Private extensions (non-@node-on-fhir) stay OUT of the
-        // central manifest and self-declare "serverEntry" in their own
-        // workflow.json.
-        const manifestEntry = (manifest.workflows || []).find(w => w.package === pkgName);
-        enabledWorkflows.push({
-          package: pkgName,
-          entry: manifestEntry?.entry || './client.js',
-          serverEntry: manifestEntry?.serverEntry,
-          hooksEntry: manifestEntry?.hooksEntry,
-          zIndex: manifestEntry?.zIndex,
-          enabled: true,
-          settings: manifestEntry?.settings || {}
-        });
-        console.log('[WorkflowParser] Added from EXTRA_WORKFLOWS:', pkgName);
+    // Check if a package exists in the manifest (for serverEntry) even if
+    // disabled. serverEntry/hooksEntry are left undefined here on purpose and
+    // resolved by the normalization pass below (manifest > package
+    // workflow.json > default). Private extensions (non-@node-on-fhir) stay
+    // OUT of the central manifest and self-declare "serverEntry" in their own
+    // workflow.json.
+    const addWorkflow = function(pkgName) {
+      const manifestEntry = (manifest.workflows || []).find(w => w.package === pkgName);
+      enabledWorkflows.push({
+        package: pkgName,
+        entry: manifestEntry?.entry || './client.js',
+        serverEntry: manifestEntry?.serverEntry,
+        hooksEntry: manifestEntry?.hooksEntry,
+        zIndex: manifestEntry?.zIndex,
+        enabled: true,
+        settings: manifestEntry?.settings || {}
+      });
+    };
+
+    // From the settings file. A release is described by this list, so a name
+    // on it that is not installed stops the build: skipping it would ship an
+    // app that is quietly missing a package.
+    const missingFromSettings = [];
+    lists.settingsWorkflows.forEach(pkgName => {
+      if (enabledWorkflows.find(w => w.package === pkgName)) {
+        return;
       }
+      try {
+        require.resolve(pkgName);
+      } catch (e) {
+        missingFromSettings.push(pkgName);
+        return;
+      }
+      addWorkflow(pkgName);
+      console.log('[WorkflowParser] Added from settings:', pkgName);
+    });
+    if (missingFromSettings.length > 0) {
+      throw new Error(
+        '[WorkflowParser] private.workflows in ' + lists.settingsPath + ' names package(s) that are not installed: ' +
+        missingFromSettings.join(', ') + '. Install them (or clone the extension and run npm install), or remove them from the list.'
+      );
+    }
+
+    // From the EXTRA_WORKFLOWS variable. An uninstalled name here is skipped
+    // with a warning, as it always has been.
+    lists.variableWorkflows.forEach(pkgName => {
+      if (enabledWorkflows.find(w => w.package === pkgName)) {
+        return;
+      }
+      try {
+        require.resolve(pkgName);
+      } catch (e) {
+        console.warn('[WorkflowParser] EXTRA_WORKFLOWS package not installed, skipping:', pkgName);
+        return;
+      }
+      addWorkflow(pkgName);
+      console.log('[WorkflowParser] Added from EXTRA_WORKFLOWS:', pkgName);
     });
 
     // Resolve serverEntry / hooksEntry / zIndex for every workflow, with precedence:

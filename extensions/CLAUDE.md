@@ -14,7 +14,7 @@ git and licensing posture.
 | License | **UNLICENSED** + `"private": true` in package.json (blocks accidental `npm publish`) |
 | npm scope | Any (`@node-on-fhir/`, `@merkalis/`, custom) |
 | Format | Identical to all package dirs: `package.json` + `workflow.json` + `client.js` + `server.js` (see `npmPackages/CLAUDE.md`) |
-| Registration | Entry in `workflows/workflows.json` (`serverEntry: "./server"`); enabled via `EXTRA_WORKFLOWS` |
+| Registration | Entry in `workflows/workflows.json` (`serverEntry: "./server"`); enabled via `private.workflows` in the settings file or `EXTRA_WORKFLOWS` (see `npmPackages/CLAUDE.md` § Activating workflows) |
 | Workspaces | Covered by the `extensions/*` glob in root `package.json` — run `npm install` after adding a package |
 
 ## Component Override API (branding)

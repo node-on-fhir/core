@@ -103,3 +103,47 @@ test('generate() is idempotent (runs twice per build: client + server rspack)', 
   const second = fs.readFileSync(path.join(outputDir, 'loader.js'), 'utf8');
   assert.equal(first, second, 'double generate produces identical output');
 });
+
+// ------------------------------------------------- settings workflow list
+
+function settingsFile(t, dir, workflows) {
+  const file = path.join(dir, 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ private: { workflows: workflows } }));
+  return file;
+}
+
+test('a package named in the settings list that is not installed stops the build', function(t) {
+  const { dir, manifestPath, outputDir } = sandbox(t, { workflows: [] });
+  const file = settingsFile(t, dir, ['@wfparser-test/in-settings-not-installed']);
+  const plugin = new WorkflowParserPlugin({ manifestPath, outputDir, env: { METEOR_SETTINGS_FILE: file } });
+  assert.throws(function() { plugin.generate(); }, /in-settings-not-installed/);
+});
+
+test('an empty settings list changes nothing, and EXTRA_WORKFLOWS still warns and skips', function(t) {
+  const { dir, manifestPath, outputDir } = sandbox(t, { workflows: [] });
+  const file = settingsFile(t, dir, []);
+  const plugin = new WorkflowParserPlugin({
+    manifestPath, outputDir,
+    env: { METEOR_SETTINGS_FILE: file, EXTRA_WORKFLOWS: '@wfparser-test/variable-not-installed' }
+  });
+  plugin.generate(); // must not throw
+  const loader = fs.readFileSync(path.join(outputDir, 'loader.js'), 'utf8');
+  assert.doesNotMatch(loader, /variable-not-installed/);
+  assertValidEsm(t, path.join(outputDir, 'loader.js'));
+});
+
+test('a settings file named by the variable that does not exist stops the build', function(t) {
+  const { dir, manifestPath, outputDir } = sandbox(t, { workflows: [] });
+  const plugin = new WorkflowParserPlugin({
+    manifestPath, outputDir, env: { METEOR_SETTINGS_FILE: path.join(dir, 'missing.json') }
+  });
+  assert.throws(function() { plugin.generate(); }, /Could not read the settings file/);
+});
+
+test('the default lookup never inspects parent processes', function(t) {
+  const { manifestPath, outputDir } = sandbox(t, { workflows: [] });
+  const plugin = new WorkflowParserPlugin({ manifestPath, outputDir, env: {} });
+  assert.equal(plugin.settingsLookup, 'variable');
+  plugin.generate();
+  assert.ok(fs.existsSync(path.join(outputDir, 'index.js')));
+});

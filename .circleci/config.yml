@@ -485,6 +485,9 @@ jobs:
           name: Workflow parser tests (barrel/loader emitters)
           command: npm run test:workflow-parser
       - run:
+          name: Workflow settings tests (workflow list from the settings file)
+          command: npm run test:workflow-settings
+      - run:
           name: global.Collections contract audit
           command: npm run audit:collections
       # ESM-subject unit tests (imports/lib + imports/ui/theme + npmPackages,

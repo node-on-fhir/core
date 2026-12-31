@@ -49,6 +49,15 @@ This document lists all environment variables used in the Honeycomb3 FHIR framew
 | `INITIALIZE_CONSENT_ENGINE` | Removed: the access policy now loads on every start (setting it only logs a warning) | — | No | `/server/AccessPolicy.js` |
 | `PROXY_RELAY_ENABLED` | Enable proxy relay functionality | `false` | No | `/server/ProxyRelay.js` |
 
+## Build
+
+Read when the bundle is built, not when the server starts. A change needs a full restart of `meteor run`.
+
+| Variable | Description | Default | Required | Used In |
+|----------|-------------|---------|----------|---------|
+| `EXTRA_WORKFLOWS` | Comma-separated workflow packages to include in the build, added to `private.workflows` from the settings file | — | No | `/workflows/rspack.workflowParser.js` |
+| `METEOR_SETTINGS_FILE` | Path of the settings file whose `private.workflows` list the build should read. Without it the build looks for `--settings` on the `meteor` command line. A file named here that cannot be read stops the build | — | No | `/workflows/workflowSettings.js` |
+
 ## Debugging & Logging
 
 | Variable | Description | Default | Required | Used In |

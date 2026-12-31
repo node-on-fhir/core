@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { auditDesktopExtensions, scanText } = require('../../../scripts/audit-desktop-settings.js');
+const { auditDesktopExtensions, scanText, scanSettingsEnv, isSecretEnvName } = require('../../../scripts/audit-desktop-settings.js');
 
 function makeFixtureRoot() {
   const root = mkdtempSync(join(tmpdir(), 'audit-fixture-'));
@@ -76,4 +76,42 @@ test('scanText reports source label verbatim', function() {
   assert.equal(findings.length, 1);
   assert.equal(findings[0].source, 'myfile.json');
   assert.equal(findings[0].pattern, 'Slack token');
+});
+
+test('private.env may hold plain configuration', function() {
+  const root = makeFixtureRoot();
+  writeFileSync(join(root, 'extensions', 'desktop-testgame', 'settings', 'settings.test.json'),
+    JSON.stringify({ private: { workflows: ['@orbital/core'], env: { TOOL_NODE_FLAGS: '--max-old-space-size=8192', DEV_AUTO_LOGIN: 'false' } } }));
+  assert.equal(auditDesktopExtensions(root).length, 0);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('a credential-named variable in private.env is a finding, and its value is never shown', function() {
+  const root = makeFixtureRoot();
+  writeFileSync(join(root, 'extensions', 'desktop-testgame', 'settings', 'settings.test.json'),
+    JSON.stringify({ private: { env: { AZURE_CLIENT_SECRET: 'not-a-real-value-1234', TOOL_NODE_FLAGS: 'x' } } }));
+  const findings = auditDesktopExtensions(root);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].pattern, 'Credential-named variable in private.env');
+  assert.match(findings[0].preview, /AZURE_CLIENT_SECRET/);
+  assert.ok(!findings[0].preview.includes('not-a-real-value-1234'));
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('isSecretEnvName recognises credential names and leaves configuration alone', function() {
+  for (const name of ['APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'AZURE_TENANT_ID', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET',
+    'MAIL_URL', 'MONGO_URL', 'HONEYCOMB_DATA_KEY', 'GITHUB_TOKEN', 'GOOGLE_MAPS_API_KEY', 'CSC_LINK', 'db_password', 'SOME_PRIVATE_KEY']) {
+    assert.equal(isSecretEnvName(name), true, name);
+  }
+  for (const name of ['TOOL_NODE_FLAGS', 'NODE_OPTIONS', 'PORT', 'DEV_AUTO_LOGIN', 'INITIALIZE_SEARCH_PARAMETERS', 'ENABLE_SYNCED_CRON']) {
+    assert.equal(isSecretEnvName(name), false, name);
+  }
+});
+
+test('scanSettingsEnv ignores text that is not JSON and env blocks of the wrong shape', function() {
+  for (const text of ['not json', '{}', '{"private":{}}', '{"private":{"env":["AZURE_CLIENT_SECRET"]}}', '{"private":{"env":"AZURE_CLIENT_SECRET=x"}}']) {
+    const findings = [];
+    scanSettingsEnv(text, 'x', findings);
+    assert.deepEqual(findings, [], text);
+  }
 });
