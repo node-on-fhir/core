@@ -1,0 +1,1539 @@
+{
+  "source": "cookbook/legacy-ig/input/fsh/Settings.fsh (retired FHIR IG)",
+  "harvested": "2026-12-30",
+  "elements": [
+    {
+      "path": "private",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Private fields that are only available on the server.",
+      "deprecated": false
+    },
+    {
+      "path": "private.accessControl",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Access Control",
+      "deprecated": false
+    },
+    {
+      "path": "private.accessControl.enableBasicAuth",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Enable back-end services access via Basic Auth (minimal security; not recommended).",
+      "deprecated": false
+    },
+    {
+      "path": "private.accessControl.enableEhrLaunchContext",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Enable the app to be launched from an electronic health record (EHR).",
+      "deprecated": false
+    },
+    {
+      "path": "private.accessControl.enableHipaaLogging",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Enable the HIPAA Audit Log and logging on protected health information (PHI) access.",
+      "deprecated": false
+    },
+    {
+      "path": "private.accessControl.enableHttpAccessRestrictions",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Enable access-control lists on HTTP interfaces.",
+      "deprecated": false
+    },
+    {
+      "path": "private.accessControl.enableJwtBackendServices",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Enable back-end services access via JWT tokens (recommended).",
+      "deprecated": false
+    },
+    {
+      "path": "private.accessControl.enableRpcAccessRestrictions",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Enable access-control lists on Meteor methods (RPC functions).",
+      "deprecated": false
+    },
+    {
+      "path": "private.accessControl.enableUnsafeProxy",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Enable an open proxy relay service (exercise caution!).",
+      "deprecated": false
+    },
+    {
+      "path": "private.accountServerTokenSecret",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "The account server secret allows access token rotation.",
+      "deprecated": false
+    },
+    {
+      "path": "private.debug",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Synonym for DEBUG environment variable. (deprecated)",
+      "deprecated": true
+    },
+    {
+      "path": "private.defaultClinicianRole",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Default clinician user is assigned the 'healthcare practitioner' role.",
+      "deprecated": false
+    },
+    {
+      "path": "private.defaultUserRole",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Default new user is assigned the 'patient' role.",
+      "deprecated": false
+    },
+    {
+      "path": "private.enableCronAutomation",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Enables the built in timer mechanism that runs jobs on a scheduled basis.",
+      "deprecated": false
+    },
+    {
+      "path": "private.enableServerStats",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Enables whether the server should generate statistics (every 5 mins)",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "FHIR Server",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.autoGeneratePublications",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "If publication autogeneration is not enabled, modules have to specify their own publications.",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.autoGenerateSubscriptions",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "If subscription autogeneration is not enabled, modules have to specify their own subscriptions.",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.disableOauth",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Disable OAuth authorization (not the same as disabling access-control lists).",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.fhirPath",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Defaults to '/baseR4'",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.inboundQueue",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Log all inbound requests to the InboundQueue collection.",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.publicationLimit",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Defaults of 1000 records per collection get published to client",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.rest",
+      "cardinality": "0..*",
+      "fshType": "BackboneElement",
+      "description": "REST Interactions",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.rest.AuditEvent",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "HIPAA logging services",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.rest.AuditEvent.interactions",
+      "cardinality": "0..*",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.rest.AuditEvent.search",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.rest.ValueSet",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Terminology services",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.rest.ValueSet.interactions",
+      "cardinality": "0..*",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.rest.ValueSet.search",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.schemaValidation",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Validation enforces quality control and what data is allowed in/out of system",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.schemaValidation.filter",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "private.fhir.schemaValidation.validate",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "private.invitationCode",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Default invitation code for new users is ''",
+      "deprecated": false
+    },
+    {
+      "path": "private.invitationExpiry",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Default expiration date for invitation code.",
+      "deprecated": false
+    },
+    {
+      "path": "private.patientCreationOnSignupEnabled",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Create a new FHIR Patient record when the user is created.",
+      "deprecated": false
+    },
+    {
+      "path": "private.practitionerCreationOnSignupEnabled",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Create a new FHIR Practitioner record when the user is created.",
+      "deprecated": false
+    },
+    {
+      "path": "private.practitionerInvitationCode",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Default clinician invitation code for new users is ''",
+      "deprecated": false
+    },
+    {
+      "path": "private.practitionerInvitationExpiry",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Default expiration date for clinician invitation code.",
+      "deprecated": false
+    },
+    {
+      "path": "private.proxyServerEnabled",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "The FHIR Proxy service allows the server to relay requests on behalf of other systems.",
+      "deprecated": false
+    },
+    {
+      "path": "private.recordVersioningEnabled",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Record versioning determines whether a history of changes is kept.",
+      "deprecated": false
+    },
+    {
+      "path": "private.trace",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Synonym for TRACE environment variable. (deprecated)",
+      "deprecated": true
+    },
+    {
+      "path": "private.x509",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "X509 Security Infrastructure",
+      "deprecated": false
+    },
+    {
+      "path": "private.x509.privateKey",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "The x509 private key for the server.",
+      "deprecated": false
+    },
+    {
+      "path": "private.x509.publicCertPem",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "The x509 certificate for the server.",
+      "deprecated": false
+    },
+    {
+      "path": "private.x509.publicKey",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "The x509 public key for the server.",
+      "deprecated": false
+    },
+    {
+      "path": "public",
+      "cardinality": "1..1",
+      "fshType": "BackboneElement",
+      "description": "Public fields that are sent to the client",
+      "deprecated": false
+    },
+    {
+      "path": "public.capabilityStatement",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Capability Statement parameters that will show up in /metadata route",
+      "deprecated": false
+    },
+    {
+      "path": "public.capabilityStatement.resourceTypes",
+      "cardinality": "0..*",
+      "fshType": "string",
+      "description": "Array of FHIR resourceTypes that the server supports",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Default parameters",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.avatars",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.barcodes",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.cards",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "User interface cards",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.cards.height",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.cards.opacity",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.dateFormat",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.defaultPagePadding",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.disableCanvasSlide",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.disableFooter",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.disableHeader",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.displayNavbars",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.displayUserNameInHeader",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.drawerWidth",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.enablePatientOveride",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.header",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Header components",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.header.menuIcon",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.header.patientId",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.hexgridMenu",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.homePage",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.iFrameEnabled",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.iFrameUrl",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.initialScale",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.landingPage",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.modals",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Modal dialogs",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.modals.maxWidth",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.nfcOrbital",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.noData",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Content to display when no data is available",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.noData.buttonLabel",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.noData.marginTop",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.noData.noDataImagePath",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.noData.subheader",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.noData.title",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.notificationMenu",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.paginationLimit",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.prominentHeader",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Registration dialog",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration.displayEmail",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration.displayFirstAndLast",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration.displayFullLegalName",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration.displayGivenAndFamily",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration.displayInventationCode",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration.displayNickname",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration.displayPassword",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration.displayUsername",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.registration.signInWith",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.route",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.routes",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Client side user interface routes",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.routes.adminDashboard",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.routes.adminHomePage",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.routes.adminWelcomePage",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.routes.homePage",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.routes.landingPage",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.searchbarVisible",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.showPatientNameInHeader",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Sidebar parameters",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.adminHidden",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.customSettings",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Custom settings parameters",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.customSettings.icon",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.customSettings.label",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.customSettings.link",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.customWorkflow",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Custom workflow parameters",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.customWorkflow.icon",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.customWorkflow.label",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.customWorkflow.link",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.hidden",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.hiddenWorkflow",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.links",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Documentation links",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.links.documentation",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Sidebar menu items",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.About",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.ConstructionZone",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.DataExport",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.DataImport",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.Documentation",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.DynamicModules",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.FhirResources",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.HealthRecords",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.HomePage",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.Login",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.Login.availability",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.Marketing",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.Navbars",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.Privacy",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.QrScanner",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.Registration",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.SidebarWorkflows",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.TermsAndConditions",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.menuItems.Theme",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.sidebar.minibarVisible",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.subscriptionLimit",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.tableRowSize",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.unitsOfMeasure",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.defaults.viewportSafeArea",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.google",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Google Products",
+      "deprecated": false
+    },
+    {
+      "path": "public.google.analytics",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Google Analytics",
+      "deprecated": false
+    },
+    {
+      "path": "public.google.analytics.debug",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.google.analytics.trackingCode",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.healthrecords",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Health Records",
+      "deprecated": false
+    },
+    {
+      "path": "public.healthrecords.suppressEmptyChartMessage",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Interfaces",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.accountsServer",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Account Server",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.accountsServer.database",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.accountsServer.host",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.accountsServer.port",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.default",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Default FHIR Server",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.default.auth",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Channel authorization",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.default.auth.password",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.default.auth.username",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.default.channel",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Communication Channels",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.default.channel.endpoint",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.interfaces.default.status",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": false
+    },
+    {
+      "path": "public.loggingThreshold",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Logging threshold determines how much data should be logged to the browser console.",
+      "deprecated": false
+    },
+    {
+      "path": "public.modules",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Modules (deprecated)",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.app",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "App Modules (deprecated)",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.app.ChecklistManifesto",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.app.ContinuityOfCare",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.app.Videoconferencing",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.app.ZygoteAvatar",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.data",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.dermatograms",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.epic",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.fhir",
+      "cardinality": "0..*",
+      "fshType": "BackboneElement",
+      "description": "FHIR Workflows",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.fhir.<fhirResource>",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.forum",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.genome",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.healthkit",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "HealthKit",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.healthkit.importDestination",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.healthlog",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.inbound",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.outbound",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.statisticsLogging",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.modules.telemedicine",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "",
+      "deprecated": true
+    },
+    {
+      "path": "public.smartOnFhir",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "SMART on FHIR launch context parameters (for launching from a clinical EHR)",
+      "deprecated": false
+    },
+    {
+      "path": "public.smartOnFhir.autoDashboardNoDataPath",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Default URL to recommend navigating to, when no data is loaded.",
+      "deprecated": false
+    },
+    {
+      "path": "public.smartOnFhir.client_id",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Client ID",
+      "deprecated": false
+    },
+    {
+      "path": "public.smartOnFhir.fhirServiceUrl",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "FHIR server URL",
+      "deprecated": false
+    },
+    {
+      "path": "public.smartOnFhir.iss",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "ISS value",
+      "deprecated": false
+    },
+    {
+      "path": "public.smartOnFhir.redirect_uri",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Redirect URIs",
+      "deprecated": false
+    },
+    {
+      "path": "public.smartOnFhir.scope",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "OAuth scopes",
+      "deprecated": false
+    },
+    {
+      "path": "public.smartOnFhir.vendor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Vendor",
+      "deprecated": false
+    },
+    {
+      "path": "public.socialmedia",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Parameters for registering with social media",
+      "deprecated": false
+    },
+    {
+      "path": "public.socialmedia.app_id",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "App ID to register with social media platform.",
+      "deprecated": false
+    },
+    {
+      "path": "public.socialmedia.description",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Description to display on social media posts.",
+      "deprecated": false
+    },
+    {
+      "path": "public.socialmedia.image",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Image to display on social media posts.",
+      "deprecated": false
+    },
+    {
+      "path": "public.socialmedia.site_name",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Site name to display on social media posts.",
+      "deprecated": false
+    },
+    {
+      "path": "public.socialmedia.title",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Title to display on social media posts.",
+      "deprecated": false
+    },
+    {
+      "path": "public.socialmedia.type",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Type of social media post.",
+      "deprecated": false
+    },
+    {
+      "path": "public.socialmedia.url",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "URL to link to from social media posts.",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Theme",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.backgroundImagePath",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Path to default background image.",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.defaultVideo",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Path to default background video.",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.grayscaleFilter",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette",
+      "cardinality": "0..1",
+      "fshType": "BackboneElement",
+      "description": "Color palette",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.appBarColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.appBarTextColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.bodyBackground",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.canvasColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.cardColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.cardTextColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.errorColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.errorText",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.nivoTheme",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.paperColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.paperTextColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.primaryColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.primaryText",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.secondaryColor",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.palette.secondaryText",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Hex color",
+      "deprecated": false
+    },
+    {
+      "path": "public.theme.showVideoBackground",
+      "cardinality": "0..1",
+      "fshType": "boolean",
+      "description": "Video background is useful for telehealth and augmented reality apps.",
+      "deprecated": false
+    },
+    {
+      "path": "public.title",
+      "cardinality": "0..1",
+      "fshType": "string",
+      "description": "Title of the application",
+      "deprecated": false
+    }
+  ]
+}

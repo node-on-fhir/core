@@ -1,0 +1,15 @@
+{
+  "name": "nodeonfhir-cookbook",
+  "private": true,
+  "description": "NodeOnFHIR (Quantum) Cookbook: generated reference and recipes. Standalone; not a workspace of the app.",
+  "license": "SEE LICENSE IN ../LICENSE.md",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "harvest:settings": "node scripts/harvestSettingsFsh.mjs",
+    "rpc:profile": "node scripts/distributionProfile.mjs",
+    "rpc:snapshot": "node scripts/openRpcSnapshot.mjs write",
+    "rpc:import": "node scripts/openRpcSnapshot.mjs import docs/openrpc.json",
+    "rpc:check": "node scripts/openRpcSnapshot.mjs check",
+    "rpc:render": "node scripts/renderRpcReference.mjs"
+  }
+}
