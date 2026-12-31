@@ -40,7 +40,7 @@ import { notify } from '/imports/lib/notify.js';
 import WorkflowRegistry from '/imports/lib/WorkflowRegistry.js';
 
 import { buildProfileVars, PROFILE_STATIC_CSS } from '../profile/profileVars.js';
-import { computeProfileCompletion } from '../profile/completionModel.js';
+import { computeProfileCompletion, evaluateContributedSteps } from '../profile/completionModel.js';
 import { LeftRail, RightRail, ChecklistRail, LayoutToggle, StrengthRing, PROFILE_LAYOUT_KEY } from '../profile/ProfileRails.jsx';
 import PhotoUploadDialog from '../profile/PhotoUploadDialog.jsx';
 import QrIntakeDialog from '../profile/QrIntakeDialog.jsx';
@@ -581,7 +581,9 @@ function MyProfilePage(props) {
     patient: currentPatient,
     linkedRecords: externalMembers,
     devices: devicesList,
-    consents: consentsList
+    consents: consentsList,
+    // Checklist steps contributed by packages (a licensing step, for one)
+    extraSteps: evaluateContributedSteps(WorkflowRegistry.getProfileSteps(), currentUser)
   });
 
   const isClinicianish = userHasClinicianRole(currentUser);

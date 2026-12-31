@@ -150,4 +150,14 @@ function appendReturnTo(basePath, returnPath) {
   return basePath + separator + 'returnTo=' + encodeURIComponent(cleanPath);
 }
 
-module.exports = { sanitizeRouteSlug, paramPathFromSearch, resolveWorkflowExit, forwardHome, sanitizeReturnPath, appendReturnTo };
+// Where a brand-new account goes when it chooses "Begin setup" on the sign-up
+// welcome step. settings.public.accounts.firstRunRoute names an internal path
+// (a licensing or terms page that should come before the setup checklist);
+// absent or unusable, it is the setup checklist itself.
+const DEFAULT_FIRST_RUN_ROUTE = '/onramping';
+
+function resolveFirstRunRoute(settingValue) {
+  return sanitizeReturnPath(settingValue) || DEFAULT_FIRST_RUN_ROUTE;
+}
+
+module.exports = { sanitizeRouteSlug, paramPathFromSearch, resolveWorkflowExit, forwardHome, sanitizeReturnPath, appendReturnTo, resolveFirstRunRoute, DEFAULT_FIRST_RUN_ROUTE };

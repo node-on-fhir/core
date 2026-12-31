@@ -8,7 +8,7 @@ import { Box, useMediaQuery } from '@mui/material';
 import { AuthCard } from '../components/AuthCard';
 import { AuthThemeScope } from '/imports/ui/theme/AuthThemeScope.jsx';
 import WorkflowNavigation from '/imports/lib/WorkflowNavigation.js';
-const { sanitizeReturnPath, appendReturnTo } = WorkflowNavigation;
+const { sanitizeReturnPath, appendReturnTo, resolveFirstRunRoute } = WorkflowNavigation;
 
 // Card placement over the router area. ?align=left|center|right centers the card
 // horizontally (⅙ / ½ / ⅚ of the width). ?valign=top|center|bottom sets the
@@ -59,8 +59,11 @@ export function LoginPage() {
   };
 
   const handleBeginSetup = function() {
-    // The checklist carries the originally requested page through to its exit
-    navigate(appendReturnTo('/onramping', returnTo));
+    // First stop for a new account: the setup checklist, unless the deployment
+    // names an earlier page (settings.public.accounts.firstRunRoute). Either
+    // way the originally requested page is carried through to the exit.
+    const firstRunRoute = resolveFirstRunRoute(get(Meteor, 'settings.public.accounts.firstRunRoute'));
+    navigate(appendReturnTo(firstRunRoute, returnTo));
   };
 
   const handleForgotPasswordClick = function() {

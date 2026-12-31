@@ -479,6 +479,9 @@ jobs:
           name: Workflow navigation tests
           command: npm run test:workflow-navigation
       - run:
+          name: Profile checklist tests (contributed steps)
+          command: npm run test:profile-completion
+      - run:
           name: Workflow parser tests (barrel/loader emitters)
           command: npm run test:workflow-parser
       - run:

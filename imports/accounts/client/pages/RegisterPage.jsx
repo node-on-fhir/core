@@ -8,7 +8,7 @@ import { Container, Box } from '@mui/material';
 import { AuthCard } from '../components/AuthCard';
 import { AuthThemeScope } from '/imports/ui/theme/AuthThemeScope.jsx';
 import WorkflowNavigation from '/imports/lib/WorkflowNavigation.js';
-const { sanitizeReturnPath, appendReturnTo } = WorkflowNavigation;
+const { sanitizeReturnPath, appendReturnTo, resolveFirstRunRoute } = WorkflowNavigation;
 
 export function RegisterPage() {
   const navigate = useNavigate();
@@ -32,8 +32,11 @@ export function RegisterPage() {
   };
 
   const handleBeginSetup = function() {
-    // The checklist carries the originally requested page through to its exit
-    navigate(appendReturnTo('/onramping', returnTo));
+    // First stop for a new account: the setup checklist, unless the deployment
+    // names an earlier page (settings.public.accounts.firstRunRoute). Either
+    // way the originally requested page is carried through to the exit.
+    const firstRunRoute = resolveFirstRunRoute(get(Meteor, 'settings.public.accounts.firstRunRoute'));
+    navigate(appendReturnTo(firstRunRoute, returnTo));
   };
 
   const handleForgotPassword = function() {

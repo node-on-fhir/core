@@ -85,6 +85,32 @@ log a typo warning but are still stored for forward compatibility.
 | `ProminentHeader` | `imports/ui/extensible/ProminentHeader.jsx` | inside Header's Collapse when `defaults.prominentHeader` + patient selected | `{ patient, lastUpdated }` — self-tracks `Session.get('selectedPatient')` when `patient` absent. **Must stay 64px tall** (`--header-height` math assumes it) |
 | `Footer` | `imports/ui/Footer.jsx` | app chrome (full replacement) | `{ drawerIsOpen, location, history }` — a full replacement takes over footer-button rendering; the additive `footerButtons` mechanism lives in the default Footer |
 
+### Route license guard (`LicenseGuard` slot)
+
+Core has no licensing and no default for this slot. When a package registers
+`components: { LicenseGuard }`, the router wraps **every** route in it, inside
+the auth guards:
+
+```jsx
+<LicenseGuard feature={route.requireLicense || null} routePath={route.path}>
+  {page}
+</LicenseGuard>
+```
+
+- `feature` is the route's own `requireLicense` value. A package declares it
+  in `workflow.json` (`"requireLicense": "<feature>"`) and must copy the field
+  through in its `client.js` route mapper, like `requirePatient`.
+- `routePath` lets the guard act on a route it was not declared on (a build
+  that licenses a core page), by whatever table the guard's package keeps.
+- The guard must render `children` unchanged for every route it has no
+  opinion about. It runs on all of them.
+- With no `LicenseGuard` registered, routes are wrapped exactly as before and
+  `requireLicense` is ignored.
+
+The guard decides what is **displayed**. It is not access control: the server
+methods and publications behind a licensed page must refuse the work
+themselves.
+
 ### Guards vs fallback pages
 
 Guard logic is core and NOT overridable — you override the **fallback pages**

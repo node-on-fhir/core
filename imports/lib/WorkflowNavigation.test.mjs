@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import WorkflowNavigation from './WorkflowNavigation.js';
 
-const { sanitizeRouteSlug, paramPathFromSearch, resolveWorkflowExit, forwardHome, sanitizeReturnPath, appendReturnTo } = WorkflowNavigation;
+const { sanitizeRouteSlug, paramPathFromSearch, resolveWorkflowExit, forwardHome, sanitizeReturnPath, appendReturnTo, resolveFirstRunRoute, DEFAULT_FIRST_RUN_ROUTE } = WorkflowNavigation;
 
 // ---------------------------------------------------------------- sanitize
 
@@ -212,4 +212,30 @@ test('appendReturnTo round-trips through URLSearchParams decode + sanitize', fun
   const url = appendReturnTo('/signin', requested);
   const decoded = new URLSearchParams(url.split('?')[1]).get('returnTo');
   assert.equal(sanitizeReturnPath(decoded), requested);
+});
+
+// ---------------------------------------------------------- first-run route
+
+test('resolveFirstRunRoute is the setup checklist when no route is configured', function() {
+  assert.equal(DEFAULT_FIRST_RUN_ROUTE, '/onramping');
+  for (const value of [undefined, null, '', '   ', 42, {}, []]) {
+    assert.equal(resolveFirstRunRoute(value), '/onramping', String(value));
+  }
+});
+
+test('resolveFirstRunRoute uses a configured internal path', function() {
+  assert.equal(resolveFirstRunRoute('/licensing'), '/licensing');
+  assert.equal(resolveFirstRunRoute('/terms?step=1'), '/terms?step=1');
+});
+
+test('resolveFirstRunRoute refuses anything that is not an internal page', function() {
+  for (const value of ['https://evil.example/x', '//evil.example', 'licensing', '/a\\b', '/a#b', '/', '/x?next=https://evil.example']) {
+    assert.equal(resolveFirstRunRoute(value), '/onramping', value);
+  }
+});
+
+test('resolveFirstRunRoute refuses the sign-in and sign-up pages', function() {
+  for (const value of ['/signin', '/login', '/signup', '/register', '/signin?returnTo=%2Fx']) {
+    assert.equal(resolveFirstRunRoute(value), '/onramping', value);
+  }
 });

@@ -277,6 +277,7 @@ export function RightRail({ patientId, token, onPrintIdCard, onShowQr, onExport 
 
 // ── 1g checklist rail ────────────────────────────────────────────────────
 export function ChecklistRail({ completion }) {
+  const navigate = useNavigate();
   const firstUndoneId = (completion.steps.find(function(s) { return !s.done; }) || {}).id;
   return (
     <Box className="pf-rail pf-rail--right" sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -302,7 +303,23 @@ export function ChecklistRail({ completion }) {
                 : isCurrent
                   ? <ArrowForwardIcon sx={{ fontSize: 14, color: 'var(--pf-accent)' }} />
                   : <RadioButtonUncheckedIcon sx={{ fontSize: 14, color: 'var(--pf-ink-mid)' }} />}
-              {step.label}
+              {step.to && !step.done
+                ? (
+                  <Box
+                    component="button"
+                    type="button"
+                    id={'profileStep-' + step.id}
+                    onClick={function() { navigate(step.to); }}
+                    sx={{
+                      all: 'unset', cursor: 'pointer', color: 'inherit', font: 'inherit',
+                      textDecoration: 'underline', textUnderlineOffset: '2px',
+                      '&:focus-visible': { outline: '2px solid var(--pf-accent)', outlineOffset: '2px' }
+                    }}
+                  >
+                    {step.label}
+                  </Box>
+                )
+                : step.label}
             </Box>
           );
         })}
