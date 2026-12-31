@@ -8,7 +8,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, evaluateReleaseFeed } from '../../../../imports/lib/updateCheck.js';
+import { compareVersions, evaluateReleaseFeed, downloadUrlForPlatform } from '../../../../imports/lib/updateCheck.js';
 
 test('compareVersions orders semver-ish strings', () => {
   assert.equal(compareVersions('1.0.0', '0.9.9'), 1);
@@ -53,4 +53,42 @@ test('evaluateReleaseFeed degrades gracefully on bad input', () => {
   const feed = { products: { app: { latest: '2.0.0' } } };
   assert.equal(evaluateReleaseFeed(feed, 'app', '').updateAvailable, false);
   assert.equal(evaluateReleaseFeed(feed, 'app', null).updateAvailable, false);
+});
+
+const TWO_PLATFORM_FEED = {
+  products: {
+    'chronicle-desktop': {
+      latest: '1.2.0',
+      downloadUrl: 'https://downloads.example.org/Chronicle-1.2.0-arm64.dmg',
+      downloads: {
+        'darwin-arm64': 'https://downloads.example.org/Chronicle-1.2.0-arm64.dmg',
+        'win32-x64': 'https://downloads.example.org/Chronicle-1.2.0-x64.exe'
+      }
+    }
+  }
+};
+
+test('evaluateReleaseFeed offers the installer for the running platform', () => {
+  const windows = evaluateReleaseFeed(TWO_PLATFORM_FEED, 'chronicle-desktop', '1.0.0', 'win32-x64');
+  assert.equal(windows.updateAvailable, true);
+  assert.equal(windows.downloadUrl, 'https://downloads.example.org/Chronicle-1.2.0-x64.exe');
+
+  const mac = evaluateReleaseFeed(TWO_PLATFORM_FEED, 'chronicle-desktop', '1.0.0', 'darwin-arm64');
+  assert.equal(mac.downloadUrl, 'https://downloads.example.org/Chronicle-1.2.0-arm64.dmg');
+  assert.deepEqual(mac.downloads, TWO_PLATFORM_FEED.products['chronicle-desktop'].downloads);
+});
+
+test('a platform the feed does not list falls back to the general download', () => {
+  const general = 'https://downloads.example.org/Chronicle-1.2.0-arm64.dmg';
+  for (const platformKey of ['linux-x64', 'win32-arm64', '', undefined, null, 7, 'constructor', 'toString']) {
+    assert.equal(evaluateReleaseFeed(TWO_PLATFORM_FEED, 'chronicle-desktop', '1.0.0', platformKey).downloadUrl, general, String(platformKey));
+  }
+});
+
+test('downloadUrlForPlatform tolerates a feed with odd shapes', () => {
+  assert.equal(downloadUrlForPlatform(null, 'win32-x64'), '');
+  assert.equal(downloadUrlForPlatform({}, 'win32-x64'), '');
+  assert.equal(downloadUrlForPlatform({ downloads: 'nope', downloadUrl: 'https://x.example/a' }, 'win32-x64'), 'https://x.example/a');
+  assert.equal(downloadUrlForPlatform({ downloads: { 'win32-x64': 42 }, downloadUrl: 'https://x.example/a' }, 'win32-x64'), 'https://x.example/a');
+  assert.equal(downloadUrlForPlatform({ downloads: { 'win32-x64': '' }, downloadUrl: 7 }, 'win32-x64'), '');
 });

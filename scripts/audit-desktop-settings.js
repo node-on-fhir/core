@@ -38,6 +38,44 @@ function scanText(text, sourceLabel, findings) {
   });
 }
 
+// settings.private.env carries plain build and launch configuration (heap
+// size, feature switches). A variable whose NAME says it holds a credential
+// does not belong there, whatever its value looks like: the settings file
+// ships inside the installer.
+const SECRET_ENV_NAMES = [
+  /SECRET/i, /PASSWORD/i, /PASSWD/i, /TOKEN/i, /PRIVATE_?KEY/i, /API_?KEY/i, /CREDENTIAL/i,
+  /^APPLE_/i, /^AZURE_/i, /^AWS_/i, /^STRIPE_/i, /^CSC_/i,
+  /^MAIL_URL$/i, /^MONGO_URL$/i, /^HONEYCOMB_DATA_KEY$/i
+];
+
+function isSecretEnvName(name) {
+  return SECRET_ENV_NAMES.some(function(pattern) { return pattern.test(String(name)); });
+}
+
+// Findings for credential-named variables in a settings file's private.env.
+// A file that is not JSON is left to the text scan above.
+function scanSettingsEnv(text, sourceLabel, findings) {
+  let settings;
+  try {
+    settings = JSON.parse(text);
+  } catch (error) {
+    return; // not JSON: nothing structured to read; scanText still covers it
+  }
+  const env = settings && settings.private && settings.private.env;
+  if (!env || typeof env !== 'object' || Array.isArray(env)) {
+    return;
+  }
+  Object.keys(env).forEach(function(name) {
+    if (isSecretEnvName(name)) {
+      findings.push({
+        source: sourceLabel,
+        pattern: 'Credential-named variable in private.env',
+        preview: name + ' (value not shown)'
+      });
+    }
+  });
+}
+
 function auditDesktopExtensions(rootDir) {
   const findings = [];
   const extensionsDir = path.join(rootDir, 'extensions');
@@ -56,15 +94,16 @@ function auditDesktopExtensions(rootDir) {
         fs.readdirSync(settingsDir)
           .filter(function(f) { return f.slice(-5) === '.json'; })
           .forEach(function(f) {
-            scanText(fs.readFileSync(path.join(settingsDir, f), 'utf8'),
-              name + '/settings/' + f, findings);
+            const text = fs.readFileSync(path.join(settingsDir, f), 'utf8');
+            scanText(text, name + '/settings/' + f, findings);
+            scanSettingsEnv(text, name + '/settings/' + f, findings);
           });
       }
     });
   return findings;
 }
 
-module.exports = { auditDesktopExtensions, scanText, SECRET_PATTERNS };
+module.exports = { auditDesktopExtensions, scanText, scanSettingsEnv, isSecretEnvName, SECRET_PATTERNS };
 
 if (require.main === module) {
   const findings = auditDesktopExtensions(process.cwd());

@@ -348,9 +348,45 @@ WorkflowRegistry.registerWorkflow(myWorkflow);
 - `getSidebarItems()` - Get all registered sidebar items
 - `subscribe(callback)` - Subscribe to changes
 
-## EXTRA_WORKFLOWS Environment Variable
+## Activating workflows
 
-The `EXTRA_WORKFLOWS` env var enables workflow packages at runtime:
+Which packages a build includes is decided **when the bundle is built**, by
+`workflows/rspack.workflowParser.js`. Changing the list needs a full restart
+of `meteor run`, not a hot reload. There are two ways to give the list, and
+they add together.
+
+### In the settings file: `private.workflows`
+
+```jsonc
+{
+  "private": {
+    "workflows": ["@node-on-fhir/us-core", "@node-on-fhir/pacio-core"]
+  }
+}
+```
+
+One settings file then describes the whole build:
+
+```bash
+meteor run --settings settings/settings.myapp.json
+```
+
+- Meteor does not hand the settings file to the build, so the parser finds
+  it: first the file named by `METEOR_SETTINGS_FILE`, otherwise the
+  `--settings` path on the `meteor` command line that started the build
+  (`workflows/workflowSettings.js`). Launch scripts that already know the
+  path should set `METEOR_SETTINGS_FILE` rather than rely on the second.
+- A package named in `private.workflows` that is not installed **stops the
+  build** and names the package. So does an entry that is not a package name,
+  and a `METEOR_SETTINGS_FILE` that cannot be read.
+- `private`, not `public`: the list is build configuration and has no reason
+  to reach the browser.
+
+### In the environment: `EXTRA_WORKFLOWS`
+
+The `EXTRA_WORKFLOWS` env var adds packages for one run. CI uses it to vary
+the list per job over one shared settings file. A name here that is not
+installed is skipped with a warning.
 
 ```bash
 # Single package

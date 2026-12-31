@@ -9,7 +9,12 @@ const isCI = process.env.CI === 'true' || process.env.CIRCLECI === 'true';
 // This generates imports/workflows/index.js and loader.js with static imports
 const workflowParser = new WorkflowParserPlugin({
   manifestPath: path.resolve(__dirname, 'workflows/workflows.json'),
-  outputDir: path.resolve(__dirname, 'imports/workflows')
+  outputDir: path.resolve(__dirname, 'imports/workflows'),
+  // Also read the workflow list from the settings file: the one named by
+  // METEOR_SETTINGS_FILE, or else the one on the `meteor ... --settings`
+  // command line that started this build (workflows/workflowSettings.js).
+  settingsLookup: 'auto',
+  projectRoot: __dirname
 });
 workflowParser.generate();
 

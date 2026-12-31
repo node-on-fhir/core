@@ -150,6 +150,14 @@ extensions, or in the manifest for `@node-on-fhir` packages. The parser prints a
 EXTRA_WORKFLOWS=@node-on-fhir/leaderboard-starter meteor run --settings settings/settings.honeycomb.localhost.json
 ```
 
+The same list can live in the settings file instead, as `private.workflows`
+(an array of package names). The build reads it from the file named by
+`METEOR_SETTINGS_FILE`, or else from the `--settings` file on the `meteor`
+command line. A package named there that is not installed stops the build.
+`EXTRA_WORKFLOWS` adds to it. Either way the list is read when the bundle is
+built, so a change needs a full restart. Details: `npmPackages/CLAUDE.md`
+§ Activating workflows.
+
 ### Creating New Workflows
 
 Use the `/create-npm-workflow` command:

@@ -56,7 +56,7 @@ To add functionality, write a workflow package rather than changing the core. A 
 - The interfaces a package can use are documented in [extensions/API.md](extensions/API.md).
 - [npmPackages/leaderboard-starter](npmPackages/leaderboard-starter) and [npmPackages/patient-chart-starter](npmPackages/patient-chart-starter) are small working packages to copy from.
 - [npmPackages/CLAUDE.md](npmPackages/CLAUDE.md) covers package structure, `workflow.json`, server methods and registration.
-- Packages are activated with the `EXTRA_WORKFLOWS` environment variable:
+- Packages are activated with `private.workflows` in the settings file, or with the `EXTRA_WORKFLOWS` environment variable (they add together; both are read at build time):
 
 ```bash
 EXTRA_WORKFLOWS=@node-on-fhir/leaderboard-starter meteor run --settings settings/settings.honeycomb.localhost.json
