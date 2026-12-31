@@ -94,6 +94,14 @@ test('a schema with no type and no enum renders as any', function() {
   assert.match(renderAll(doc, [])['x.md'], /\| `blob` \| any \| no \| anything \|/);
 });
 
+test('a backslash before a pipe cannot break out of a table cell', function() {
+  const doc = { openrpc: '1.3.2', info: { title: 'T', version: '1' }, methods: [{
+    name: 'x.open', params: [{ name: 'params', schema: { type: 'object', properties: { blob: { type: 'string', description: 'a\\|b' } } } }],
+    result: { name: 'result', schema: {} }
+  }] };
+  assert.ok(renderAll(doc, [])['x.md'].includes('| `blob` | string | no | a\\\\\\|b |'));
+});
+
 test('isCodeMatchLine: comments do not count, real calls do', function() {
   assert.equal(isCodeMatchLine('// Meteor.methods({'), false);
   assert.equal(isCodeMatchLine('   // this block was `Meteor.methods({})`'), false);
