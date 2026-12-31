@@ -1,7 +1,7 @@
 // imports/ui/profile/completionModel.js
 //
 // Pure profile-completion model for the My Profile page (design handoff
-// "State Management" section). No Meteor imports — testable standalone.
+// "State Management" section). No imports — testable standalone.
 //
 // Weights: account 15 · patient record linked 25 · email verified 10 ·
 // photo 10 · phone+address 10 · ≥1 linked external record 10 · ≥1 device 10 ·
@@ -12,9 +12,22 @@
 // taken as a share of the total weight. With no contributed steps the total
 // is 100 and every score is what it was.
 
-// The per-method path, so plain node can load this file for its unit test
-// (a named import from 'lodash' does not resolve outside the bundler).
-import get from 'lodash/get.js';
+// No imports at all: the unit test for this file runs in CI on a bare checkout,
+// before any npm install, so even lodash is out of reach.
+
+// Read a dotted path ('emails.0.verified') from a value that may be missing
+// anywhere along the way.
+function get(source, path, fallback) {
+  let current = source;
+  const keys = String(path).split('.');
+  for (let index = 0; index < keys.length; index++) {
+    if (current === null || current === undefined) {
+      return fallback;
+    }
+    current = current[keys[index]];
+  }
+  return current === undefined ? fallback : current;
+}
 
 // Contributed steps as registered ({ id, label, isDone(user), weight, after,
 // to }) → evaluated ({ id, label, weight, after, to, done }). A step whose
