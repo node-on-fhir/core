@@ -52,6 +52,7 @@
   "public.defaults.prominentHeader": false,
   "public.defaults.showPatientNameInHeader": false,  
   "public.defaults.displayUserNameInHeader": false,  
+  "public.defaults.showFhircastInHeader": true,  
   "public.defaults.enablePatientOveride": false,
   "public.defaults.viewportSafeArea": true,
   "public.defaults.displayNavbars": true,
