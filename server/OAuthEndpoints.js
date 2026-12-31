@@ -78,13 +78,23 @@ OAuthServerConfig.collections.client = clientsCollection;
 // App-wide body size limit: 50 MB unless settings.private.fhir.maxRequestBodySize
 // names another size (server/lib/requestBodyLimit.js).
 const requestBodyLimitSetting = requestBodyLimit.resolveBodyLimit(get(Meteor, 'settings.private.fhir.maxRequestBodySize'));
+// These two parsers are the first to see every request: FhirEndpoints.js
+// imports OAuthServer.js, which imports this file, so this code runs before
+// the parsers FhirEndpoints.js registers. Whichever parser reads the body
+// first is the only one that can keep its exact bytes, and handlers that
+// verify a signature over the body (the Stripe webhook) need them.
+function keepRawBody(req, res, buf) {
+  req.rawBody = buf.toString();
+}
 WebApp.handlers.use(bodyParser.json({
   limit: requestBodyLimitSetting,
-  extended: false
+  extended: false,
+  verify: keepRawBody
 }));
 WebApp.handlers.use(bodyParser.urlencoded({
   limit: requestBodyLimitSetting,
-  extended: false
+  extended: false,
+  verify: keepRawBody
 }));
 
 
