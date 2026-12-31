@@ -7,10 +7,7 @@
     "imports/startup/server/middleware-anonymous.js",
     "imports/startup/server/middleware-mobile.js",
     "npmPackages/accounts-management/server/methods.js",
-    "npmPackages/leaderboard-starter/server/methods.js",
-    "npmPackages/provider-directory/server/methods.js",
     "server/AccountsMethods.js",
-    "server/InternationalPatientSummary.js",
     "server/OAuthServer.js",
     "server/main.js"
   ]

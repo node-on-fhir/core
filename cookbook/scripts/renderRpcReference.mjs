@@ -99,7 +99,7 @@ function renderIndex(doc, groups, legacyFiles) {
     'The machine-readable form of this reference is [`openrpc.json`](../openrpc.json) (OpenRPC ' + doc.openrpc + ').', '',
     '## Reading the access line', '',
     '**Access** is the gate declared on the method itself. "Not published by the server yet" means the server that produced this snapshot did not report access declarations. Two more things are never shown:', '',
-    '- Handlers that read or write patient data also bind the caller to a patient compartment (`Meteor.MethodAccess`). A clinician-level method can still refuse a clinician who has no relationship to that patient.',
+    '- Many handlers that read or write patient data apply a further per-patient check (for example `Meteor.MethodAccess` or a per-resource access rule), so a method can refuse a caller that its access level would otherwise admit. This reference does not show which methods do.',
     '- A method marked *undeclared* names no audience. The server applies `settings.private.rpc.undeclaredAccess` to it, which is any signed-in account unless the deployment sets it otherwise.', '',
     '## Namespaces', '',
     '| Namespace | Methods |', '|---|---|'
@@ -137,17 +137,30 @@ export function filterLegacyMethodFiles(paths) {
   return paths.filter(function(file) { return EXCLUDED_LEGACY_FILES[file] === undefined; });
 }
 
+// Whether a source line that contains the search phrase is code rather than a
+// comment: a line whose trimmed text starts with //, * or /* is a comment.
+export function isCodeMatchLine(line) {
+  const trimmed = String(line).trim();
+  return !(trimmed.indexOf('//') === 0 || trimmed.indexOf('*') === 0 || trimmed.indexOf('/*') === 0);
+}
+
 // Tracked files that still call Meteor.methods( in the documented code roots.
 export function listLegacyMethodFiles(repoRoot) {
   let output = '';
   try {
-    output = execFileSync('git', ['grep', '-l', '-F', 'Meteor.methods(', '--', 'imports', 'server', 'npmPackages'], { cwd: repoRoot, encoding: 'utf8' });
+    output = execFileSync('git', ['grep', '-n', '-F', 'Meteor.methods(', '--', 'imports', 'server', 'npmPackages'], { cwd: repoRoot, encoding: 'utf8' });
   } catch (error) {
     // git grep exits 1 when nothing matches; any other status is a real failure.
     if (error.status !== 1) { throw error; }
   }
-  // Source files only: the phrase also appears in Markdown guides and backups.
-  return filterLegacyMethodFiles(output.split('\n').filter(function(file) { return /\.(js|jsx|mjs|cjs)$/.test(file); })).sort();
+  // Source files only (the phrase also appears in Markdown guides and backups),
+  // and only files where at least one matching line is code, not a comment.
+  const files = {};
+  output.split('\n').forEach(function(line) {
+    const match = line.match(/^([^:]+):\d+:(.*)$/);
+    if (match && /\.(js|jsx|mjs|cjs)$/.test(match[1]) && isCodeMatchLine(match[2])) { files[match[1]] = true; }
+  });
+  return filterLegacyMethodFiles(Object.keys(files)).sort();
 }
 
 function main() {

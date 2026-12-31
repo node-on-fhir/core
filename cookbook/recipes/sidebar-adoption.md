@@ -23,7 +23,7 @@ locked-down, purpose-built sidebar.
 
 4. Once the workflow has taken shape and you want control over the sidebar
    layout, move the entries into the
-   `settings.public.defaults.sidebar.customWorkflow` array of the settings file.
+   `settings.public.defaults.sidebar.customWorkflows` array of the settings file.
 
 5. To lock the sidebar down so users are not confused, set
    `settings.public.defaults.sidebar.menuItems.DynamicModules` to `false`.

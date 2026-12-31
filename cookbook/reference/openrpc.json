@@ -12593,33 +12593,6 @@
       "x-phi": true
     },
     {
-      "name": "test.removeMeasureBundle",
-      "summary": "Test-only: remove an imported measure bundle and its tagged Libraries/ValueSets",
-      "params": [
-        {
-          "name": "params",
-          "required": true,
-          "schema": {
-            "type": "object",
-            "properties": {
-              "measureId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "measureId"
-            ]
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {}
-      },
-      "x-streaming": false,
-      "x-phi": false
-    },
-    {
       "name": "udapCore.decodeCertificate",
       "summary": "Decode a PEM-encoded x509 certificate and log its subject and issuer attributes",
       "params": [

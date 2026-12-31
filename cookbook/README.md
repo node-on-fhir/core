@@ -31,6 +31,8 @@ npm --prefix cookbook run rpc:render   # rebuild reference/rpc/ from reference/o
 npm --prefix cookbook run rpc:profile  # list the packages in the documented profile
 ```
 
+Rendering runs `git grep` over the application source to build the legacy-method list, so `rpc:render` needs a git checkout; the tests do not.
+
 ### Refreshing the RPC snapshot
 
 The documented profile is core plus every tracked `@node-on-fhir/*` workflow

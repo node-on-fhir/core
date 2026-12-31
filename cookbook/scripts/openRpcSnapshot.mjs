@@ -1,14 +1,15 @@
 // cookbook/scripts/openRpcSnapshot.mjs
 //
 // The committed RPC snapshot (cookbook/reference/openrpc.json): how it is produced from a
-// booted server's rpc.discover, and how CI checks that it is current.
+// booted server's rpc.discover, and how the `check` command compares it with a running server.
 //
 //   RPC_BASE_URL=http://localhost:3100 node cookbook/scripts/openRpcSnapshot.mjs write
 //   RPC_BASE_URL=http://localhost:3100 node cookbook/scripts/openRpcSnapshot.mjs check
 //   node cookbook/scripts/openRpcSnapshot.mjs import docs/openrpc.json
 //
 // Exit codes: 0 success; 1 the snapshot is out of date (check), or a write or
-// import was refused; 2 usage; 3 the live document could not be fetched.
+// import was refused; 2 usage; 3 the live document could not be fetched;
+// 4 an unexpected error.
 // `write` and `import` refuse an empty method list, and a list under half the
 // size of the existing snapshot unless --force is among the arguments.
 //
@@ -24,7 +25,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const PUBLIC_TITLE = 'NodeOnFHIR (Quantum)';
-const INTERNAL_PREFIXES = ['rpcTest.'];
+// The `test` namespace is, like `rpcTest`, registered only on non-production boots.
+const INTERNAL_PREFIXES = ['rpcTest.', 'test.'];
 
 // Test fixtures never reach the public snapshot. The prefix check covers a
 // server that predates the x-internal flag.
@@ -115,8 +117,10 @@ export async function fetchLiveDocument(baseUrl, fetchImpl) {
   } catch (error) {
     throw new LiveFetchError('the response from ' + url + ' is not JSON: ' + error.message);
   }
+  if (body === null || typeof body !== 'object') { throw new LiveFetchError('the response from ' + url + ' is not a JSON object'); }
   if (body.error) { throw new LiveFetchError('rpc.discover failed at ' + url + ': ' + body.error.code + ' ' + body.error.message); }
   if (!body.result || !Array.isArray(body.result.methods)) { throw new LiveFetchError('rpc.discover at ' + url + ' returned no methods array'); }
+  if (typeof body.result.openrpc !== 'string' || body.result.openrpc === '') { throw new LiveFetchError('rpc.discover at ' + url + ' returned no openrpc version'); }
   return body.result;
 }
 
@@ -155,6 +159,7 @@ async function main() {
   const command = args[0];
   if (command !== 'write' && command !== 'check' && command !== 'import') {
     console.error('usage: node cookbook/scripts/openRpcSnapshot.mjs write|check|import <file> [--force]');
+    console.error('exit codes: 0 ok; 1 stale snapshot or refused write; 2 usage; 3 fetch failure; 4 unexpected error');
     process.exit(2);
   }
   if (command === 'import') {
@@ -202,6 +207,6 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch(function(error) {
     console.error(error.message);
-    process.exit(1);
+    process.exit(4);
   });
 }

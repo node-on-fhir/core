@@ -1,5 +1,5 @@
 {
   "_readme": "Ratchet for cookbook/reference/openrpc.json. Each number is how many public methods still lack something: typed params, or a result schema. The numbers may only go down. If the test says a count fell, lower it here in the same commit. Never raise one: describe the new method instead.",
   "untypedParams": 151,
-  "missingResult": 493
+  "missingResult": 492
 }

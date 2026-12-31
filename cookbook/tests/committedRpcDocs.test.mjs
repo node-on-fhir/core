@@ -11,11 +11,11 @@ import { PUBLIC_TITLE, isInternal, countGaps, checkRatchet, normalizeDocument, s
 import { renderAll, filterLegacyMethodFiles } from '../scripts/renderRpcReference.mjs';
 import { findPrivateIdentifiers } from '../scripts/publicSurface.mjs';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const snapshotText = fs.readFileSync(path.join(repoRoot, 'cookbook', 'reference', 'openrpc.json'), 'utf8');
+const cookbookRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const snapshotText = fs.readFileSync(path.join(cookbookRoot, 'reference', 'openrpc.json'), 'utf8');
 const snapshot = JSON.parse(snapshotText);
-const legacy = JSON.parse(fs.readFileSync(path.join(repoRoot, 'cookbook', 'reference', 'legacyMethodFiles.json'), 'utf8'));
-const pagesDir = path.join(repoRoot, 'cookbook', 'reference', 'rpc');
+const legacy = JSON.parse(fs.readFileSync(path.join(cookbookRoot, 'reference', 'legacyMethodFiles.json'), 'utf8'));
+const pagesDir = path.join(cookbookRoot, 'reference', 'rpc');
 
 test('snapshot carries the public product title', function() {
   assert.equal(snapshot.info.title, PUBLIC_TITLE);
@@ -30,15 +30,23 @@ test('snapshot is in normalized form (sorted, canonical serialization)', functio
   assert.equal(snapshotText, serialize(normalizeDocument(snapshot)), 'cookbook/reference/openrpc.json was edited by hand or written by another tool');
 });
 
-test('snapshot and rendered pages contain no private identifiers', function() {
-  assert.deepEqual(findPrivateIdentifiers(snapshotText), []);
-  fs.readdirSync(pagesDir).forEach(function(file) {
-    assert.deepEqual(findPrivateIdentifiers(fs.readFileSync(path.join(pagesDir, file), 'utf8')), [], file);
+function listFiles(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).reduce(function(all, entry) {
+    const full = path.join(dir, entry.name);
+    return all.concat(entry.isDirectory() ? listFiles(full) : [full]);
+  }, []);
+}
+
+test('the published reference, recipes and README contain no private identifiers', function() {
+  const files = listFiles(path.join(cookbookRoot, 'reference')).concat(listFiles(path.join(cookbookRoot, 'recipes')), [path.join(cookbookRoot, 'README.md')]);
+  assert.ok(files.length > 0, 'no files found to scan');
+  files.forEach(function(file) {
+    assert.deepEqual(findPrivateIdentifiers(fs.readFileSync(file, 'utf8')), [], path.relative(cookbookRoot, file));
   });
 });
 
 test('ratchet: undocumented counts may only go down', function() {
-  const baseline = JSON.parse(fs.readFileSync(path.join(repoRoot, 'cookbook', 'reference', 'openrpc-ratchet.json'), 'utf8'));
+  const baseline = JSON.parse(fs.readFileSync(path.join(cookbookRoot, 'reference', 'openrpc-ratchet.json'), 'utf8'));
   const verdict = checkRatchet(baseline, countGaps(snapshot));
   assert.deepEqual(verdict.failures, []);
   assert.deepEqual(verdict.improvements, [], 'a count fell: lower cookbook/reference/openrpc-ratchet.json to match');

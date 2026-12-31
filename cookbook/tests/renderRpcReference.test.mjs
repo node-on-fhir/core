@@ -1,7 +1,7 @@
 // cookbook/tests/renderRpcReference.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderAll, accessLabel, filterLegacyMethodFiles, EXCLUDED_LEGACY_FILES } from '../scripts/renderRpcReference.mjs';
+import { renderAll, accessLabel, filterLegacyMethodFiles, EXCLUDED_LEGACY_FILES, isCodeMatchLine } from '../scripts/renderRpcReference.mjs';
 
 const DOC = {
   openrpc: '1.3.2',
@@ -69,7 +69,7 @@ test('the index lists namespaces, totals, caveats and legacy files', function() 
   assert.match(index, /# RPC reference/);
   assert.match(index, /\| \[consents\]\(consents\.md\) \| 2 \|/);
   assert.match(index, /3 methods/);
-  assert.match(index, /patient compartment/);
+  assert.match(index, /further per-patient check/);
   assert.match(index, /- `imports\/api\/legacy\.js`/);
   assert.equal(renderAll(DOC, [])['README.md'].indexOf('Not yet in this reference'), -1);
 });
@@ -92,4 +92,14 @@ test('a schema with no type and no enum renders as any', function() {
     result: { name: 'result', schema: {} }
   }] };
   assert.match(renderAll(doc, [])['x.md'], /\| `blob` \| any \| no \| anything \|/);
+});
+
+test('isCodeMatchLine: comments do not count, real calls do', function() {
+  assert.equal(isCodeMatchLine('// Meteor.methods({'), false);
+  assert.equal(isCodeMatchLine('   // this block was `Meteor.methods({})`'), false);
+  assert.equal(isCodeMatchLine(' * registers via Meteor.methods( later'), false);
+  assert.equal(isCodeMatchLine('/* Meteor.methods( old */'), false);
+  assert.equal(isCodeMatchLine('    Meteor.methods({'), true);
+  assert.equal(isCodeMatchLine('Meteor.methods(methods);'), true);
+  assert.equal(isCodeMatchLine('Meteor.methods({ a: 1 }); // register'), true);
 });

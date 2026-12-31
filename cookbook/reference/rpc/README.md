@@ -2,7 +2,7 @@
 
 # RPC reference
 
-NodeOnFHIR (Quantum), version 1.0.0. 493 methods in 106 namespaces.
+NodeOnFHIR (Quantum), version 1.0.0. 492 methods in 105 namespaces.
 
 Methods are called as JSON-RPC 2.0 over `POST /api/rpc`, or from the client with `Meteor.rpc(name, params)`.
 The machine-readable form of this reference is [`openrpc.json`](../openrpc.json) (OpenRPC 1.3.2).
@@ -11,7 +11,7 @@ The machine-readable form of this reference is [`openrpc.json`](../openrpc.json)
 
 **Access** is the gate declared on the method itself. "Not published by the server yet" means the server that produced this snapshot did not report access declarations. Two more things are never shown:
 
-- Handlers that read or write patient data also bind the caller to a patient compartment (`Meteor.MethodAccess`). A clinician-level method can still refuse a clinician who has no relationship to that patient.
+- Many handlers that read or write patient data apply a further per-patient check (for example `Meteor.MethodAccess` or a per-resource access rule), so a method can refuse a caller that its access level would otherwise admit. This reference does not show which methods do.
 - A method marked *undeclared* names no audience. The server applies `settings.private.rpc.undeclaredAccess` to it, which is any signed-in account unless the deployment sets it otherwise.
 
 ## Namespaces
@@ -118,7 +118,6 @@ The machine-readable form of this reference is [`openrpc.json`](../openrpc.json)
 | [synthea](synthea.md) | 3 |
 | [system](system.md) | 2 |
 | [tasks](tasks.md) | 5 |
-| [test](test.md) | 1 |
 | [udapCore](udapCore.md) | 11 |
 | [updates](updates.md) | 2 |
 | [usCore](usCore.md) | 2 |
@@ -135,9 +134,6 @@ These files still register methods through `Meteor.methods(` and not through the
 - `imports/startup/server/middleware-anonymous.js`
 - `imports/startup/server/middleware-mobile.js`
 - `npmPackages/accounts-management/server/methods.js`
-- `npmPackages/leaderboard-starter/server/methods.js`
-- `npmPackages/provider-directory/server/methods.js`
 - `server/AccountsMethods.js`
-- `server/InternationalPatientSummary.js`
 - `server/OAuthServer.js`
 - `server/main.js`

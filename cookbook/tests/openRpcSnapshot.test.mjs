@@ -1,7 +1,7 @@
 // cookbook/tests/openRpcSnapshot.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PUBLIC_TITLE, isInternal, normalizeDocument, serialize, diffDocuments, countGaps, checkRatchet, fetchLiveDocument, assessReplacement } from '../scripts/openRpcSnapshot.mjs';
+import { PUBLIC_TITLE, isInternal, normalizeDocument, serialize, diffDocuments, countGaps, checkRatchet, fetchLiveDocument, assessReplacement, LiveFetchError } from '../scripts/openRpcSnapshot.mjs';
 
 function method(name, extra) {
   return Object.assign({
@@ -130,9 +130,33 @@ test('fetchLiveDocument: a body that is not JSON is reported with the URL', asyn
   });
 });
 
+test('fetchLiveDocument: a null or non-object JSON body is a fetch failure naming the URL', async function() {
+  for (const value of [null, 42, 'text']) {
+    const odd = async function() { return { ok: true, status: 200, json: async function() { return value; } }; };
+    await assert.rejects(fetchLiveDocument('http://h:1', odd), function(error) {
+      return error instanceof LiveFetchError && /http:\/\/h:1\/api\/rpc/.test(error.message);
+    });
+  }
+});
+
+test('fetchLiveDocument: a result without an openrpc version is a fetch failure', async function() {
+  for (const openrpc of [undefined, '', 3]) {
+    const noVersion = async function() { return { ok: true, status: 200, json: async function() { return { result: { openrpc: openrpc, methods: [] } }; } }; };
+    await assert.rejects(fetchLiveDocument('http://h:1', noVersion), function(error) {
+      return error instanceof LiveFetchError && /http:\/\/h:1\/api\/rpc/.test(error.message);
+    });
+  }
+});
+
+test('isInternal: the test namespace is internal, similar names are not', function() {
+  assert.equal(isInternal({ name: 'test.removeMeasureBundle' }), true);
+  assert.equal(isInternal({ name: 'testing.real' }), false);
+  assert.equal(isInternal({ name: 'tests.list' }), false);
+});
+
 test('fetchLiveDocument: returns the result when the response is good', async function() {
-  const good = fakeFetch({ ok: true, status: 200, json: async function() { return { result: { methods: [] } }; } });
-  assert.deepEqual(await fetchLiveDocument('http://h:1', good), { methods: [] });
+  const good = fakeFetch({ ok: true, status: 200, json: async function() { return { result: { openrpc: '1.3.2', methods: [] } }; } });
+  assert.deepEqual(await fetchLiveDocument('http://h:1', good), { openrpc: '1.3.2', methods: [] });
 });
 
 test('assessReplacement: empty is never allowed, even forced', function() {
