@@ -83,6 +83,7 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
     setImageSrc(await readFileAsDataUrl(file));
     setCrop({ x: 0, y: 0 });
     setZoom(1);
+    setTab('crop');
   }
 
   async function handleSave() {
@@ -108,12 +109,6 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
     }
   }
 
-  function handleBack() {
-    setImageSrc(null);
-    setCropPixels(null);
-    setError('');
-  }
-
   function handleClose() {
     setImageSrc(null);
     setCropPixels(null);
@@ -135,46 +130,7 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
     setImageSrc(accepted.imageSrc);
     setCrop({ x: 0, y: 0 });
     setZoom(1);
-  }
-
-  function renderSource() {
-    if (tab === 'generate' && canGenerate) {
-      return (
-        <PortraitGenerateTab
-          patientId={patientId}
-          status={status}
-          onError={setError}
-          onAccept={handleGenerated}
-        />
-      );
-    }
-    if (tab === 'history') {
-      return (
-        <PortraitHistoryTab
-          patientId={patientId}
-          onError={setError}
-          onRestored={handleClose}
-        />
-      );
-    }
-    return (
-      <Box
-        id="portraitUploadDropZone"
-        onClick={openFilePicker}
-        sx={{
-          height: 260,
-          display: 'flex', flexDirection: 'column',
-          alignItems: 'center', justifyContent: 'center', gap: 1,
-          border: '1px dashed', borderColor: 'divider',
-          borderRadius: 2, cursor: 'pointer',
-          color: 'text.secondary',
-          '&:hover': { borderColor: 'primary.main', color: 'primary.main' }
-        }}
-      >
-        <PhotoCameraIcon />
-        <Typography variant="body2">Choose an image (max 5 MB)</Typography>
-      </Box>
-    );
+    setTab('crop');
   }
 
   return (
@@ -183,21 +139,52 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
       <DialogContent>
         {error ? <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert> : null}
 
-        {!imageSrc ? (
-          <>
-            <Tabs
-              value={tab}
-              onChange={function(event, value) { setError(''); setTab(value); }}
-              sx={{ mb: 2 }}
-            >
-              <Tab id="portraitUploadTab" value="upload" label="Upload" />
-              {canGenerate ? <Tab id="portraitGenerateTab" value="generate" label="Generate" /> : null}
-              <Tab id="portraitHistoryTab" value="history" label="History" disabled={!patientId} />
-            </Tabs>
-            {renderSource()}
-          </>
-        ) : (
-          <>
+        <Tabs
+          value={tab}
+          onChange={function(event, value) { setError(''); setTab(value); }}
+          sx={{ mb: 2 }}
+        >
+          <Tab id="portraitUploadTab" value="upload" label="Upload" />
+          {canGenerate ? <Tab id="portraitGenerateTab" value="generate" label="Generate" /> : null}
+          <Tab id="portraitCropTab" value="crop" label="Crop & Zoom" disabled={!imageSrc} />
+          <Tab id="portraitHistoryTab" value="history" label="History" disabled={!patientId} />
+        </Tabs>
+
+        {tab === 'upload' && (
+          <Box
+            id="portraitUploadDropZone"
+            onClick={openFilePicker}
+            sx={{
+              height: 260,
+              display: 'flex', flexDirection: 'column',
+              alignItems: 'center', justifyContent: 'center', gap: 1,
+              border: '1px dashed', borderColor: 'divider',
+              borderRadius: 2, cursor: 'pointer',
+              color: 'text.secondary',
+              '&:hover': { borderColor: 'primary.main', color: 'primary.main' }
+            }}
+          >
+            <PhotoCameraIcon />
+            <Typography variant="body2">Choose an image (max 5 MB)</Typography>
+          </Box>
+        )}
+
+        {/* Keep Generate mounted while the dialog is open so switching between
+            Generate and Crop & Zoom preserves prompt, reference photo, slider,
+            and candidate. */}
+        {canGenerate && (
+          <Box sx={{ display: tab === 'generate' ? 'block' : 'none' }}>
+            <PortraitGenerateTab
+              patientId={patientId}
+              status={status}
+              onError={setError}
+              onAccept={handleGenerated}
+            />
+          </Box>
+        )}
+
+        {tab === 'crop' && imageSrc && (
+          <Box>
             <Box sx={{ position: 'relative', height: 340, borderRadius: 2, overflow: 'hidden' }}>
               <Cropper
                 image={imageSrc}
@@ -212,13 +199,22 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 2 }}>
               <Typography variant="caption" color="text.secondary">Zoom</Typography>
               <Slider
+                id="portraitZoomSlider"
                 size="small"
                 min={1} max={4} step={0.05}
                 value={zoom}
                 onChange={function(e, value) { setZoom(value); }}
               />
             </Box>
-          </>
+          </Box>
+        )}
+
+        {tab === 'history' && (
+          <PortraitHistoryTab
+            patientId={patientId}
+            onError={setError}
+            onRestored={handleClose}
+          />
         )}
 
         <input
@@ -230,15 +226,14 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
         />
       </DialogContent>
       <DialogActions>
-        {imageSrc ? (
-          <>
-            <Button onClick={handleBack} disabled={saving}>Back</Button>
-            <Button onClick={openFilePicker} disabled={saving}>Choose different</Button>
-          </>
-        ) : null}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={handleClose}>Cancel</Button>
-        <Button variant="outlined" disabled={!imageSrc || saving} onClick={handleSave}>
+        <Button onClick={handleClose} disabled={saving}>Cancel</Button>
+        <Button
+          id="portraitSavePhotoButton"
+          variant={imageSrc ? 'contained' : 'outlined'}
+          disabled={!imageSrc || saving}
+          onClick={handleSave}
+        >
           {saving ? 'Saving…' : 'Save photo'}
         </Button>
       </DialogActions>
