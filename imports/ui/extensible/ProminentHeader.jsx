@@ -28,12 +28,16 @@ import React, { useState, useEffect } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Toolbar from '@mui/material/Toolbar';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import Divider from '@mui/material/Divider';
+import AddAPhotoOutlinedIcon from '@mui/icons-material/AddAPhotoOutlined';
+import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import { useTheme as useMuiTheme } from '@mui/material/styles';
 
 import LinkedPatientBadge from '../components/LinkedPatientBadge.jsx';
 import { ClearPatientButton } from '../components/ClearPatientButton.jsx';
+import PhotoUploadDialog from '../profile/PhotoUploadDialog.jsx';
 
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
@@ -50,12 +54,24 @@ import { usePatientHeaderDisplay } from '../hooks/usePatientHeaderDisplay.js';
 // here because overrides and other callers import it from this module.
 export { DemographicItem };
 
+// Mirrors imports/api/patients/photoAccess.js PHOTO_WRITE_STAFF_ROLES so the
+// header photo hotspot only appears for users who can save a photo.
+const PHOTO_WRITE_STAFF_ROLES = [
+  'admin',
+  'sysadmin',
+  'clinician',
+  'practitioner',
+  'healthcare provider',
+  'healthcare practitioner'
+];
+
 // ==============================================================================
 // Main Component
 
 export function ProminentHeader({ patient, lastUpdated }){
 
   const muiTheme = useMuiTheme();
+  const [photoDialogOpen, setPhotoDialogOpen] = useState(false);
 
   // Self-track the selected patient when no prop is supplied, so the banner
   // stays composable from full-Header overrides. Also follow the live Patients
@@ -79,6 +95,37 @@ export function ProminentHeader({ patient, lastUpdated }){
   // the read-path method whenever the focused patient changes.
   const focusedPatientId = get(selectedPatient, '_id', get(selectedPatient, 'id', null));
   const [linkedSetSize, setLinkedSetSize] = useState(null);
+
+  const currentUser = useTracker(function(){
+    return Meteor.user();
+  }, []);
+  const userPatientId = get(currentUser, 'patientId', null);
+  const userRoles = Array.isArray(get(currentUser, 'roles')) ? currentUser.roles : [];
+  const isOwner = Boolean(userPatientId) && Boolean(selectedPatient)
+    && (userPatientId === get(selectedPatient, '_id') || userPatientId === get(selectedPatient, 'id'));
+  const isAuthorizedStaff = userRoles.some(function(role){
+    return PHOTO_WRITE_STAFF_ROLES.includes(role);
+  });
+  const canEditPhoto = Boolean(selectedPatient && focusedPatientId && currentUser && (isOwner || isAuthorizedStaff));
+
+  async function handleSavePhoto(photoAttachments, portrait){
+    if (!focusedPatientId) { return; }
+    await Meteor.rpc('patients.updatePhoto', {
+      patientId: focusedPatientId,
+      photo: photoAttachments,
+      portrait: portrait || null
+    });
+    const sessionCurrent = Session.get('selectedPatient');
+    const currentMongoId = get(selectedPatient, '_id', null);
+    if (sessionCurrent && currentMongoId && sessionCurrent._id === currentMongoId) {
+      const refreshed = Patients.findOne({ _id: currentMongoId });
+      if (refreshed) {
+        Session.set('selectedPatient', refreshed);
+      } else if (Array.isArray(photoAttachments) && photoAttachments.length > 0) {
+        Session.set('selectedPatient', Object.assign({}, sessionCurrent, { photo: photoAttachments }));
+      }
+    }
+  }
 
   useEffect(function(){
     let cancelled = false;
@@ -142,8 +189,82 @@ export function ProminentHeader({ patient, lastUpdated }){
       <Toolbar sx={{ paddingLeft: '75px !important', minHeight: '64px', position: 'relative' }}>
         {/* Square avatar in the left gutter (under the main toolbar's
             hamburger); absolutely positioned so the demographics keep their
-            75px offset and the name stays aligned under the app title. */}
-        {patientPhotoUrl && (
+            75px offset and the name stays aligned under the app title. When the
+            signed-in user has photo-write access (owner, clinician, or admin),
+            the slot acts as a hotspot to open the photo upload/generator dialog. */}
+        {canEditPhoto ? (
+          <Tooltip title={patientPhotoUrl ? 'Update patient photo' : 'Add patient photo'} placement="right">
+            <Box
+              id="prominentHeaderPhotoHotspot"
+              component="button"
+              type="button"
+              aria-label={patientPhotoUrl ? 'Update patient photo' : 'Add patient photo'}
+              onClick={function(){ setPhotoDialogOpen(true); }}
+              sx={{
+                position: 'absolute',
+                left: 14,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                width: 48,
+                height: 48,
+                p: 0,
+                border: patientPhotoUrl ? 'none' : '1px dashed currentColor',
+                borderRadius: '4px',
+                overflow: 'hidden',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'transparent',
+                color: 'inherit',
+                opacity: patientPhotoUrl ? 1 : 0.3,
+                transition: 'opacity 0.15s ease, background-color 0.15s ease',
+                '&:hover, &:focus-visible': {
+                  opacity: 1,
+                  backgroundColor: patientPhotoUrl ? 'transparent' : 'rgba(255, 255, 255, 0.12)',
+                  outline: 'none'
+                },
+                '&:hover .prominentHeaderPhotoOverlay, &:focus-visible .prominentHeaderPhotoOverlay': {
+                  opacity: 1
+                }
+              }}
+            >
+              {patientPhotoUrl ? (
+                <React.Fragment>
+                  <Box
+                    component="img"
+                    src={patientPhotoUrl}
+                    alt={patientName}
+                    sx={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      display: 'block'
+                    }}
+                  />
+                  <Box
+                    className="prominentHeaderPhotoOverlay"
+                    sx={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: 'rgba(0, 0, 0, 0.45)',
+                      color: '#ffffff',
+                      opacity: 0,
+                      transition: 'opacity 0.15s ease'
+                    }}
+                  >
+                    <PhotoCameraIcon sx={{ fontSize: 20 }} />
+                  </Box>
+                </React.Fragment>
+              ) : (
+                <AddAPhotoOutlinedIcon sx={{ fontSize: 20 }} />
+              )}
+            </Box>
+          </Tooltip>
+        ) : patientPhotoUrl ? (
           <Box
             component="img"
             src={patientPhotoUrl}
@@ -159,7 +280,7 @@ export function ProminentHeader({ patient, lastUpdated }){
               borderRadius: '4px'
             }}
           />
-        )}
+        ) : null}
         <Box display="flex" alignItems="center" gap={3}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Typography
@@ -187,6 +308,16 @@ export function ProminentHeader({ patient, lastUpdated }){
         <Box sx={{ flex: 1, minWidth: 16 }} />
         <ClearPatientButton />
       </Toolbar>
+      {photoDialogOpen && selectedPatient && (
+        <PhotoUploadDialog
+          open={photoDialogOpen}
+          onClose={function(){ setPhotoDialogOpen(false); }}
+          onSave={handleSavePhoto}
+          patientId={focusedPatientId}
+          currentPhoto={get(selectedPatient, 'photo.0')}
+          title={patientName ? 'Patient photo — ' + patientName : 'Patient photo'}
+        />
+      )}
     </AppBar>
   );
 }

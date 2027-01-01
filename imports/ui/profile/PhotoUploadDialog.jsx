@@ -41,7 +41,7 @@ function emptyPending() {
   return { source: 'upload', prompt: '', provider: '', model: '', contributors: [], role: '' };
 }
 
-export default function PhotoUploadDialog({ open, onClose, onSave, patientId, currentPhoto }) {
+export default function PhotoUploadDialog({ open, onClose, onSave, patientId, currentPhoto, title }) {
   const [tab, setTab] = useState('upload');
   const [imageSrc, setImageSrc] = useState(null);
   // Where the image being cropped came from; forwarded to the history entry.
@@ -176,7 +176,7 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId, cu
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-      <DialogTitle sx={{ fontSize: 16 }}>Profile photo</DialogTitle>
+      <DialogTitle sx={{ fontSize: 16 }}>{title || 'Profile photo'}</DialogTitle>
       <DialogContent>
         {error ? <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert> : null}
 
