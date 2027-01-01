@@ -1,0 +1,4 @@
+{
+  "_readme": "Packages left out of the documented RPC profile. Key: package name. Value: the reason, with a date. An excluded package's methods are missing from cookbook/reference/openrpc.json, so keep this list empty unless a package cannot boot alongside the others.",
+  "packages": {}
+}
