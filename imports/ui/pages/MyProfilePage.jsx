@@ -291,6 +291,15 @@ function MyProfilePage(props) {
     const result = await Meteor.rpc('patients.updatePhoto', {
       patientId: patientId, photo: photoAttachments, portrait: portrait || null
     });
+    const selected = Session.get('selectedPatient');
+    if (selected && selected._id === patientId) {
+      const refreshed = Patients.findOne({ _id: patientId });
+      if (refreshed) {
+        Session.set('selectedPatient', refreshed);
+      } else if (Array.isArray(photoAttachments) && photoAttachments.length > 0) {
+        Session.set('selectedPatient', Object.assign({}, selected, { photo: photoAttachments }));
+      }
+    }
     if (get(result, 'historyRecorded') === false) {
       notify({ title: 'Photo saved', message: 'The portrait history entry was not recorded.', severity: 'warning' });
     } else {
@@ -303,6 +312,12 @@ function MyProfilePage(props) {
     if (!patientId) { return; }
     try {
       await Meteor.rpc('patients.updatePhoto', { patientId: patientId, photo: null });
+      const selected = Session.get('selectedPatient');
+      if (selected && selected._id === patientId) {
+        const nextSelected = Object.assign({}, selected);
+        delete nextSelected.photo;
+        Session.set('selectedPatient', nextSelected);
+      }
       notify({ title: 'Photo removed', severity: 'success' });
     } catch (error) {
       notify({ title: 'Remove failed', message: error.reason || error.message, severity: 'error' });

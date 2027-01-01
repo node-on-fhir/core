@@ -42,6 +42,7 @@ import { useTracker } from 'meteor/react-meteor-data';
 import { get } from 'lodash';
 
 import { FhirUtilities } from '../../FhirUtilities';
+import { Patients } from '../../lib/schemas/SimpleSchemas/Patients';
 import { PatientHeaderFields, DemographicItem } from '../components/PatientHeaderFields.jsx';
 import { usePatientHeaderDisplay } from '../hooks/usePatientHeaderDisplay.js';
 
@@ -57,11 +58,21 @@ export function ProminentHeader({ patient, lastUpdated }){
   const muiTheme = useMuiTheme();
 
   // Self-track the selected patient when no prop is supplied, so the banner
-  // stays composable from full-Header overrides.
+  // stays composable from full-Header overrides. Also follow the live Patients
+  // record by MongoDB _id when present in Minimongo so photo/demographic writes
+  // (e.g. from /my-profile or portraits.restore) appear in the header at once.
   const sessionPatient = useTracker(function(){
     return Session.get('selectedPatient');
   }, [lastUpdated]);
-  const selectedPatient = patient || sessionPatient;
+  const basePatient = patient || sessionPatient;
+  const baseMongoId = get(basePatient, '_id', null);
+  const livePatient = useTracker(function(){
+    if (!baseMongoId) {
+      return null;
+    }
+    return Patients.findOne({ _id: baseMongoId }) || null;
+  }, [baseMongoId]);
+  const selectedPatient = livePatient || basePatient;
 
   // Linked-set size for the LinkedPatientBadge. Tri-state to avoid a flash of
   // the badge before the set resolves: null (loading) -> number. Fetched via

@@ -5761,6 +5761,9 @@ export function flattenPatient(patient, internalDateFormat){
   result.birthDate = moment(get(patient, "birthDate")).format("YYYY-MM-DD")
 
   result.photo = get(patient, 'photo[0].url', '');
+  if(!result.photo && get(patient, 'photo[0].data')){
+    result.photo = 'data:' + get(patient, 'photo[0].contentType', 'image/jpeg') + ';base64,' + get(patient, 'photo[0].data');
+  }
 
   result.maritalStatus = get(patient, 'maritalStatus.text', '');
 

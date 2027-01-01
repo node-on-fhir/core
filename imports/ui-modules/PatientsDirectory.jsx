@@ -32,6 +32,7 @@ import PeopleIcon from '@mui/icons-material/People';
 import NumbersIcon from '@mui/icons-material/Numbers';
 import WcIcon from '@mui/icons-material/Wc';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import PortraitIcon from '@mui/icons-material/Portrait';
 
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
@@ -89,6 +90,7 @@ export function PatientsDirectory(props){
 
   // Sorting and column visibility state
   const [sortOrder, setSortOrder] = useState('descending');
+  const [showAvatar, setShowAvatar] = useState(true);
   const [showIdentifier, setShowIdentifier] = useState(false);
   const [showGender, setShowGender] = useState(true);
   const [showBirthSex, setShowBirthSex] = useState(false);
@@ -352,6 +354,7 @@ export function PatientsDirectory(props){
 
               <ToggleButtonGroup
                 value={[
+                  showAvatar && 'avatar',
                   showIdentifier && 'identifier',
                   showGender && 'gender',
                   showBirthSex && 'birthSex',
@@ -362,6 +365,7 @@ export function PatientsDirectory(props){
                   showDemographics && 'demographics'
                 ].filter(Boolean)}
                 onChange={function(event, newFormats) {
+                  setShowAvatar(newFormats.includes('avatar'));
                   setShowIdentifier(newFormats.includes('identifier'));
                   setShowGender(newFormats.includes('gender'));
                   setShowBirthSex(newFormats.includes('birthSex'));
@@ -374,6 +378,9 @@ export function PatientsDirectory(props){
                 aria-label="column visibility"
                 size="small"
               >
+                <ToggleButton value="avatar" aria-label="show photo thumbnails">
+                  <PortraitIcon />
+                </ToggleButton>
                 <ToggleButton value="identifier" aria-label="show identifier">
                   <NumbersIcon />
                 </ToggleButton>
@@ -550,6 +557,7 @@ export function PatientsDirectory(props){
             setLaunchModalOpen(true);
           }}
           order={sortOrder}
+          showAvatars={showAvatar}
           hideIdentifier={!showIdentifier}
           hideGender={!showGender}
           hideBirthSex={!showBirthSex}
