@@ -250,11 +250,12 @@ Meteor.ServerMethods.define('mcp.generateWithWebLLM', {
 });
 
 Meteor.ServerMethods.define('mcp.generateWithAPIKey', {
-  description: 'Generate an IPS narrative via a BYOK OpenAI/Anthropic API key',
-  // Prompt carries patient clinical content; apiKey is a caller-supplied secret
-  // (bring-your-own-key: used for this one request, never stored or logged).
+  description: 'Generate an IPS narrative via a BYOK cloud API key (Anthropic, OpenAI, Google, xAI — uses the caller\'s saved profile key when apiKey is omitted)',
+  // Prompt carries patient clinical content; apiKey (if supplied) is a secret
+  // that is never stored or logged.
   phi: true,
   allow: 'authenticated',
+  sensitive: true,
   positionalParams: ['params'],
   schemaObject: {
     type: 'object',
@@ -262,113 +263,73 @@ Meteor.ServerMethods.define('mcp.generateWithAPIKey', {
       params: {
         type: 'object',
         properties: {
-          provider: { type: 'string', enum: ['openai', 'anthropic'] },
+          provider: { type: 'string', enum: ['openai', 'anthropic', 'google', 'xai'] },
           model: { type: 'string' },
           apiKey: { type: 'string' },
+          endpoint: { type: 'string' },
           prompt: { type: 'string' },
           patientId: { type: 'string' }
         },
-        required: ['provider', 'model', 'apiKey', 'prompt', 'patientId']
+        required: ['provider', 'model', 'prompt', 'patientId']
       }
     },
     required: ['params']
   }
 }, async function(rpcParams, context){
   const params = get(rpcParams, 'params');
-  if (params.provider !== 'openai' && params.provider !== 'anthropic') {
-    throw new Meteor.Error('invalid-params', 'provider must be "openai" or "anthropic".');
+  const allowedProviders = ['openai', 'anthropic', 'google', 'xai'];
+  if (allowedProviders.indexOf(params.provider) === -1) {
+    throw new Meteor.Error('invalid-params', 'provider must be one of: ' + allowedProviders.join(', ') + '.');
   }
   const patientId = await requireGenerationAccess(context, params);
-  log.info('Generating IPS narrative with a caller-supplied API key', { provider: params.provider, model: params.model });
+  const byollmk = Meteor.Byollmk;
+  if (!byollmk) {
+    throw new Meteor.Error('generation-failed', 'BYOLLMK runner is not loaded on this server.');
+  }
+
+  const explicitKey = get(params, 'apiKey', '');
+  const resolvedKey = await byollmk.resolveApiKeyForUser(context.userId, params.provider, explicitKey);
+  if (!resolvedKey) {
+    throw new Meteor.Error('missing-api-key', 'No API key found for ' + params.provider + '. Save one on My Profile or enter a key.');
+  }
+
+  const defaultOrigins = {
+    openai: 'https://api.openai.com',
+    anthropic: 'https://api.anthropic.com',
+    google: 'https://generativelanguage.googleapis.com',
+    xai: 'https://api.x.ai'
+  };
+  const checkedDest = await byollmk.requireSafeEndpoint(params.endpoint || defaultOrigins[params.provider]);
+  log.info('Generating IPS narrative with BYOK provider', {
+    provider: params.provider,
+    model: params.model,
+    destination: checkedDest.origin,
+    usedSavedKey: !explicitKey
+  });
 
   await methodAccess().audit(context, {
     method: 'mcp.generateWithAPIKey',
     action: 'execute',
     patientId: patientId,
     resourceType: 'Composition',
-    destination: params.provider === 'openai' ? 'https://api.openai.com' : 'https://api.anthropic.com',
-    description: 'Patient summary prompt sent to an external language model (' + params.provider + ', caller-supplied key)'
+    destination: checkedDest.origin,
+    description: 'Patient summary prompt sent to an external language model (' + params.provider + ', ' + (explicitKey ? 'caller-supplied key' : 'saved profile key') + ')'
   });
 
   try {
-    let response;
-      
-      if (params.provider === 'openai') {
-        // OpenAI API call
-        const endpoint = 'https://api.openai.com/v1/chat/completions';
-        
-        const result = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${params.apiKey}`
-          },
-          body: JSON.stringify({
-            model: params.model,
-            messages: [
-              {
-                role: 'system',
-                content: 'You are a clinical assistant helping to generate International Patient Summary narratives. Provide professional, concise clinical summaries.'
-              },
-              {
-                role: 'user',
-                content: params.prompt
-              }
-            ],
-            temperature: 0.7,
-            max_tokens: 1000
-          })
-        });
-
-        const data = await result.json();
-        
-        if (data.error) {
-          throw new Error(data.error.message || 'OpenAI API error');
-        }
-        
-        response = data.choices[0].message.content;
-        
-      } else if (params.provider === 'anthropic') {
-        // Anthropic Claude API call
-        const endpoint = 'https://api.anthropic.com/v1/messages';
-        
-        const result = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': params.apiKey,
-            'anthropic-version': '2023-06-01'
-          },
-          body: JSON.stringify({
-            // NOTE: `temperature` is intentionally omitted. It is rejected (400)
-            // on claude-fable-5 / claude-opus-4-8 / claude-opus-4-7; the model
-            // default is fine for narrative text. Sonnet 4.6 / Haiku 4.5 still
-            // accept it, but dropping it keeps every offered model working.
-            model: params.model,
-            messages: [
-              {
-                role: 'user',
-                content: params.prompt
-              }
-            ],
-            max_tokens: 1000
-          })
-        });
-
-        const data = await result.json();
-        
-        if (data.error) {
-          throw new Error(data.error.message || 'Anthropic API error');
-        }
-        
-        response = data.content[0].text;
-      }
-
-      return response;
-
-    } catch (error) {
-      throw generationError('mcp.generateWithAPIKey', error);
-    }
+    return await byollmk.complete({
+      provider: params.provider,
+      model: params.model,
+      apiKey: resolvedKey,
+      endpoint: params.endpoint || '',
+      systemPrompt: 'You are a clinical assistant helping to generate International Patient Summary narratives. Provide professional, concise clinical summaries.',
+      prompt: params.prompt,
+      maxTokens: 1000,
+      temperature: 0.7
+    });
+  } catch (error) {
+    throw generationError('mcp.generateWithAPIKey', error);
+  }
 });
 
 Meteor.ServerMethods.define('mcp.generateWithOllama', {

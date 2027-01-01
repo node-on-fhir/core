@@ -1,0 +1,27 @@
+{
+  "name": "@node-on-fhir/byollmk",
+  "version": "0.1.0",
+  "description": "Bring-your-own-LLM-key (BYOLLMK) provider picker, live model discovery, and server-side completion runner for Honeycomb",
+  "main": "client.js",
+  "exports": {
+    ".": "./client.js",
+    "./server": "./server.js",
+    "./workflow": "./workflow.json",
+    "./lib/llmEndpoint": "./lib/llmEndpoint.js",
+    "./lib/modelCatalog": "./lib/modelCatalog.js"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0",
+    "@mui/material": "^5.0.0",
+    "@mui/icons-material": "^5.0.0"
+  },
+  "keywords": [
+    "fhir",
+    "healthcare",
+    "honeycomb",
+    "byollmk",
+    "llm"
+  ],
+  "author": "Clinical Meteor",
+  "license": "MIT"
+}

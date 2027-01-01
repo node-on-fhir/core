@@ -552,6 +552,9 @@ jobs:
           name: Saved API key checks (requests and outcomes)
           command: npm run test:api-key-checks
       - run:
+          name: BYOLLMK model catalog and endpoint rules
+          command: npm run test:byollmk
+      - run:
           name: Ambiance image analysis (focus/ink/scrim/palette)
           command: npm run test:ambiance-analysis
       - run:

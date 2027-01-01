@@ -1,0 +1,7 @@
+{
+  "name": "byollmk",
+  "displayName": "BYOLLMK",
+  "routes": [],
+  "sidebarItems": [],
+  "serverEntry": "./server"
+}
