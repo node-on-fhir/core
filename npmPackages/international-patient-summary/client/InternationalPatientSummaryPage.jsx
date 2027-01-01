@@ -538,14 +538,16 @@ function InternationalPatientSummaryPage(props) {
                 >
                   {savingComposition ? 'Saving…' : 'Save'}
                 </Button>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={() => navigate('/compositions')}
-                  sx={{ textTransform: 'none' }}
-                >
-                  Compositions
-                </Button>
+                {get(Meteor, 'settings.public.modules.fhir.Compositions', false) && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={() => navigate('/compositions')}
+                    sx={{ textTransform: 'none' }}
+                  >
+                    Compositions
+                  </Button>
+                )}
               </Box>
             </Box>
 
@@ -623,7 +625,10 @@ function InternationalPatientSummaryPage(props) {
                     '& p': { mt: 0, mb: 1.25, lineHeight: 1.65 },
                     '& ul, & ol': { mt: 0, mb: 1.25, pl: 3 },
                     '& li': { mb: 0.4, lineHeight: 1.55 },
-                    '& hr': { border: 0, borderTop: '1px solid', borderColor: 'divider', my: 2 }
+                    '& hr': { border: 0, borderTop: '1px solid', borderColor: 'divider', my: 2 },
+                    '& table': { width: '100%', borderCollapse: 'collapse', my: 1.5, fontSize: '0.875rem' },
+                    '& th, & td': { textAlign: 'left', px: 1.25, py: 0.75, borderBottom: '1px solid', borderColor: 'divider' },
+                    '& th': { fontWeight: 600, bgcolor: 'action.hover' }
                   }}
                 >
                   {previewHtml ? (

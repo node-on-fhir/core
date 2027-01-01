@@ -78,7 +78,7 @@ function alertSx(severity) {
 function GeneratePatientNarrativeModal({ open, onClose, onGenerated }) {
   const [selection, setSelection] = useState(DEFAULT_LLM_SELECTION);
   const [savedKeyStatus, setSavedKeyStatus] = useState({});
-  const [format, setFormat] = useState('structured');
+  const [format, setFormat] = useState('clinical');
   const [language, setLanguage] = useState('English');
   const [deidentify, setDeidentify] = useState(true);
 

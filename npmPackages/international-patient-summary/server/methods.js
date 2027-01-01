@@ -506,7 +506,7 @@ const COMPARTMENT_COLLECTIONS = [
   { name: 'Specimens',            paths: ['subject.reference'],                   sort: { 'collection.collectedDateTime': -1, 'meta.lastUpdated': -1 } },
   { name: 'NutritionIntakes',     paths: ['subject.reference'],                   sort: { occurrenceDateTime: -1, 'meta.lastUpdated': -1 } },
   { name: 'MolecularSequences',   paths: ['patient.reference'],                   sort: { 'meta.lastUpdated': -1 } },
-  { name: 'DocumentReferences',   paths: ['subject.reference'],                   sort: { date: -1, 'meta.lastUpdated': -1 } }
+  { name: 'DocumentReferences',   paths: ['subject.reference'],                   sort: { date: -1, 'meta.lastUpdated': -1 }, fields: { 'content.attachment.data': 0 } }
 ];
 
 async function resolveAuthoritativePatient(patientId) {
@@ -547,7 +547,11 @@ async function loadPatientCompartment(patientId) {
     if (!collection) { return; }
     const query = {};
     query[spec.paths[0]] = { $in: refValues };
-    results[spec.name] = await collection.find(query, { sort: spec.sort, limit: 100 }).fetchAsync();
+    const options = { sort: spec.sort, limit: 100 };
+    if (spec.fields) {
+      options.fields = spec.fields;
+    }
+    results[spec.name] = await collection.find(query, options).fetchAsync();
   }));
 
   return results;
@@ -697,7 +701,7 @@ Meteor.ServerMethods.define('ips.generateNarrative', {
       endpoint: endpoint,
       systemPrompt: built.systemPrompt,
       prompt: built.userPrompt,
-      maxTokens: 3000,
+      maxTokens: 6000,
       temperature: 0.4
     });
 

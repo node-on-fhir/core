@@ -38,6 +38,19 @@ test('markdownToFhirXhtml emits strict FHIR R4 XHTML and blocks raw HTML / XSS',
   assert.ok(xhtml.includes('<ul><li>Lisinopril 10 mg daily</li><li>Atorvastatin 20 mg nightly</li></ul>'));
 });
 
+test('markdownToFhirXhtml renders Markdown pipe tables as valid escaped FHIR XHTML tables', function() {
+  const md = [
+    '| Condition | Onset |',
+    '|---|---|',
+    '| Fracture of tooth | 2026-12-19 |',
+    '| A&B <test> | 2025-01-01 |'
+  ].join('\n');
+  const xhtml = markdownToFhirXhtml(md);
+  assert.ok(xhtml.includes('<table><thead><tr><th>Condition</th><th>Onset</th></tr></thead>'));
+  assert.ok(xhtml.includes('<tbody><tr><td>Fracture of tooth</td><td>2026-12-19</td></tr>'));
+  assert.ok(xhtml.includes('<tr><td>A&amp;B &lt;test&gt;</td><td>2025-01-01</td></tr></tbody></table>'));
+});
+
 test('extractNarrativeTextFromComposition round-trips Markdown headings and lists from composition.text', function() {
   const md = '## Active Problems\n\n- **Hypertension** (since 2021)\n- Asthma & allergies';
   const xhtml = markdownToFhirXhtml(md);

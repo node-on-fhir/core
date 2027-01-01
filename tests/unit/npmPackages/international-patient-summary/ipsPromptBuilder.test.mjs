@@ -120,9 +120,9 @@ const SAMPLE_COMPARTMENT = {
   ]
 };
 
-test('narrative formats include IPS structured, TOC, clinical prose, and plain language', function() {
+test('narrative formats include clinical prose, IPS headed prose, TOC, and plain language', function() {
   const ids = NARRATIVE_FORMATS.map(function(f) { return f.id; });
-  assert.deepEqual(ids, ['structured', 'toc', 'clinical', 'plain']);
+  assert.deepEqual(ids, ['clinical', 'structured', 'toc', 'plain']);
   assert.ok(NARRATIVE_LANGUAGES.includes('English'));
   assert.ok(NARRATIVE_LANGUAGES.includes('Spanish'));
 });
@@ -195,10 +195,25 @@ test('Safe Harbor groups ages >= 90 as 90+ when deidentify is true', function() 
   assert.equal(built.userPrompt.includes('94'), false);
 });
 
-test('rehydrateDeidentifiedNarrative replaces [PATIENT] placeholder cleanly', function() {
+test('rehydrateDeidentifiedNarrative replaces [PATIENT] placeholder cleanly and formatPatientDisplayName prefers given+family', function() {
   assert.equal(
     rehydrateDeidentifiedNarrative('Based on records for [PATIENT], [PATIENT] takes Lisinopril.', 'Camila Lopez'),
     'Based on records for Camila Lopez, Camila Lopez takes Lisinopril.'
   );
+  assert.equal(formatPatientDisplayName({ name: [{ text: 'Marina, Wilma', given: ['Wilma'], family: 'Marina' }] }), 'Wilma Marina');
   assert.equal(formatPatientDisplayName({ name: [{ text: 'Jane Doe' }] }), 'Jane Doe');
+});
+
+test('DocumentReferences include metadata only and never binary attachment data', function() {
+  const withDoc = Object.assign({}, SAMPLE_COMPARTMENT, {
+    DocumentReferences: [{
+      resourceType: 'DocumentReference',
+      description: 'Lab Report 2026',
+      date: '2026-04-01',
+      content: [{ attachment: { contentType: 'application/pdf', data: 'JVBERi0xLjQKSECRET_BASE64' } }]
+    }]
+  });
+  const built = buildIpsPrompt(withDoc, { format: 'clinical' });
+  assert.ok(built.userPrompt.includes('Lab Report 2026 [application/pdf] (2026-04-01)'));
+  assert.equal(built.userPrompt.includes('JVBERi0xLjQK'), false);
 });

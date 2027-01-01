@@ -71,6 +71,16 @@ export function markdownToFhirXhtml(markdown) {
     if (inOl) { html.push('</ol>'); inOl = false; }
   }
 
+  function parseTableRow(line) {
+    return line.replace(/^\|/, '').replace(/\|$/, '').split('|').map(function(cell) {
+      return cell.trim();
+    });
+  }
+
+  function isTableSeparator(line) {
+    return /^\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(line);
+  }
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
@@ -78,6 +88,28 @@ export function markdownToFhirXhtml(markdown) {
     if (!trimmed) {
       flushParagraph();
       closeLists();
+      continue;
+    }
+
+    // Markdown pipe table (header row + separator row + 0+ body rows)
+    if (trimmed.indexOf('|') !== -1 && i + 1 < lines.length && isTableSeparator(lines[i + 1].trim())) {
+      flushParagraph();
+      closeLists();
+      const headers = parseTableRow(trimmed);
+      const bodyRows = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].trim().indexOf('|') !== -1) {
+        bodyRows.push(parseTableRow(lines[i].trim()));
+        i++;
+      }
+      i--; // step back for loop increment
+      const thead = '<thead><tr>' + headers.map(function(h) { return '<th>' + formatInlineMarkdown(h) + '</th>'; }).join('') + '</tr></thead>';
+      const tbody = bodyRows.length > 0
+        ? '<tbody>' + bodyRows.map(function(row) {
+          return '<tr>' + row.map(function(c) { return '<td>' + formatInlineMarkdown(c) + '</td>'; }).join('') + '</tr>';
+        }).join('') + '</tbody>'
+        : '';
+      html.push('<table>' + thead + tbody + '</table>');
       continue;
     }
 

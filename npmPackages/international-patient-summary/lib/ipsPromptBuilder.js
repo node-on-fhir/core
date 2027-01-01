@@ -9,19 +9,19 @@
 
 export const NARRATIVE_FORMATS = [
   {
+    id: 'clinical',
+    label: 'Clinical Narrative (Prose)',
+    description: 'Concise narrative paragraphs suitable for IPS / TOC Composition.text and clinical handoffs.'
+  },
+  {
     id: 'structured',
-    label: 'IPS Summary (Structured)',
-    description: 'Clear Markdown sections aligned with HL7 IPS headings for personal use and care visits.'
+    label: 'IPS Summary (Headed Prose)',
+    description: 'Short narrative paragraphs organized under standard HL7 IPS headings.'
   },
   {
     id: 'toc',
     label: 'Transitions of Care (TOC)',
-    description: 'Handoff-focused summary emphasizing active conditions, allergies, current meds, recent results, and care-plan gaps.'
-  },
-  {
-    id: 'clinical',
-    label: 'Clinical Prose',
-    description: 'Concise medical narrative paragraphs suitable for chart handoffs and Composition.text.'
+    description: 'Handoff-focused summary emphasizing active conditions, allergies, current meds, recent results, and reconciliation gaps.'
   },
   {
     id: 'plain',
@@ -146,13 +146,16 @@ export function formatPatientDisplayName(patient) {
   if (!patient || typeof patient !== 'object') { return 'Unknown Patient'; }
   const firstNameObj = Array.isArray(patient.name) ? patient.name[0] : patient.name;
   if (!firstNameObj) { return 'Unknown Patient'; }
-  if (typeof firstNameObj.text === 'string' && firstNameObj.text.trim()) {
-    return firstNameObj.text.trim();
-  }
   const given = Array.isArray(firstNameObj.given) ? firstNameObj.given.filter(Boolean).join(' ') : (firstNameObj.given || '');
   const family = firstNameObj.family || '';
   const full = [given, family].filter(Boolean).join(' ').trim();
-  return full || 'Unknown Patient';
+  if (full) {
+    return full;
+  }
+  if (typeof firstNameObj.text === 'string' && firstNameObj.text.trim()) {
+    return firstNameObj.text.trim();
+  }
+  return 'Unknown Patient';
 }
 
 // Accurate birthday-aware age in whole years (never off by 1 before birthday).
@@ -268,33 +271,33 @@ function sliceWithOmissionNote(lines, limit) {
 function buildSystemPrompt({ format, language, deidentified }) {
   const formatGuidance = {
     structured: [
-      'Format as clean Markdown with clear section headings matching the HL7 International Patient Summary (IPS):',
+      'Format as concise narrative prose paragraphs organized under Markdown headings matching the HL7 International Patient Summary (IPS):',
       '## Patient Overview, ## Allergies & Safety Alerts, ## Active Problems & Conditions, ## Current Medications, ## Immunizations, ## Recent Vitals & Labs, ## Procedures, Devices & Care Plan, and ## Records Scope & Potential Gaps.',
-      'Omit optional sub-headings that have no data, but ALWAYS include Allergies & Safety Alerts, Active Problems & Conditions, Current Medications, and Records Scope & Potential Gaps.'
+      'Synthesize related records into readable prose sentences rather than Markdown tables or long raw bullet dumps. Omit optional headings that have no data, but ALWAYS include Allergies & Safety Alerts, Active Problems & Conditions, Current Medications, and Records Scope & Potential Gaps.'
     ].join(' '),
     toc: [
-      'Format as a Transitions of Care (TOC) handoff document in clean Markdown with headings:',
+      'Format as a Transitions of Care (TOC) handoff narrative in clean Markdown with headings:',
       '## Patient & Transition Context, ## Critical Safety & Allergies, ## Active Diagnoses & Clinical Status, ## Documented Medication List, ## Recent Results, Vitals & Procedures, ## Care Plan & Follow-Up, and ## Records Scope & Items to Verify.',
-      'Highlight safety-critical allergies, high-risk medications, and any missing reconciliation items prominently.'
+      'Write concise prose paragraphs under each heading (no Markdown tables). Highlight safety-critical allergies, high-risk medications, and reconciliation gaps prominently.'
     ].join(' '),
     clinical: [
-      'Format as concise, professional clinical prose paragraphs (suitable for FHIR Composition.text narrative), beginning with:',
+      'Format as concise, flowing clinical narrative paragraphs with bold inline section leads (suitable for FHIR Composition.text narrative; do NOT use Markdown tables or long bullet lists), beginning with:',
       '"Based on the health records currently available in this International Patient Summary, ..."',
-      'Conclude with a short paragraph noting which standard IPS sections had no records on file and should be verified directly with the patient.'
+      'Synthesize findings cleanly across problems, allergies, medications, recent labs/vitals, procedures, devices, and care plans. Conclude with a short paragraph noting which standard IPS sections had no records on file and should be verified directly with the patient.'
     ].join(' '),
     plain: [
-      'Format as a clear, patient-friendly personal health summary in plain Markdown using everyday language alongside medical terms in parentheses where helpful.',
-      'Include a short closing checklist titled "## What to Verify at Your Next Visit" highlighting empty sections or records that may need updating.'
+      'Format as a clear, patient-friendly personal health narrative in plain Markdown using short paragraphs and everyday language alongside medical terms in parentheses where helpful (avoid Markdown tables).',
+      'Include a short closing section titled "## What to Verify at Your Next Visit" highlighting empty sections or records that may need updating.'
     ].join(' ')
   };
 
-  const selectedGuidance = formatGuidance[format] || formatGuidance.structured;
+  const selectedGuidance = formatGuidance[format] || formatGuidance.clinical;
   const langInstruction = (language && language !== 'English')
     ? 'Write the entire narrative in ' + language + '. Keep standard medication names and lab units accurate.'
     : 'Write in clear English.';
 
   const deidInstruction = deidentified
-    ? 'Personal identifiers have been removed before sending; refer to the person as [PATIENT] where a name would appear.'
+    ? 'Personal identifiers have been removed before sending; refer to the person simply as [PATIENT] where a name would appear (do NOT add "(de-identified)" after [PATIENT]).'
     : '';
 
   return [
@@ -373,6 +376,7 @@ export function buildIpsPrompt(compartment, options) {
   const specimens = Array.isArray(data.Specimens) ? data.Specimens : [];
   const nutrition = Array.isArray(data.NutritionIntakes) ? data.NutritionIntakes : [];
   const genomics = Array.isArray(data.MolecularSequences) ? data.MolecularSequences : [];
+  const documents = Array.isArray(data.DocumentReferences) ? data.DocumentReferences : [];
 
   // Partition Observations into IPS categories
   const vitalSigns = [];
@@ -456,7 +460,7 @@ export function buildIpsPrompt(compartment, options) {
   blocks.push('<PATIENT_RECORDS>');
   blocks.push('PATIENT DEMOGRAPHICS:');
   if (deidentify) {
-    blocks.push('- Name: [PATIENT] (de-identified)');
+    blocks.push('- Name: [PATIENT]');
     blocks.push('- Age: ' + safeAgeText);
     blocks.push('- Administrative Gender: ' + gender);
   } else {
@@ -669,6 +673,20 @@ export function buildIpsPrompt(compartment, options) {
       return '- Genomics: ' + desc + (ref ? ' (' + ref + ')' : '');
     })),
     SECTION_LIMITS.specimens + SECTION_LIMITS.molecularSequences
+  );
+
+  // DocumentReferences: metadata ONLY (title/type/date/contentType — never raw
+  // PDF/image binary attachment data).
+  addSection(
+    'ATTACHED CLINICAL DOCUMENTS (METADATA ONLY — CONTENTS NOT PARSED HERE)',
+    documents.map(function(doc) {
+      const title = cleanText(doc.description || readPath(doc, 'content.0.attachment.title', ''), 120)
+        || codingDisplay(doc.type, 'Clinical document');
+      const contentType = cleanText(readPath(doc, 'content.0.attachment.contentType', ''), 40);
+      const date = shortDate(doc.date || readPath(doc, 'meta.lastUpdated', ''));
+      return '- ' + title + (contentType ? ' [' + contentType + ']' : '') + (date ? ' (' + date + ')' : '');
+    }),
+    10
   );
 
   blocks.push('</PATIENT_RECORDS>');
