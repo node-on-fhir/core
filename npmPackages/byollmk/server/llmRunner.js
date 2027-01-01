@@ -274,6 +274,7 @@ async function postJsonNoRedirect(url, headers, body) {
 }
 
 export async function runLlmCompletionWithMeta({
+  userId,
   provider,
   model,
   apiKey,
@@ -283,6 +284,9 @@ export async function runLlmCompletionWithMeta({
   maxTokens = 1000,
   temperature = 0.7
 }) {
+  if (!apiKey && userId && provider !== 'ollama' && provider !== 'local-ollama') {
+    apiKey = await resolveApiKeyForUser(userId, provider, '');
+  }
   const systemText = typeof systemPrompt === 'string' && systemPrompt.trim()
     ? systemPrompt.trim()
     : 'You are a helpful clinical documentation assistant.';

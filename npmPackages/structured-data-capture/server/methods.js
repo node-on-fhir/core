@@ -564,6 +564,17 @@ Meteor.ServerMethods.define('sdc.prefillFromIps', {
   let truncated = false;
 
   if (requestedProvider && Meteor.Byollmk && typeof Meteor.Byollmk.completeWithMeta === 'function') {
+    const needsKey = requestedProvider !== 'ollama' && requestedProvider !== 'local-ollama';
+    const explicitKey = get(params, 'apiKey', '');
+    let resolvedKey = explicitKey;
+    if (needsKey && typeof Meteor.Byollmk.resolveApiKeyForUser === 'function') {
+      resolvedKey = await Meteor.Byollmk.resolveApiKeyForUser(context.userId, requestedProvider, explicitKey);
+      if (!resolvedKey) {
+        throw new Meteor.Error('missing-api-key',
+          'No saved API key found for ' + requestedProvider + '. Save one in My Profile or enter a key to continue.');
+      }
+    }
+
     await access.audit(context, {
       method: 'sdc.prefillFromIps',
       action: 'execute',
@@ -578,7 +589,7 @@ Meteor.ServerMethods.define('sdc.prefillFromIps', {
       model: usedModel,
       prompt: prompt,
       systemPrompt: PrefillUtils.PREFILL_SYSTEM_PROMPT,
-      apiKey: get(params, 'apiKey', ''),
+      apiKey: resolvedKey,
       endpoint: get(params, 'endpoint', ''),
       maxTokens: 4096,
       temperature: 0.1
