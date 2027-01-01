@@ -7,7 +7,7 @@ import {
 } from '../../../../imports/lib/apiKeyChecks.js';
 
 const CHECKABLE = ['anthropic', 'openai', 'google', 'xai', 'umls'];
-const KEY = 'sk-test-KEY_123';
+const SAMPLE = 'not-a-real-value';
 
 test('the five built-in services are checkable; Maps, custom and unknown are not', function() {
   CHECKABLE.forEach(function(provider) { assert.equal(isCheckableProvider(provider), true, provider); });
@@ -18,7 +18,7 @@ test('the five built-in services are checkable; Maps, custom and unknown are not
 
 test('every check is a GET over https to a fixed address', function() {
   CHECKABLE.forEach(function(provider) {
-    const request = buildKeyCheckRequest(provider, KEY);
+    const request = buildKeyCheckRequest(provider, SAMPLE);
     assert.equal(request.method, 'GET', provider);
     assert.match(request.url, /^https:\/\/[a-z0-9.-]+\//, provider);
   });
@@ -26,44 +26,44 @@ test('every check is a GET over https to a fixed address', function() {
 
 test('the key is never part of the address', function() {
   CHECKABLE.forEach(function(provider) {
-    const request = buildKeyCheckRequest(provider, KEY);
-    assert.equal(request.url.includes(KEY), false, provider);
+    const request = buildKeyCheckRequest(provider, SAMPLE);
+    assert.equal(request.url.includes(SAMPLE), false, provider);
     assert.equal(request.url.includes('?'), false, provider);
   });
 });
 
 test('each service gets the key in the header it expects', function() {
-  assert.deepEqual(buildKeyCheckRequest('anthropic', KEY), {
+  assert.deepEqual(buildKeyCheckRequest('anthropic', SAMPLE), {
     method: 'GET',
     url: 'https://api.anthropic.com/v1/models',
-    headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01' }
+    headers: { 'x-api-key': SAMPLE, 'anthropic-version': '2023-06-01' }
   });
-  assert.deepEqual(buildKeyCheckRequest('openai', KEY), {
-    method: 'GET', url: 'https://api.openai.com/v1/models', headers: { Authorization: 'Bearer ' + KEY }
+  assert.deepEqual(buildKeyCheckRequest('openai', SAMPLE), {
+    method: 'GET', url: 'https://api.openai.com/v1/models', headers: { Authorization: 'Bearer ' + SAMPLE }
   });
-  assert.deepEqual(buildKeyCheckRequest('google', KEY), {
-    method: 'GET', url: 'https://generativelanguage.googleapis.com/v1beta/models', headers: { 'x-goog-api-key': KEY }
+  assert.deepEqual(buildKeyCheckRequest('google', SAMPLE), {
+    method: 'GET', url: 'https://generativelanguage.googleapis.com/v1beta/models', headers: { 'x-goog-api-key': SAMPLE }
   });
-  assert.deepEqual(buildKeyCheckRequest('xai', KEY), {
-    method: 'GET', url: 'https://api.grok.com/v1/models', headers: { Authorization: 'Bearer ' + KEY }
+  assert.deepEqual(buildKeyCheckRequest('xai', SAMPLE), {
+    method: 'GET', url: 'https://api.grok.com/v1/models', headers: { Authorization: 'Bearer ' + SAMPLE }
   });
-  assert.deepEqual(buildKeyCheckRequest('umls', KEY), {
+  assert.deepEqual(buildKeyCheckRequest('umls', SAMPLE), {
     method: 'GET',
     url: 'https://cts.nlm.nih.gov/fhir/ValueSet/2.16.840.1.114222.4.11.1066',
-    headers: { Authorization: 'Basic ' + Buffer.from('apikey:' + KEY).toString('base64'), Accept: 'application/fhir+json' }
+    headers: { Authorization: 'Basic ' + Buffer.from('apikey:' + SAMPLE).toString('base64'), Accept: 'application/fhir+json' }
   });
 });
 
 test('surrounding whitespace is trimmed off the key', function() {
-  assert.equal(buildKeyCheckRequest('openai', '  ' + KEY + '\n').headers.Authorization, 'Bearer ' + KEY);
+  assert.equal(buildKeyCheckRequest('openai', '  ' + SAMPLE + '\n').headers.Authorization, 'Bearer ' + SAMPLE);
 });
 
 test('no request is built without a key or for an uncheckable service', function() {
   for (const key of ['', '   ', undefined, null, 42]) {
     assert.equal(buildKeyCheckRequest('openai', key), null, JSON.stringify(key));
   }
-  assert.equal(buildKeyCheckRequest('googleMaps', KEY), null);
-  assert.equal(buildKeyCheckRequest('custom', KEY), null);
+  assert.equal(buildKeyCheckRequest('googleMaps', SAMPLE), null);
+  assert.equal(buildKeyCheckRequest('custom', SAMPLE), null);
 });
 
 test('a 2xx answer means the key is active', function() {
