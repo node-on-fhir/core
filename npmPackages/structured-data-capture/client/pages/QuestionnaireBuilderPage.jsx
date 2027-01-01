@@ -171,8 +171,13 @@ export function QuestionnaireBuilderPage() {
 
   const updateAnswerOption = function(itemIndex, optionIndex, display) {
     const newQuestionnaire = { ...questionnaire };
-    newQuestionnaire.item[itemIndex].answerOption[optionIndex].valueCoding.display = display;
-    newQuestionnaire.item[itemIndex].answerOption[optionIndex].valueCoding.code = display.toLowerCase().replace(/\s+/g, '-');
+    const opt = newQuestionnaire.item[itemIndex].answerOption[optionIndex];
+    if (opt && opt.valueCoding) {
+      opt.valueCoding.display = display;
+      opt.valueCoding.code = display.toLowerCase().replace(/\s+/g, '-');
+    } else if (opt) {
+      opt.valueString = display;
+    }
     setQuestionnaire(newQuestionnaire);
   };
 
@@ -351,7 +356,7 @@ export function QuestionnaireBuilderPage() {
                       <ListItem key={optIndex}>
                         <TextField
                           size="small"
-                          value={option.valueCoding.display}
+                          value={get(option, 'valueCoding.display', get(option, 'valueString', ''))}
                           onChange={(e) => updateAnswerOption(selectedItemIndex, optIndex, e.target.value)}
                         />
                         <ListItemSecondaryAction>

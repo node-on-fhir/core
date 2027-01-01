@@ -279,15 +279,28 @@ export function QuestionnaireForm(props) {
     return QuestionnaireUtils.getFlattenedItems(questionnaire);
   }, [questionnaire]);
 
-  // Masthead metadata readout: questionnaire draft status · response status · patient · save state
+  // Clean title & dedicated questionnaire subheader (status · version · source edition)
+  const rawTitle = get(questionnaire, 'title', 'Questionnaire');
+  const displayTitle = typeof rawTitle === 'string'
+    ? rawTitle.replace(/\s*[—–-]\s*Chronicle research draft\b/i, '').replace(/\s{2,}/g, ' ').trim()
+    : 'Questionnaire';
   const questionnaireStatus = get(questionnaire, 'status', '');
   const questionnaireVersion = get(questionnaire, 'version', '');
-  const questionnaireStatusLabel = questionnaireStatus === 'draft'
-    ? ('QUESTIONNAIRE DRAFT' + (questionnaireVersion ? ' v' + questionnaireVersion : ''))
-    : (questionnaireStatus === 'retired' ? 'RETIRED QUESTIONNAIRE' : null);
+  const isExperimental = get(questionnaire, 'experimental', false) === true;
+  const sourceEditionIdent = (get(questionnaire, 'identifier', []) || []).find(function(ident) {
+    return String(get(ident, 'system', '')).endsWith('/source-edition');
+  });
+  const sourceEdition = get(sourceEditionIdent, 'value', '');
+  const subheaderParts = [
+    questionnaireStatus === 'draft' ? 'Draft' : (questionnaireStatus === 'retired' ? 'Retired' : null),
+    questionnaireVersion ? ('v' + questionnaireVersion) : null,
+    isExperimental ? 'Research prototype' : null,
+    sourceEdition ? ('Source edition: ' + sourceEdition) : null
+  ].filter(Boolean);
+
+  // Masthead metadata readout: response status · patient · save state
   const patientDisplay = get(response, 'subject.display');
   const mastheadSegments = [
-    questionnaireStatusLabel,
     readOnly ? 'READ-ONLY' : String(get(response, 'status', 'in-progress')).toUpperCase(),
     patientDisplay ? String(patientDisplay).toUpperCase() : null,
     isSaving
@@ -364,8 +377,21 @@ export function QuestionnaireForm(props) {
                     lineHeight: 1.15
                   }}
                 >
-                  {get(questionnaire, 'title', 'Questionnaire')}
+                  {displayTitle}
                 </Typography>
+                {subheaderParts.length > 0 && (
+                  <Typography
+                    variant="subtitle2"
+                    component="div"
+                    sx={{
+                      color: 'var(--stone)',
+                      fontWeight: 400,
+                      mt: 0.75
+                    }}
+                  >
+                    {subheaderParts.join(' · ')}
+                  </Typography>
+                )}
                 <Box
                   className="sdc-rule"
                   sx={{ height: '1px', bgcolor: 'var(--accent)', mt: 1.5, mb: 1 }}

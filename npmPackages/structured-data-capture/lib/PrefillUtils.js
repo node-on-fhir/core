@@ -156,16 +156,31 @@ function flattenAnswerableItems(questionnaire) {
         const options = get(item, 'answerOption');
         if (isArray(options)) {
           entry.answerOptions = options.map(function(o) {
-            const opt = {
-              code: get(o, 'valueCoding.code'),
-              display: get(o, 'valueCoding.display')
-            };
-            const system = get(o, 'valueCoding.system');
-            if (system) {
-              opt.system = system;
+            if (o && o.valueCoding) {
+              const opt = {
+                code: get(o, 'valueCoding.code'),
+                display: get(o, 'valueCoding.display')
+              };
+              const system = get(o, 'valueCoding.system');
+              if (system) {
+                opt.system = system;
+              }
+              return opt;
             }
-            return opt;
-          });
+            if (o && o.valueString !== undefined) {
+              const str = String(o.valueString);
+              return { code: str, display: str, optionType: 'string' };
+            }
+            if (o && o.valueInteger !== undefined) {
+              const str = String(o.valueInteger);
+              return { code: str, display: str, optionType: 'integer', rawValue: o.valueInteger };
+            }
+            if (o && o.valueDate !== undefined) {
+              const str = String(o.valueDate);
+              return { code: str, display: str, optionType: 'date' };
+            }
+            return { code: undefined, display: undefined };
+          }).filter(function(opt) { return opt.code !== undefined || opt.display !== undefined; });
         }
         items.push(entry);
       }
@@ -182,6 +197,24 @@ function buildPrefillPrompt(questionnaire, narrativeText, options) {
   const demographics = opts.patient ? summarizePatientDemographics(opts.patient) : '';
   const formTitle = get(questionnaire, 'title') || get(questionnaire, 'name') || 'Assessment';
 
+  // Compact per-question lines keep large forms (e.g. FAA 8500-8's 91 items)
+  // well within prompt budgets while preserving linkId, section, type, and options.
+  const compactCatalog = catalog.map(function(item) {
+    const compact = {
+      linkId: item.linkId,
+      text: item.text,
+      type: item.type
+    };
+    if (item.section) { compact.section = item.section; }
+    if (item.repeats) { compact.repeats = true; }
+    if (isArray(item.answerOptions) && item.answerOptions.length > 0) {
+      compact.answerOptions = item.answerOptions.map(function(o) {
+        return o.code === o.display ? o.code : { code: o.code, display: o.display };
+      });
+    }
+    return compact;
+  });
+
   const parts = [
     'Fill out the following clinical assessment ("' + formTitle + '") using ONLY facts explicitly stated in the patient demographics and patient summary below.'
   ];
@@ -197,14 +230,14 @@ function buildPrefillPrompt(questionnaire, narrativeText, options) {
   parts.push(
     '',
     'FORM QUESTIONS (JSON):',
-    JSON.stringify(catalog, null, 2),
+    '[\n' + compactCatalog.map(function(c) { return '  ' + JSON.stringify(c); }).join(',\n') + '\n]',
     '',
     'INSTRUCTIONS:',
     '- Answer ONLY questions whose answer is directly supported by the patient demographics or summary. Omit everything else — never guess or fabricate values.',
     '- Do NOT copy the patient\'s name, phone, or identifiers into Examiner, Dentist, Provider, or Clinician fields.',
     '- Do NOT assume a medical or dental condition is absent simply because it is not mentioned in the summary.',
     '- Respond with ONLY a JSON array of objects: [{"linkId": "...", "value": ..., "reason": "brief citation from the record"}]',
-    '- choice questions: value must be one of the answerOptions codes; if repeats is true, value is an array of codes.',
+    '- choice questions: value must match one of the answerOptions codes/values; if repeats is true, value is an array of codes/values.',
     '- boolean: true or false. date: "YYYY-MM-DD". integer/decimal: a number. string/text: a string.'
   );
 
@@ -244,24 +277,32 @@ function coerceAnswerValue(catalogItem, rawValue) {
     case 'time':
       return (typeof rawValue === 'string' && rawValue.length > 0) ? rawValue : undefined;
     case 'choice': {
-      // repeats: array of option codes — stored as one valueCoding answer per code by ResponseUtils.createAnswerFromValue
+      const toChoiceValue = function(opt) {
+        if (opt.optionType === 'string') { return { valueString: opt.display }; }
+        if (opt.optionType === 'integer') { return { valueInteger: opt.rawValue }; }
+        if (opt.optionType === 'date') { return { valueDate: opt.display }; }
+        const coding = { code: opt.code, display: opt.display };
+        if (opt.system) { coding.system = opt.system; }
+        return coding;
+      };
+      // repeats: array of option codes (coding) or { valueString } objects (string)
       if (get(catalogItem, 'repeats') && isArray(rawValue)) {
-        const codes = rawValue.map(function(v) {
+        const vals = rawValue.map(function(v) {
           const opt = matchChoiceOption(catalogItem, v);
-          return opt ? opt.code : null;
+          if (!opt) { return null; }
+          return opt.optionType === 'string' ? { valueString: opt.display } : opt.code;
         }).filter(Boolean);
-        return codes.length > 0 ? codes : undefined;
+        return vals.length > 0 ? vals : undefined;
       }
       const single = isArray(rawValue) ? rawValue[0] : rawValue;
       const opt = matchChoiceOption(catalogItem, single);
       if (!opt) { return undefined; }
-      const coding = { code: opt.code, display: opt.display };
-      if (opt.system) { coding.system = opt.system; }
-      return coding;
+      return toChoiceValue(opt);
     }
     case 'open-choice': {
       const opt = matchChoiceOption(catalogItem, rawValue);
       if (opt) {
+        if (opt.optionType === 'string') { return opt.display; }
         const coding = { code: opt.code, display: opt.display };
         if (opt.system) { coding.system = opt.system; }
         return coding;
@@ -327,8 +368,16 @@ function formatAnswerDisplay(answer) {
   const val = answer.value;
   if (val === true) { return 'Yes'; }
   if (val === false) { return 'No'; }
-  if (isArray(val)) { return val.join(', '); }
+  if (isArray(val)) {
+    return val.map(function(v) {
+      if (v && typeof v === 'object') { return v.valueString || v.display || v.code || ''; }
+      return String(v);
+    }).filter(Boolean).join(', ');
+  }
   if (val && typeof val === 'object') {
+    if (val.valueString !== undefined) { return String(val.valueString); }
+    if (val.valueInteger !== undefined) { return String(val.valueInteger); }
+    if (val.valueDate !== undefined) { return String(val.valueDate); }
     return val.display || val.code || JSON.stringify(val);
   }
   return String(val === undefined || val === null ? '' : val);

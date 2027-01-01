@@ -84,7 +84,7 @@ test('buildPrefillPrompt embeds the narrative and the question catalog', functio
   const prompt = PrefillUtils.buildPrefillPrompt(intakeQuestionnaire, 'The patient has diabetes.');
   assert.match(prompt, /PATIENT SUMMARY:/);
   assert.match(prompt, /The patient has diabetes\./);
-  assert.match(prompt, /"linkId": "conditions"/);
+  assert.match(prompt, /"linkId":\s*"conditions"/);
   assert.match(prompt, /JSON array/);
 });
 
@@ -194,4 +194,62 @@ test('summarizePatientDemographics and buildPrefillPrompt include structured dem
   assert.match(prompt, /PATIENT DEMOGRAPHICS:/);
   assert.match(prompt, /Family name: Marina/);
   assert.match(prompt, /Examiner, Dentist, Provider/);
+});
+
+test('valueString answerOptions (FAA 8500-8 / NASA 100.1A) flatten, prompt, parse, and format cleanly', function() {
+  const faaSample = {
+    resourceType: 'Questionnaire',
+    title: 'Airman Medical Certification (FAA 8500-8)',
+    item: [
+      {
+        linkId: 'app', type: 'group', text: 'Applicant history',
+        item: [
+          {
+            linkId: '1-2', type: 'choice', text: 'Certificate class requested',
+            answerOption: [
+              { valueString: 'First' },
+              { valueString: 'Second' },
+              { valueString: 'Third' },
+              { valueString: 'Other / verify' }
+            ]
+          }
+        ]
+      },
+      {
+        linkId: 'exam', type: 'group', text: 'AME examination',
+        item: [
+          {
+            linkId: '29', type: 'choice', text: 'External ears',
+            answerOption: [
+              { valueString: 'Normal' },
+              { valueString: 'Abnormal' }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  const flat = PrefillUtils.flattenAnswerableItems(faaSample);
+  assert.equal(flat.length, 2);
+  assert.deepEqual(flat[0].answerOptions.map(function(o) { return o.display; }), ['First', 'Second', 'Third', 'Other / verify']);
+  assert.equal(flat[0].answerOptions[0].optionType, 'string');
+
+  const prompt = PrefillUtils.buildPrefillPrompt(faaSample, 'Applicant requested Third class; external ears normal.');
+  assert.match(prompt, /"First"/);
+  assert.match(prompt, /"Normal"/);
+
+  const answers = PrefillUtils.parsePrefillAnswers(
+    JSON.stringify([
+      { linkId: '1-2', value: 'third', reason: 'Requested Third class' },
+      { linkId: '29', value: 'Normal', reason: 'External ears normal' }
+    ]),
+    faaSample
+  );
+  assert.deepEqual(answers, [
+    { linkId: '1-2', value: { valueString: 'Third' }, type: 'choice', reason: 'Requested Third class' },
+    { linkId: '29', value: { valueString: 'Normal' }, type: 'choice', reason: 'External ears normal' }
+  ]);
+  assert.equal(PrefillUtils.formatAnswerDisplay(answers[0]), 'Third');
+  assert.equal(PrefillUtils.formatAnswerDisplay(answers[1]), 'Normal');
 });

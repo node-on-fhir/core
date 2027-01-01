@@ -30,26 +30,29 @@ export function DecimalQuestion(props) {
 
   const type = get(item, 'type');
   
-  // Get constraints
-  const minValue = get(item, 'extension', []).find(e => 
+  // Get constraints — leave undefined unless explicitly declared on the item
+  // (never silently clamp unbounded numeric fields like Weight or Pilot Time to 100).
+  const rawMin = get(item, 'extension', []).find(e =>
     e.url === 'http://hl7.org/fhir/StructureDefinition/minValue'
-  )?.valueDecimal ?? 0;
-  
-  const maxValue = get(item, 'extension', []).find(e => 
+  )?.valueDecimal;
+  const rawMax = get(item, 'extension', []).find(e =>
     e.url === 'http://hl7.org/fhir/StructureDefinition/maxValue'
-  )?.valueDecimal ?? 100;
+  )?.valueDecimal;
 
   // Get decimal places
-  const decimalPlaces = get(item, 'extension', []).find(e => 
+  const decimalPlaces = get(item, 'extension', []).find(e =>
     e.url === 'http://hl7.org/fhir/StructureDefinition/maxDecimalPlaces'
   )?.valueInteger ?? 2;
 
   // Check for slider control
-  const controlExtension = get(item, 'extension', []).find(e => 
+  const controlExtension = get(item, 'extension', []).find(e =>
     e.url === 'http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl'
   );
   const controlType = get(controlExtension, 'valueCodeableConcept.coding[0].code');
   const isSlider = controlType === 'slider';
+
+  const minValue = rawMin !== undefined ? rawMin : (isSlider ? 0 : undefined);
+  const maxValue = rawMax !== undefined ? rawMax : (isSlider ? 100 : undefined);
 
   // Get unit for quantity type
   const unit = type === 'quantity' ? get(item, 'extension', []).find(e => 
