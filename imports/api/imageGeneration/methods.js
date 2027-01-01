@@ -184,7 +184,8 @@ Meteor.ServerMethods.define('imageGeneration.generatePortrait', {
     properties: {
       patientId: { type: 'string' },
       prompt: { type: 'string' },
-      referenceImage: { type: ['object', 'null'] }
+      referenceImage: { type: ['object', 'null'] },
+      stylization: { type: ['number', 'null'] }
     },
     required: ['patientId']
   }
@@ -227,7 +228,9 @@ Meteor.ServerMethods.define('imageGeneration.generatePortrait', {
   const composed = composePortraitPrompt({
     houseStyle: settings.houseStyle,
     fragments: collected.fragments,
-    userPrompt: get(params, 'prompt', '')
+    userPrompt: get(params, 'prompt', ''),
+    hasReferenceImage: Boolean(referenceImage),
+    stylization: referenceImage ? get(params, 'stylization', 50) : undefined
   });
 
   log.phi('[imageGeneration.generatePortrait] Generating', {

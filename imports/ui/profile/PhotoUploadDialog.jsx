@@ -198,7 +198,7 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
           </>
         ) : (
           <>
-            <Box sx={{ position: 'relative', height: 260, borderRadius: 2, overflow: 'hidden' }}>
+            <Box sx={{ position: 'relative', height: 340, borderRadius: 2, overflow: 'hidden' }}>
               <Cropper
                 image={imageSrc}
                 crop={crop}
