@@ -241,13 +241,17 @@ function InternationalPatientSummaryPage(props) {
     try {
       const compartment = await collectIPSData(patientId);
       const patient = compartment.Patient || selectedPatient;
+      const savedComp = (!hasUnsavedChanges && activeCompositionId)
+        ? savedCompositions.find(function(c) { return c._id === activeCompositionId; })
+        : null;
       const composition = buildIpsComposition({
         patient: patient,
         patientId: patientId,
         patientDisplayName: formatPatientDisplayName(patient),
         narrative: narrativeContent,
         compartment: compartment,
-        generationMeta: generationMeta
+        generationMeta: generationMeta,
+        existingComposition: savedComp
       });
       const bundle = buildIpsDocumentBundle({
         composition: composition,
@@ -704,7 +708,18 @@ function InternationalPatientSummaryPage(props) {
                 </Button>
               </ButtonGroup>
             </Box>
-            <IpsContent ref={ipsContentRef} expanded={expanded} collapsed={collapsed} displayMode={displayMode} onResourceClick={handleResourceClick} />
+            <IpsContent
+              ref={ipsContentRef}
+              expanded={expanded}
+              collapsed={collapsed}
+              displayMode={displayMode}
+              onResourceClick={handleResourceClick}
+              narrativeContent={narrativeContent}
+              activeComposition={savedCompositions.find(function(c) { return c._id === activeCompositionId; }) || null}
+              hasUnsavedChanges={hasUnsavedChanges}
+              onEditNarrative={function() { handleViewModeChange(null, 'editor'); }}
+              onGenerateNarrative={openNarrativeDialog}
+            />
           </Box>
         );
       case 'tabbed':

@@ -110,3 +110,24 @@ test('buildIpsDocumentBundle puts Composition first, Patient second, and dedupli
   assert.equal(bundle.entry[1].resource.resourceType, 'Patient');
   assert.equal(bundle.entry[2].resource.resourceType, 'Condition');
 });
+
+test('buildIpsComposition preserves persisted id, identifier, date, and meta when existingComposition is provided', function() {
+  const comp = buildIpsComposition({
+    patient: { resourceType: 'Patient', _id: 'pat-1' },
+    patientDisplayName: 'Wilma Marina',
+    narrative: 'Saved narrative text.',
+    compartment: {},
+    existingComposition: {
+      _id: 'mongo-comp-1',
+      id: 'fhir-comp-1',
+      identifier: { system: 'urn:oid:2.16.840.1.113883.2.4.6.3', value: 'IPS-12345' },
+      date: '2026-12-31T20:00:00.000Z',
+      title: 'International Patient Summary',
+      meta: { versionId: '1', profile: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips'] }
+    }
+  });
+  assert.equal(comp.id, 'fhir-comp-1');
+  assert.equal(comp.identifier.value, 'IPS-12345');
+  assert.equal(comp.date, '2026-12-31T20:00:00.000Z');
+  assert.equal(comp.meta.profile[0], 'http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips');
+});

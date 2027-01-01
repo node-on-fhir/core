@@ -235,7 +235,8 @@ export function buildIpsComposition({
   narrative,
   compartment,
   generationMeta,
-  documentType
+  documentType,
+  existingComposition
 }) {
   const isToc = documentType === 'toc' || (generationMeta && generationMeta.format === 'toc');
   const typeCoding = isToc
@@ -246,23 +247,38 @@ export function buildIpsComposition({
   const resolvedPatientId = (patient && (patient._id || patient.id)) || patientId || '';
   const data = compartment || {};
 
-  const authorDisplay = (generationMeta && generationMeta.model)
-    ? 'IPS Narrative Generator (' + (generationMeta.provider || 'llm') + ' / ' + generationMeta.model + ')'
-    : 'International Patient Summary Generator';
+  const authorDisplay = (existingComposition && existingComposition.author)
+    ? existingComposition.author
+    : (generationMeta && generationMeta.model)
+      ? 'IPS Narrative Generator (' + (generationMeta.provider || 'llm') + ' / ' + generationMeta.model + ')'
+      : 'International Patient Summary Generator';
 
   const composition = {
     resourceType: 'Composition',
-    status: 'final',
+    status: (existingComposition && existingComposition.status) || 'final',
     type: { coding: [typeCoding] },
     subject: {
       reference: 'Patient/' + resolvedPatientId,
       display: patientDisplayName || 'Unknown Patient'
     },
-    date: new Date().toISOString(),
+    date: (existingComposition && existingComposition.date) || new Date().toISOString(),
     author: [{ display: authorDisplay }],
-    title: isToc ? 'Transitions of Care Summary' : 'International Patient Summary',
+    title: (existingComposition && existingComposition.title) || (isToc ? 'Transitions of Care Summary' : 'International Patient Summary'),
     section: []
   };
+
+  // Preserve persisted identity when exporting an already-saved Composition.
+  if (existingComposition) {
+    if (existingComposition.id || existingComposition._id) {
+      composition.id = existingComposition.id || existingComposition._id;
+    }
+    if (existingComposition.identifier) {
+      composition.identifier = existingComposition.identifier;
+    }
+    if (existingComposition.meta && typeof existingComposition.meta === 'object') {
+      composition.meta = Object.assign({}, existingComposition.meta);
+    }
+  }
 
   // Top-level DomainResource.text — canonical home for IPS and TOC document narrative.
   if (xhtml) {
@@ -306,7 +322,7 @@ export function buildIpsComposition({
 
   // Record AI provenance tags cleanly (safe metadata only, no keys or prompts)
   if (generationMeta && generationMeta.model) {
-    composition.meta = {
+    composition.meta = Object.assign({}, composition.meta || {}, {
       tag: [
         {
           system: 'urn:node-on-fhir:ai-provenance',
@@ -314,7 +330,7 @@ export function buildIpsComposition({
           display: 'AI-assisted narrative (' + String(generationMeta.model) + (generationMeta.deidentified ? ', de-identified' : '') + ')'
         }
       ]
-    };
+    });
   }
 
   return composition;

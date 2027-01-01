@@ -762,6 +762,8 @@ Meteor.ServerMethods.define('ips.listCompositions', {
     return {
       _id: doc._id,
       id: doc.id,
+      identifier: doc.identifier || null,
+      meta: doc.meta || null,
       title: doc.title || 'International Patient Summary',
       date: doc.date || get(doc, 'meta.lastUpdated', ''),
       status: doc.status || 'final',
