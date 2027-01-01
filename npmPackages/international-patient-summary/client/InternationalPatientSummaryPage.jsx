@@ -468,7 +468,7 @@ function InternationalPatientSummaryPage(props) {
         return (
           <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden', gap: 1.5 }}>
             {/* Editor toolbar */}
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, pt: 0.75 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                 <ToggleButtonGroup
                   size="small"
@@ -538,16 +538,14 @@ function InternationalPatientSummaryPage(props) {
                 >
                   {savingComposition ? 'Saving…' : 'Save'}
                 </Button>
-                {get(Meteor, 'settings.public.modules.fhir.Compositions', false) && (
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    onClick={() => navigate('/compositions')}
-                    sx={{ textTransform: 'none' }}
-                  >
-                    Compositions
-                  </Button>
-                )}
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => navigate('/compositions')}
+                  sx={{ textTransform: 'none' }}
+                >
+                  Compositions
+                </Button>
               </Box>
             </Box>
 
