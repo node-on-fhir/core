@@ -702,7 +702,8 @@ let dynamicRoutes = [
     element: <HomePage />
   }, {
     path: "/index",
-    element: <HomePage />
+    element: <HomePage />,
+    requireAuth: true
   }, {
     path: "/getting-started",
     element: <GettingStartedPage />
@@ -773,7 +774,8 @@ let dynamicRoutes = [
     defaultSurface: "flat"
   }, {
     path: "/biomarkers-charting",
-    element: <BiomarkerChartingPage />
+    element: <BiomarkerChartingPage />,
+    requireAuth: true
   }, {
     path: "/inline-instruments",
     element: <InstrumentsGalleryPage />

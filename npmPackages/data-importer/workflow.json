@@ -2,7 +2,7 @@
   "name": "data-importer",
   "displayName": "Data Importer",
   "routes": [
-    { "name": "Import", "path": "/import-data", "component": "DataImportPage", "requireAuth": false },
+    { "name": "Import", "path": "/import-data", "component": "DataImportPage", "requireAuth": true },
     { "name": "EditorRoute", "path": "/data-editor", "component": "EditorPage", "requireAuth": true }
   ],
   "sidebarItems": [
