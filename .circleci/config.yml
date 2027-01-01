@@ -549,6 +549,9 @@ jobs:
           name: Landing page panel views and security notice
           command: npm run test:landing-panel
       - run:
+          name: Saved API key checks (requests and outcomes)
+          command: npm run test:api-key-checks
+      - run:
           name: Ambiance image analysis (focus/ink/scrim/palette)
           command: npm run test:ambiance-analysis
       - run:

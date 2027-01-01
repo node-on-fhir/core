@@ -10,20 +10,35 @@
 // full value is handed out solely through `reveal`/`getForProvider`, both
 // owner-scoped. Values are stored plaintext in Mongo (same posture as
 // settings-file keys); at-rest encryption is a possible follow-up.
+//
+// `check` asks the key's service whether it still accepts the key (one free,
+// read-only request per imports/lib/apiKeyChecks.js). It runs only when asked,
+// reports a state and nothing else, and stores nothing.
+//
+// Other server code reaches this store through Meteor.UserApiKeys (set at the
+// bottom of this file). Workflow packages load before imports/api, so they
+// must read Meteor.UserApiKeys when they are called, not when they load.
 
 import { Meteor } from 'meteor/meteor';
 import { Random } from 'meteor/random';
+import { fetch } from 'meteor/fetch';
 import { get } from 'lodash';
+
+import { CHECK_STATES, isCheckableProvider, buildKeyCheckRequest, stateForOutcome } from '/imports/lib/apiKeyChecks.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('userApiKeys') : console);
 
 // Known providers get one slot each (upsert by provider); everything else
 // is a 'custom' line item (label + value, any number of them).
+// The ids match KNOWN_PROVIDERS in imports/ui/profile/cards/ApiKeysCard.jsx: a
+// provider the card offers but this list lacks is saved as a nameless custom
+// entry and duplicated on every save.
 export const KNOWN_API_PROVIDERS = {
   anthropic: 'Anthropic (Claude)',
   openai: 'OpenAI (ChatGPT)',
   google: 'Google (Gemini)',
   xai: 'xAI (Grok)',
+  googleMaps: 'Google Maps Platform',
   umls: 'NLM UMLS / VSAC'
 };
 
@@ -182,3 +197,137 @@ Meteor.ServerMethods.define('userApiKeys.getForProvider', {
   if (!entry) { return null; }
   return { keyId: entry._id, provider: entry.provider, label: entry.label, value: entry.value };
 });
+
+// ---------------------------------------------------------------------------
+// Checking a saved key against its service
+// ---------------------------------------------------------------------------
+
+const CHECK_TIMEOUT_MS = 8 * 1000;
+const CHECK_COOLDOWN_MS = 10 * 1000;
+
+// Checkers contributed by other packages, by provider id. A registered
+// checker replaces the built-in check for that provider.
+const registeredCheckers = {};
+
+// When each account last checked each provider (or custom key), in memory
+// only: '<userId>:<provider or keyId>' -> time in ms.
+const lastCheckedAt = new Map();
+
+// Register a check for a provider the built-in list does not cover, or
+// replace a built-in one. fn({ provider, key }) resolves to one of
+// CHECK_STATES; anything else, or a throw, is reported as 'unreachable'.
+export function registerKeyChecker(provider, fn) {
+  if (typeof provider !== 'string' || !provider || typeof fn !== 'function') {
+    throw new Error('registerKeyChecker(provider, fn) needs a provider id and a function');
+  }
+  registeredCheckers[provider] = fn;
+  log.info && log.info('API key checker registered', { provider: provider });
+}
+
+// One request to the provider; resolves to a state. Never throws, and never
+// reads the response body.
+async function runBuiltInCheck(provider, key) {
+  const request = buildKeyCheckRequest(provider, key);
+  if (!request) {
+    return 'unsupported';
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(function() { controller.abort(); }, CHECK_TIMEOUT_MS);
+  try {
+    const response = await fetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      // A redirect is not an answer about the key, and following one could
+      // carry the key to another host.
+      redirect: 'manual',
+      signal: controller.signal
+    });
+    return stateForOutcome(provider, { status: response.status });
+  } catch (error) {
+    // Timeout or network failure: no answer. The message may name a host but
+    // never the key, which only travels in headers.
+    log.warn && log.warn('API key check got no answer', { provider: provider, error: get(error, 'name', 'Error') });
+    return stateForOutcome(provider, { error: error });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runCheck(provider, key) {
+  const custom = registeredCheckers[provider];
+  if (!custom) {
+    return runBuiltInCheck(provider, key);
+  }
+  try {
+    const state = await custom({ provider: provider, key: key });
+    if (CHECK_STATES.indexOf(state) === -1) {
+      log.warn && log.warn('API key checker returned an unknown state', { provider: provider });
+      return 'unreachable';
+    }
+    return state;
+  } catch (error) {
+    log.warn && log.warn('API key checker threw', { provider: provider, error: get(error, 'name', 'Error') });
+    return 'unreachable';
+  }
+}
+
+Meteor.ServerMethods.define('userApiKeys.check', {
+  allow: 'authenticated',
+  description: 'Ask the service behind one of the current user\'s saved API keys whether it still accepts the key. Returns a state only.',
+  requireAuth: true,
+  schemaObject: {
+    type: 'object',
+    properties: {
+      keyId: { type: 'string' },
+      provider: { type: 'string' }
+    }
+  }
+}, async function(params, context) {
+  const keyId = get(params, 'keyId');
+  const requestedProvider = get(params, 'provider');
+  if (!keyId && !requestedProvider) {
+    throw new Meteor.Error('invalid-params', 'Name the key to check, by keyId or provider');
+  }
+
+  // Only ever one of the caller's own keys.
+  const keys = await getUserApiKeys(context.userId);
+  const entry = keys.find(function(candidate) {
+    return keyId ? candidate._id === keyId : candidate.provider === requestedProvider;
+  });
+  if (!entry) {
+    throw new Meteor.Error('not-found', 'No saved API key with that id');
+  }
+
+  const provider = entry.provider;
+  const checkedAt = new Date();
+  const checkable = Boolean(registeredCheckers[provider]) || isCheckableProvider(provider);
+  if (!checkable) {
+    log.debug && log.debug('API key check: no check for this provider', { userId: context.userId, provider: provider });
+    return { keyId: entry._id, provider: provider, state: 'unsupported', checkedAt: checkedAt };
+  }
+
+  // One check per account and provider every few seconds, so the button
+  // cannot be used to hammer a service. Custom rows count one by one.
+  const cooldownKey = context.userId + ':' + (provider === 'custom' ? entry._id : provider);
+  const previous = lastCheckedAt.get(cooldownKey) || 0;
+  const waitMs = previous + CHECK_COOLDOWN_MS - checkedAt.getTime();
+  if (waitMs > 0) {
+    throw new Meteor.Error('too-soon',
+      'This key was checked a moment ago. Try again in ' + Math.ceil(waitMs / 1000) + ' seconds.');
+  }
+  lastCheckedAt.set(cooldownKey, checkedAt.getTime());
+
+  const state = await runCheck(provider, String(get(entry, 'value', '')));
+  log.info && log.info('API key checked', { userId: context.userId, provider: provider, state: state });
+  return { keyId: entry._id, provider: provider, state: state, checkedAt: checkedAt };
+});
+
+// Host helper for other server code (workflow packages included), in the
+// manner of Meteor.ImageGeneration and Meteor.MethodAccess. Read it at call
+// time or in Meteor.startup(): packages load before this file does.
+if (Meteor.isServer) {
+  Meteor.UserApiKeys = {
+    getApiKeyForProvider: getApiKeyForProvider,
+    registerKeyChecker: registerKeyChecker
+  };
+}

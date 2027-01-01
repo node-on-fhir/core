@@ -17,13 +17,21 @@
 //
 // With no keys saved, the card always opens to the full view; the view choice
 // is remembered (localStorage) only once keys exist.
+//
+// "Check keys" (and the check button on each row) asks the key's service
+// whether it still accepts the key: userApiKeys.check, one free read-only
+// request per key, only when pressed. The answer replaces the row's key icon
+// (a tick, a cross, and so on, named in its tooltip); it is not stored and is
+// gone when the page is left.
 
 import React, { useState, useEffect } from 'react';
 import { Meteor } from 'meteor/meteor';
 import { get } from 'lodash';
 
+import { CHECK_STATE_LABELS, isCheckableProvider } from '/imports/lib/apiKeyChecks.js';
+
 import {
-  Box, Typography, TextField, Button, IconButton, Tooltip, MenuItem, Collapse
+  Box, Typography, TextField, Button, IconButton, Tooltip, MenuItem, Collapse, CircularProgress
 } from '@mui/material';
 
 import VpnKeyIcon from '@mui/icons-material/VpnKey';
@@ -33,6 +41,12 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import NetworkCheckIcon from '@mui/icons-material/NetworkCheck';
+import CancelIcon from '@mui/icons-material/Cancel';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import CloudOffIcon from '@mui/icons-material/CloudOff';
+import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
 
 import { ProfileCardHeader, AddRow, Kicker, ConfirmDialog } from '../ProfilePrimitives.jsx';
 import { copyWithToast } from '../ProfileBarcode.jsx';
@@ -371,8 +385,51 @@ export function ProviderSlotsForm({ providers = NAMED_PROVIDERS, existingKeys = 
   );
 }
 
+// ── The result of checking a key with its service ────────────────────────
+// Theme tokens only, so the icon reads in light and dark.
+const CHECK_STATE_COLORS = {
+  active: 'success.main',
+  rejected: 'error.main',
+  limited: 'warning.main',
+  inconclusive: 'text.secondary',
+  unreachable: 'text.secondary',
+  unsupported: 'text.secondary'
+};
+
+// Each state's icon. Before a key is checked the row shows the plain key icon.
+const CHECK_STATE_ICONS = {
+  active: CheckCircleIcon,
+  rejected: CancelIcon,
+  limited: WarningAmberIcon,
+  inconclusive: HelpOutlineIcon,
+  unreachable: CloudOffIcon,
+  unsupported: RemoveCircleOutlineIcon
+};
+
+// The row's leading icon: a key until the key has been checked, then the
+// result. The label is in the tooltip and on the element for screen readers.
+function KeyStatusIcon({ keyId, state }) {
+  if (!state) {
+    return <VpnKeyIcon sx={{ fontSize: 14, color: 'var(--pf-ink-faint)' }} />;
+  }
+  const StateIcon = CHECK_STATE_ICONS[state] || HelpOutlineIcon;
+  const label = CHECK_STATE_LABELS[state] || state;
+  return (
+    <Tooltip title={label}>
+      <StateIcon
+        id={'apiKeyStatus-' + keyId}
+        data-testid="apiKeyStatus"
+        data-state={state}
+        role="img"
+        aria-label={label}
+        sx={{ fontSize: 15, color: CHECK_STATE_COLORS[state] || 'text.secondary' }}
+      />
+    </Tooltip>
+  );
+}
+
 // ── One saved-key row ────────────────────────────────────────────────────
-function KeyRow({ entry, onDelete, onChanged }) {
+function KeyRow({ entry, onDelete, onChanged, checkState, checking, onCheck }) {
   const [revealedValue, setRevealedValue] = useState(null);
 
   async function fetchValue() {
@@ -399,7 +456,7 @@ function KeyRow({ entry, onDelete, onChanged }) {
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: '6px 14px' }}>
-      <VpnKeyIcon sx={{ fontSize: 14, color: 'var(--pf-ink-faint)' }} />
+      <KeyStatusIcon keyId={entry.keyId} state={checkState} />
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography noWrap variant="body2" sx={{ fontSize: 13, color: 'var(--pf-ink)' }}>
           {entry.label}
@@ -409,6 +466,18 @@ function KeyRow({ entry, onDelete, onChanged }) {
         </Typography>
       </Box>
       <Kicker>{entry.provider === 'custom' ? 'custom' : entry.provider}</Kicker>
+      <Tooltip title={isCheckableProvider(entry.provider) ? 'Check this key with its service' : "This key can't be checked from here"}>
+        <span>
+          <IconButton
+            id={'apiKeyCheck-' + entry.keyId}
+            size="small"
+            disabled={checking}
+            onClick={function() { onCheck(entry); }}
+          >
+            {checking ? <CircularProgress size={13} color="inherit" /> : <NetworkCheckIcon sx={{ fontSize: 15 }} />}
+          </IconButton>
+        </span>
+      </Tooltip>
       <Tooltip title={revealedValue !== null ? 'Hide' : 'Reveal'}>
         <IconButton size="small" onClick={handleToggleReveal}>
           {revealedValue !== null ? <VisibilityOffIcon sx={{ fontSize: 15 }} /> : <VisibilityIcon sx={{ fontSize: 15 }} />}
@@ -440,6 +509,13 @@ export default function ApiKeysCard({ onKeysChange }) {
   const [slotValues, setSlotValues] = useState({});
   const [savingSlots, setSavingSlots] = useState(false);
 
+  // Results of "check this key", by keyId: { state, updatedAt }. updatedAt is
+  // the saved key's own timestamp when it was checked, so a key that has been
+  // replaced since no longer shows the old key's result.
+  const [checkResults, setCheckResults] = useState({});
+  const [checkingIds, setCheckingIds] = useState({});
+  const [checkingAll, setCheckingAll] = useState(false);
+
   const showAll = keys.length === 0 ? emptyShowAll : savedShowAll;
 
   function handleToggleShowAll() {
@@ -465,6 +541,60 @@ export default function ApiKeysCard({ onKeysChange }) {
   }
 
   useEffect(function() { loadKeys(); }, []);
+
+  function sameMoment(a, b) {
+    return String(a ? new Date(a).getTime() : '') === String(b ? new Date(b).getTime() : '');
+  }
+
+  function checkStateFor(entry) {
+    const result = checkResults[entry.keyId];
+    return result && sameMoment(result.updatedAt, entry.updatedAt) ? result.state : null;
+  }
+
+  // Ask the key's service whether it still accepts the key. Returns true when
+  // an answer came back (whatever it was).
+  async function checkKey(entry, options) {
+    setCheckingIds(function(current) { return Object.assign({}, current, { [entry.keyId]: true }); });
+    try {
+      const result = await Meteor.rpc('userApiKeys.check', { keyId: entry.keyId });
+      setCheckResults(function(current) {
+        return Object.assign({}, current, { [entry.keyId]: { state: get(result, 'state', 'unreachable'), updatedAt: entry.updatedAt } });
+      });
+      return true;
+    } catch (error) {
+      // Includes "checked a moment ago": say why, and leave any earlier result showing.
+      if (!get(options, 'quiet')) {
+        notify({ title: 'Could not check ' + entry.label, message: error.reason || error.message, severity: 'warning' });
+      } else {
+        console.warn('[ApiKeysCard] check failed for', entry.provider, '-', error.reason || error.message);
+      }
+      return false;
+    } finally {
+      setCheckingIds(function(current) {
+        const next = Object.assign({}, current);
+        delete next[entry.keyId];
+        return next;
+      });
+    }
+  }
+
+  // One key after another, so five keys are never five simultaneous requests.
+  async function handleCheckAll() {
+    setCheckingAll(true);
+    let failed = 0;
+    for (const entry of keys) {
+      const answered = await checkKey(entry, { quiet: true });
+      if (!answered) { failed += 1; }
+    }
+    setCheckingAll(false);
+    if (failed > 0) {
+      notify({
+        title: failed === 1 ? 'One key could not be checked' : failed + ' keys could not be checked',
+        message: 'A key checked in the last few seconds has to wait before it can be checked again.',
+        severity: 'warning'
+      });
+    }
+  }
 
   async function handleConfirmDelete() {
     if (!deleteTarget) { return; }
@@ -579,6 +709,9 @@ export default function ApiKeysCard({ onKeysChange }) {
         entry={entry}
         onDelete={setDeleteTarget}
         onChanged={loadKeys}
+        checkState={checkStateFor(entry)}
+        checking={Boolean(checkingIds[entry.keyId])}
+        onCheck={checkKey}
       />
     );
   }
@@ -591,6 +724,19 @@ export default function ApiKeysCard({ onKeysChange }) {
         kicker={keys.length + ' saved'}
         action={
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            {keys.length > 0 ? (
+              <Button
+                id="apiKeysCheckAllButton"
+                size="small"
+                variant="text"
+                disabled={checkingAll}
+                startIcon={checkingAll ? <CircularProgress size={12} color="inherit" /> : <NetworkCheckIcon sx={{ fontSize: 14 }} />}
+                onClick={handleCheckAll}
+                sx={{ textTransform: 'none', fontSize: 12, color: 'var(--pf-ink-dim)', minWidth: 0 }}
+              >
+                {checkingAll ? 'Checking…' : 'Check keys'}
+              </Button>
+            ) : null}
             {viewToggle}
             <Tooltip title={addOpen ? 'Close' : 'Add a key'}>
               <IconButton size="small" onClick={function() { setAddOpen(!addOpen); }}>
