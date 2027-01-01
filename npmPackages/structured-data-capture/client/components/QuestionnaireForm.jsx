@@ -267,12 +267,14 @@ export function QuestionnaireForm(props) {
 
   // Submit gate. A questionnaire that marks items `required` is submittable
   // once every enabled required item is answered (optional items stay
-  // optional). One that marks nothing required keeps the legacy rule: every
-  // enabled question answered.
+  // optional). One that marks nothing required is submittable once at least
+  // one question is answered (so long optional scaffolds like FAA 8500-8 can
+  // be submitted as partial self-assessments).
   const canSubmit = !showValidation
     || completionStatus.percentage === 100
     || (completionStatus.requiredTotal > 0
-      && completionStatus.requiredAnswered === completionStatus.requiredTotal);
+      && completionStatus.requiredAnswered === completionStatus.requiredTotal)
+    || (completionStatus.requiredTotal === 0 && completionStatus.answered > 0);
 
   // Get flattened items for navigation
   const flattenedItems = useMemo(function() {
@@ -458,6 +460,11 @@ export function QuestionnaireForm(props) {
                 {!readOnly && (
                   <>
                     <Box sx={{ height: '1px', bgcolor: 'var(--hairline)', my: 2 }} />
+                    {saveError && (
+                      <Alert severity="error" sx={{ mb: 2 }}>
+                        {saveError}
+                      </Alert>
+                    )}
                     <ActionButtons
                       onSubmit={onSubmit ? handleSubmit : null}
                       onSave={onSave ? save : null}
@@ -466,7 +473,7 @@ export function QuestionnaireForm(props) {
                       isSubmitting={isSubmitted}
                       isSaving={isSaving}
                       lastSaved={lastSaved}
-                      showLastSaved={false}
+                      showLastSaved={true}
                       canSubmit={canSubmit}
                       isDark={isDark}
                       cardTextColor={CONSOLE_COLORS.cardTextColor}
