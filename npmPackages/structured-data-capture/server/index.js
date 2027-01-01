@@ -5,6 +5,7 @@
 // The utils are ES `export const`; methods.js imports what it needs, but we import
 // them here too so the shared surface initializes consistently with the client.
 
+import '@node-on-fhir/byollmk/server';
 import '../lib/QuestionnaireUtils.js';
 import '../lib/ResponseUtils.js';
 import '../lib/ValidationUtils.js';

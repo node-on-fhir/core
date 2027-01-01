@@ -59,7 +59,8 @@ export function QuestionnaireForm(props) {
     readOnly = false,
     autoSave = true,
     autoSaveDelay = 1000,
-    aiFilledLinkIds = []
+    aiFilledLinkIds = [],
+    sidebarAction = null
   } = props;
 
   // Live MUI theme -> console vars. The mode still rides Meteor.useTheme for
@@ -266,19 +267,40 @@ export function QuestionnaireForm(props) {
 
   // Submit gate. A questionnaire that marks items `required` is submittable
   // once every enabled required item is answered (optional items stay
-  // optional). One that marks nothing required keeps the legacy rule: every
-  // enabled question answered.
+  // optional). One that marks nothing required is submittable once at least
+  // one question is answered (so long optional scaffolds like FAA 8500-8 can
+  // be submitted as partial self-assessments).
   const canSubmit = !showValidation
     || completionStatus.percentage === 100
     || (completionStatus.requiredTotal > 0
-      && completionStatus.requiredAnswered === completionStatus.requiredTotal);
+      && completionStatus.requiredAnswered === completionStatus.requiredTotal)
+    || (completionStatus.requiredTotal === 0 && completionStatus.answered > 0);
 
   // Get flattened items for navigation
   const flattenedItems = useMemo(function() {
     return QuestionnaireUtils.getFlattenedItems(questionnaire);
   }, [questionnaire]);
 
-  // Masthead metadata readout: status · patient · save state
+  // Clean title & dedicated questionnaire subheader (status · version · source edition)
+  const rawTitle = get(questionnaire, 'title', 'Questionnaire');
+  const displayTitle = typeof rawTitle === 'string'
+    ? rawTitle.replace(/\s*[—–-]\s*Chronicle research draft\b/i, '').replace(/\s{2,}/g, ' ').trim()
+    : 'Questionnaire';
+  const questionnaireStatus = get(questionnaire, 'status', '');
+  const questionnaireVersion = get(questionnaire, 'version', '');
+  const isExperimental = get(questionnaire, 'experimental', false) === true;
+  const sourceEditionIdent = (get(questionnaire, 'identifier', []) || []).find(function(ident) {
+    return String(get(ident, 'system', '')).endsWith('/source-edition');
+  });
+  const sourceEdition = get(sourceEditionIdent, 'value', '');
+  const subheaderParts = [
+    questionnaireStatus === 'draft' ? 'Draft' : (questionnaireStatus === 'retired' ? 'Retired' : null),
+    questionnaireVersion ? ('v' + questionnaireVersion) : null,
+    isExperimental ? 'Research prototype' : null,
+    sourceEdition ? ('Source edition: ' + sourceEdition) : null
+  ].filter(Boolean);
+
+  // Masthead metadata readout: response status · patient · save state
   const patientDisplay = get(response, 'subject.display');
   const mastheadSegments = [
     readOnly ? 'READ-ONLY' : String(get(response, 'status', 'in-progress')).toUpperCase(),
@@ -294,19 +316,28 @@ export function QuestionnaireForm(props) {
         <Grid container spacing={3}>
           {showSidebar && (
             <Grid item xs={12} md={3}>
-              <NavigationSidebar
-                items={flattenedItems}
-                response={response}
-                activeLinkId={activeLinkId}
-                onNavigate={(linkId) => {
-                  const element = document.getElementById(`question-${linkId}`);
-                  if (element) {
-                    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }
-                }}
-                isDark={isDark}
-                {...CONSOLE_COLORS}
-              />
+              <Box sx={{ position: 'sticky', top: 20 }}>
+                <NavigationSidebar
+                  items={flattenedItems}
+                  response={response}
+                  activeLinkId={activeLinkId}
+                  sticky={false}
+                  maxHeight={sidebarAction ? 'calc(80vh - 64px)' : '80vh'}
+                  onNavigate={(linkId) => {
+                    const element = document.getElementById(`question-${linkId}`);
+                    if (element) {
+                      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                  }}
+                  isDark={isDark}
+                  {...CONSOLE_COLORS}
+                />
+                {sidebarAction && (
+                  <Box sx={{ mt: 1.5 }}>
+                    {sidebarAction}
+                  </Box>
+                )}
+              </Box>
             </Grid>
           )}
 
@@ -348,8 +379,21 @@ export function QuestionnaireForm(props) {
                     lineHeight: 1.15
                   }}
                 >
-                  {get(questionnaire, 'title', 'Questionnaire')}
+                  {displayTitle}
                 </Typography>
+                {subheaderParts.length > 0 && (
+                  <Typography
+                    variant="subtitle2"
+                    component="div"
+                    sx={{
+                      color: 'var(--stone)',
+                      fontWeight: 400,
+                      mt: 0.75
+                    }}
+                  >
+                    {subheaderParts.join(' · ')}
+                  </Typography>
+                )}
                 <Box
                   className="sdc-rule"
                   sx={{ height: '1px', bgcolor: 'var(--accent)', mt: 1.5, mb: 1 }}
@@ -416,6 +460,11 @@ export function QuestionnaireForm(props) {
                 {!readOnly && (
                   <>
                     <Box sx={{ height: '1px', bgcolor: 'var(--hairline)', my: 2 }} />
+                    {saveError && (
+                      <Alert severity="error" sx={{ mb: 2 }}>
+                        {saveError}
+                      </Alert>
+                    )}
                     <ActionButtons
                       onSubmit={onSubmit ? handleSubmit : null}
                       onSave={onSave ? save : null}
@@ -424,7 +473,7 @@ export function QuestionnaireForm(props) {
                       isSubmitting={isSubmitted}
                       isSaving={isSaving}
                       lastSaved={lastSaved}
-                      showLastSaved={false}
+                      showLastSaved={true}
                       canSubmit={canSubmit}
                       isDark={isDark}
                       cardTextColor={CONSOLE_COLORS.cardTextColor}

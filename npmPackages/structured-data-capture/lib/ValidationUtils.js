@@ -196,10 +196,35 @@ export const ValidationUtils = {
     const answerValueSet = get(item, 'answerValueSet');
     
     if (answerOption.length > 0) {
-      const validCodes = answerOption.map(opt => get(opt, 'valueCoding.code'));
-      const selectedCode = typeof value === 'string' ? value : get(value, 'code');
+      const validCodes = answerOption.map(function(opt) {
+        if (get(opt, 'valueCoding.code') !== undefined) { return String(opt.valueCoding.code); }
+        if (get(opt, 'valueString') !== undefined) { return String(opt.valueString); }
+        if (get(opt, 'valueInteger') !== undefined) { return String(opt.valueInteger); }
+        if (get(opt, 'valueDate') !== undefined) { return String(opt.valueDate); }
+        if (get(opt, 'valueTime') !== undefined) { return String(opt.valueTime); }
+        return undefined;
+      }).filter(function(v) { return v !== undefined; });
+
+      const extractSelected = function(v) {
+        if (v === undefined || v === null) { return undefined; }
+        if (typeof v === 'string' || typeof v === 'number') { return String(v); }
+        if (typeof v === 'object') {
+          if (v.code !== undefined) { return String(v.code); }
+          if (v.valueString !== undefined) { return String(v.valueString); }
+          if (v.valueInteger !== undefined) { return String(v.valueInteger); }
+          if (v.valueDate !== undefined) { return String(v.valueDate); }
+          if (v.valueTime !== undefined) { return String(v.valueTime); }
+        }
+        return undefined;
+      };
+
+      const selectedList = Array.isArray(value) ? value : [value];
+      const allValid = selectedList.every(function(v) {
+        const selectedCode = extractSelected(v);
+        return selectedCode !== undefined && validCodes.includes(selectedCode);
+      });
       
-      if (!validCodes.includes(selectedCode)) {
+      if (!allValid) {
         return { valid: false, error: 'Invalid choice selection' };
       }
     }

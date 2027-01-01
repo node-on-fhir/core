@@ -46,3 +46,19 @@ test('non-string fragment text is ignored', function() {
   const result = composePortraitPrompt({ basePrompt: 'BASE', fragments: [{ name: 'bad', text: { a: 1 } }, null], userPrompt: 'x' });
   assert.equal(result.instructions, 'BASE');
 });
+
+test('stylization adds reference fidelity guidance only when a reference photo is attached', function() {
+  const withoutRef = composePortraitPrompt({ basePrompt: 'BASE', stylization: 10, userPrompt: 'anime' });
+  assert.equal(withoutRef.instructions, 'BASE');
+  assert.equal(withoutRef.layers.includes('referenceBlend'), false);
+
+  const original = composePortraitPrompt({ basePrompt: 'BASE', hasReferenceImage: true, stylization: 10, userPrompt: 'anime' });
+  assert.ok(original.instructions.includes('stay very close to the reference photo'));
+  assert.ok(original.layers.includes('referenceBlend'));
+
+  const balanced = composePortraitPrompt({ basePrompt: 'BASE', hasReferenceImage: true, stylization: 50, userPrompt: 'anime' });
+  assert.ok(balanced.instructions.includes('recognizable facial likeness'));
+
+  const reimagined = composePortraitPrompt({ basePrompt: 'BASE', hasReferenceImage: true, stylization: 95, userPrompt: 'anime' });
+  assert.ok(reimagined.instructions.includes('freely reimagine'));
+});

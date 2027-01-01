@@ -42,17 +42,27 @@ function collectAnsweredLinkIds(response) {
   return answered;
 }
 
-// Match a raw string value against a choice item's answerOption by code or
-// display (case-insensitive). Returns {code, display} or null.
+// Match a raw string value against a choice item's answerOption by code,
+// display, or valueString (case-insensitive).
 function matchChoiceOption(item, rawValue) {
   const options = get(item, 'answerOption', []);
   if (!isArray(options)) { return null; }
   const needle = String(rawValue).toLowerCase();
   const found = options.find(function(o) {
-    return String(get(o, 'valueCoding.code', '')).toLowerCase() === needle ||
-           String(get(o, 'valueCoding.display', '')).toLowerCase() === needle;
+    if (o && o.valueCoding) {
+      return String(get(o, 'valueCoding.code', '')).toLowerCase() === needle ||
+             String(get(o, 'valueCoding.display', '')).toLowerCase() === needle;
+    }
+    if (o && o.valueString !== undefined) {
+      return String(o.valueString).toLowerCase() === needle;
+    }
+    return false;
   });
-  return found ? { code: get(found, 'valueCoding.code'), display: get(found, 'valueCoding.display') } : null;
+  if (!found) { return null; }
+  if (found.valueString !== undefined) {
+    return { valueString: String(found.valueString) };
+  }
+  return { code: get(found, 'valueCoding.code'), display: get(found, 'valueCoding.display') };
 }
 
 // Resolve the allowlisted initialExpression patterns to a raw value, or

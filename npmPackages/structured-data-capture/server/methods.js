@@ -349,36 +349,144 @@ Meteor.ServerMethods.define('sdc.exportResponse', {
 });
 
 // =============================================================================
-// Kill the Clipboard — AI intake prefill from the IPS rendered narrative.
-// Gated on @orbital/mcp: llm.chat only exists in the ServerMethods registry
-// when that workflow package is installed (EXTRA_WORKFLOWS). The registry is
-// read lazily at request time — load-order safe.
+// Smart Assistant (FillBot / Kill the Clipboard) — AI assessment prefill from
+// the patient's IPS Narrative Composition + structured demographics via
+// @node-on-fhir/byollmk (with legacy @orbital/mcp llm.chat fallback).
 // =============================================================================
 
+async function resolvePatientById(rawPatientId) {
+  const Patients = get(Meteor, 'Collections.Patients') || get(global, 'Collections.Patients');
+  if (!Patients || !rawPatientId) {
+    return null;
+  }
+  const cleanId = barePatientId(rawPatientId);
+  // Sequential _id first, FHIR id second — never $or (id-lookup rule).
+  let patient = await Patients.findOneAsync({ _id: cleanId });
+  if (!patient) {
+    patient = await Patients.findOneAsync({ id: cleanId });
+  }
+  return patient || null;
+}
+
+function subjectReferencesForPatient(patient, fallbackPatientId) {
+  const refs = [];
+  if (patient) {
+    if (patient.id) { refs.push('Patient/' + patient.id); }
+    if (patient._id && refs.indexOf('Patient/' + patient._id) === -1) {
+      refs.push('Patient/' + patient._id);
+    }
+  }
+  if (fallbackPatientId && refs.indexOf('Patient/' + fallbackPatientId) === -1) {
+    refs.push('Patient/' + fallbackPatientId);
+  }
+  return refs;
+}
+
+async function listPatientCompositions(patient, fallbackPatientId) {
+  const Compositions = get(Meteor, 'Collections.Compositions') || get(global, 'Collections.Compositions');
+  if (!Compositions) {
+    return [];
+  }
+  const refs = subjectReferencesForPatient(patient, fallbackPatientId);
+  if (refs.length === 0) {
+    return [];
+  }
+  const docs = await Compositions.find(
+    { 'subject.reference': { $in: refs } },
+    { sort: { date: -1, 'meta.lastUpdated': -1 }, limit: 10 }
+  ).fetchAsync();
+
+  return docs.map(function(doc) {
+    const narrative = PrefillUtils.extractNarrativeFromComposition(doc);
+    return {
+      _id: doc._id,
+      id: doc.id || doc._id,
+      title: get(doc, 'title') || 'International Patient Summary',
+      date: get(doc, 'date') || get(doc, 'meta.lastUpdated') || '',
+      hasNarrative: Boolean(narrative),
+      narrativeLength: narrative ? narrative.length : 0,
+      excerpt: narrative ? narrative.slice(0, 220) : '',
+      narrative: narrative || ''
+    };
+  });
+}
+
 Meteor.ServerMethods.define('sdc.checkPrefillAvailability', {
-  description: 'Report whether AI intake prefill is available (llm.chat registered by @orbital/mcp)',
-  // A yes/no about server configuration; no patient data.
+  description: 'Report whether Smart Assistant assessment prefill is available (via @node-on-fhir/byollmk or @orbital/mcp)',
   allow: 'authenticated'
 }, async function(params, context) {
-  const available = !!Meteor.ServerMethods.get('llm.chat');
-  if (!available) {
-    log.debug('sdc.checkPrefillAvailability: llm.chat not registered (@orbital/mcp absent)');
+  const byollmkAvailable = Boolean(Meteor.Byollmk || Meteor.ServerMethods.get('byollmk.complete'));
+  const mcpAvailable = Boolean(Meteor.ServerMethods.get('llm.chat'));
+  return {
+    available: byollmkAvailable || mcpAvailable,
+    byollmk: byollmkAvailable,
+    mcp: mcpAvailable
+  };
+});
+
+Meteor.ServerMethods.define('sdc.getPrefillContext', {
+  description: 'Fetch available IPS Compositions and patient demographics summary for Smart Assistant assessment prefill.',
+  phi: true,
+  allow: 'authenticated',
+  requireAuth: true,
+  schemaObject: {
+    type: 'object',
+    properties: {
+      patientId: { type: 'string' },
+      compositionId: { type: 'string' }
+    },
+    required: ['patientId']
   }
-  return { available: available };
+}, async function(params, context) {
+  const access = methodAccess();
+  const patientId = barePatientId(get(params, 'patientId'));
+  await access.requirePatientAccess(context, patientId);
+
+  const patient = await resolvePatientById(patientId);
+  const allCompositions = await listPatientCompositions(patient, patientId);
+  const withNarrative = allCompositions.filter(function(c) { return c.hasNarrative; });
+
+  const requestedId = get(params, 'compositionId', '');
+  const selected = (requestedId && withNarrative.find(function(c) { return c._id === requestedId; }))
+    || withNarrative[0]
+    || null;
+
+  return {
+    compositions: withNarrative.map(function(c) {
+      return {
+        _id: c._id,
+        id: c.id,
+        title: c.title,
+        date: c.date,
+        narrativeLength: c.narrativeLength,
+        excerpt: c.excerpt
+      };
+    }),
+    selectedCompositionId: selected ? selected._id : null,
+    selectedNarrative: selected ? selected.narrative : '',
+    demographicsText: patient ? PrefillUtils.summarizePatientDemographics(patient) : ''
+  };
 });
 
 Meteor.ServerMethods.define('sdc.prefillFromIps', {
-  description: 'Prefill a Questionnaire from the patient IPS rendered narrative via the BYOLLMK LLM (requires @orbital/mcp)',
+  description: 'Prefill a FHIR Questionnaire from the patient IPS Composition narrative and demographics via @node-on-fhir/byollmk (or legacy llm.chat).',
   phi: true,
-  // A patient may prefill from their OWN summary; a clinician from a patient
-  // they can reach. Bound to the caller below, and audited.
+  sensitive: true,
   allow: 'authenticated',
+  requireAuth: true,
   schemaObject: {
     type: 'object',
     properties: {
       questionnaire: { type: 'object' },
       patientId: { type: 'string' },
-      narrative: { type: 'string' }
+      compositionId: { type: 'string' },
+      narrative: { type: 'string' },
+      includeDemographics: { type: 'boolean' },
+      provider: { type: 'string', enum: ['anthropic', 'openai', 'google', 'xai', 'ollama', 'local-ollama', 'azure', 'azure-openai'] },
+      model: { type: 'string' },
+      apiKey: { type: 'string' },
+      saveKeyToProfile: { type: 'boolean' },
+      endpoint: { type: 'string' }
     },
     required: ['questionnaire', 'patientId']
   }
@@ -388,79 +496,166 @@ Meteor.ServerMethods.define('sdc.prefillFromIps', {
   const patientId = barePatientId(get(params, 'patientId'));
   await access.requirePatientAccess(context, patientId);
 
-  if (!Meteor.ServerMethods.get('llm.chat')) {
-    throw new Meteor.Error('feature-disabled',
-      'AI prefill requires the @orbital/mcp workflow package (llm.chat is not registered on this server).');
-  }
+  const patient = await resolvePatientById(patientId);
+  const includeDemographics = get(params, 'includeDemographics', true) !== false;
 
-  // Narrative resolution: saved IPS Composition first, client-supplied
-  // Session narrative second, actionable error third.
+  // Narrative resolution: explicit compositionId -> latest saved IPS Composition ->
+  // client-supplied Session narrative -> actionable error.
   let narrativeText = null;
   let narrativeSource = null;
+  let usedCompositionId = null;
+  let usedCompositionTitle = null;
+
   const Compositions = get(Meteor, 'Collections.Compositions') || get(global, 'Collections.Compositions');
+  const requestedCompId = get(params, 'compositionId', '');
   if (Compositions) {
-    const composition = await Compositions.findOneAsync(
-      { 'subject.reference': 'Patient/' + patientId },
-      { sort: { date: -1 } }
-    );
-    if (composition) {
-      narrativeText = PrefillUtils.extractNarrativeFromComposition(composition);
-      if (narrativeText) {
+    let composition = null;
+    if (requestedCompId) {
+      const candidate = await Compositions.findOneAsync({ _id: requestedCompId });
+      const allowedRefs = subjectReferencesForPatient(patient, patientId);
+      if (candidate && allowedRefs.indexOf(get(candidate, 'subject.reference')) !== -1) {
+        composition = candidate;
+      }
+    }
+    if (!composition) {
+      const list = await listPatientCompositions(patient, patientId);
+      const first = list.find(function(c) { return c.hasNarrative; });
+      if (first) {
+        narrativeText = first.narrative;
         narrativeSource = 'composition';
-      } else {
-        log.debug('sdc.prefillFromIps: latest Composition has no narrative section');
+        usedCompositionId = first._id;
+        usedCompositionTitle = first.title;
       }
     } else {
-      log.debug('sdc.prefillFromIps: no saved Composition for patient');
+      const extracted = PrefillUtils.extractNarrativeFromComposition(composition);
+      if (extracted) {
+        narrativeText = extracted;
+        narrativeSource = 'composition';
+        usedCompositionId = composition._id;
+        usedCompositionTitle = get(composition, 'title') || 'International Patient Summary';
+      }
     }
   } else {
     log.warn('sdc.prefillFromIps: Compositions collection not registered');
   }
+
   if (!narrativeText && get(params, 'narrative')) {
-    narrativeText = String(get(params, 'narrative'));
-    narrativeSource = 'session';
+    narrativeText = String(get(params, 'narrative')).trim();
+    if (narrativeText) {
+      narrativeSource = 'session';
+      usedCompositionTitle = 'Unsaved IPS Narrative (current session)';
+    }
   }
+
   if (!narrativeText) {
     throw new Meteor.Error('no-ips-narrative',
-      'No IPS narrative found for this patient. Generate and save one on the International Patient Summary page first.');
+      'No IPS Narrative Summary found for this patient. Generate and save one on the International Patient Summary page first.');
   }
 
-  // The narrative (patient health information) goes to the language model
-  // llm.chat is configured with: record who sent whose summary.
-  await access.audit(context, {
-    method: 'sdc.prefillFromIps',
-    action: 'execute',
-    patientId: patientId,
-    resourceType: 'Composition',
-    description: 'Patient summary narrative (' + narrativeSource + ') read and sent to the configured language model to prefill a questionnaire'
+  const prompt = PrefillUtils.buildPrefillPrompt(questionnaire, narrativeText, {
+    patient: includeDemographics ? patient : null
   });
+  const totalQuestions = PrefillUtils.flattenAnswerableItems(questionnaire).length;
 
-  const message = PrefillUtils.buildPrefillPrompt(questionnaire, narrativeText);
-  const chat = await Meteor.ServerMethods.invoke('llm.chat',
-    { message: message, systemPrompt: PrefillUtils.PREFILL_SYSTEM_PROMPT },
-    { userId: context.userId }
-  );
+  const requestedProvider = get(params, 'provider', '');
+  let llmContent = '';
+  let usedProvider = requestedProvider;
+  let usedModel = get(params, 'model', '');
+  let truncated = false;
+
+  if (requestedProvider && Meteor.Byollmk && typeof Meteor.Byollmk.completeWithMeta === 'function') {
+    const needsKey = requestedProvider !== 'ollama' && requestedProvider !== 'local-ollama';
+    const explicitKey = get(params, 'apiKey', '');
+    let resolvedKey = explicitKey;
+    if (needsKey && typeof Meteor.Byollmk.resolveApiKeyForUser === 'function') {
+      resolvedKey = await Meteor.Byollmk.resolveApiKeyForUser(context.userId, requestedProvider, explicitKey);
+      if (!resolvedKey) {
+        throw new Meteor.Error('missing-api-key',
+          'No saved API key found for ' + requestedProvider + '. Save one in My Profile or enter a key to continue.');
+      }
+    }
+
+    await access.audit(context, {
+      method: 'sdc.prefillFromIps',
+      action: 'execute',
+      patientId: patientId,
+      resourceType: 'Composition',
+      description: 'Patient IPS summary (' + narrativeSource + ') sent to ' + requestedProvider + ' (' + (usedModel || 'default') + ') to prefill questionnaire'
+    });
+
+    const completion = await Meteor.Byollmk.completeWithMeta({
+      userId: context.userId,
+      provider: requestedProvider,
+      model: usedModel,
+      prompt: prompt,
+      systemPrompt: PrefillUtils.PREFILL_SYSTEM_PROMPT,
+      apiKey: resolvedKey,
+      endpoint: get(params, 'endpoint', ''),
+      maxTokens: 4096,
+      temperature: 0.1
+    });
+
+    if (get(params, 'saveKeyToProfile') === true && get(params, 'apiKey') && ['anthropic', 'openai', 'google', 'xai'].indexOf(requestedProvider) !== -1) {
+      try {
+        await Meteor.ServerMethods.invoke('userApiKeys.save', {
+          provider: requestedProvider,
+          value: String(get(params, 'apiKey')).trim()
+        }, { userId: context.userId });
+      } catch (saveErr) {
+        log.warn('sdc.prefillFromIps: failed to persist one-off key to profile', { message: saveErr.message });
+      }
+    }
+
+    llmContent = get(completion, 'text', '');
+    usedProvider = get(completion, 'provider', requestedProvider);
+    usedModel = get(completion, 'model', usedModel);
+    truncated = Boolean(get(completion, 'truncated', false));
+  } else if (Meteor.ServerMethods.get('llm.chat')) {
+    await access.audit(context, {
+      method: 'sdc.prefillFromIps',
+      action: 'execute',
+      patientId: patientId,
+      resourceType: 'Composition',
+      description: 'Patient summary narrative (' + narrativeSource + ') read and sent to llm.chat to prefill a questionnaire'
+    });
+
+    const chat = await Meteor.ServerMethods.invoke('llm.chat',
+      { message: prompt, systemPrompt: PrefillUtils.PREFILL_SYSTEM_PROMPT },
+      { userId: context.userId }
+    );
+    llmContent = get(chat, 'content', '');
+    usedProvider = get(chat, 'provider', 'mcp');
+    usedModel = get(chat, 'model', '');
+  } else {
+    throw new Meteor.Error('feature-disabled',
+      'Select an LLM provider and model in the Smart Assistant dialog to prefill this assessment.');
+  }
 
   let answers;
   try {
-    answers = PrefillUtils.parsePrefillAnswers(get(chat, 'content', ''), questionnaire);
+    answers = PrefillUtils.parsePrefillAnswers(llmContent, questionnaire);
   } catch (err) {
-    log.warn('sdc.prefillFromIps: LLM answer parse failed', { reason: String(err.message).split('\n')[0].slice(0, 60), provider: get(chat, 'provider') });
+    log.warn('sdc.prefillFromIps: LLM answer parse failed', { reason: String(err.message).split('\n')[0].slice(0, 80), provider: usedProvider });
     throw new Meteor.Error('prefill-parse-failed',
-      'The language model returned answers that could not be parsed. Try again.');
+      'The language model returned answers that could not be parsed as JSON. Try again or pick a different model.');
   }
 
   log.info('sdc.prefillFromIps: prefill complete', {
     answered: answers.length,
-    provider: get(chat, 'provider'),
-    model: get(chat, 'model'),
+    totalQuestions: totalQuestions,
+    provider: usedProvider,
+    model: usedModel,
     narrativeSource: narrativeSource
   });
 
   return {
     answers: answers,
-    provider: get(chat, 'provider'),
-    model: get(chat, 'model'),
-    narrativeSource: narrativeSource
+    totalQuestions: totalQuestions,
+    provider: usedProvider,
+    model: usedModel,
+    truncated: truncated,
+    narrativeSource: narrativeSource,
+    compositionId: usedCompositionId,
+    compositionTitle: usedCompositionTitle
   };
 });

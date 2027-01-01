@@ -92,27 +92,25 @@ function buildFhirExample(profile) {
       ]
     });
   }
-  if (keys.indexOf('race') !== -1) {
-    if (profile.id === 'fitzpatrick-scale') {
-      extensions.push({
-        url: 'http://hl7.org/fhir/StructureDefinition/patient-skinPhototype',
-        valueCodeableConcept: {
-          coding: [{
-            system: 'http://loinc.org',
-            code: 'LA15255-5',
-            display: 'Fitzpatrick Skin Type III'
-          }]
-        }
-      });
-    } else {
-      extensions.push({
-        url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
-        extension: [
-          { url: 'ombCategory', valueCoding: { system: 'urn:oid:2.16.840.1.113883.6.238', code: '2106-3', display: 'White' } },
-          { url: 'text', valueString: 'White' }
-        ]
-      });
-    }
+  if (keys.indexOf('fitzpatrick') !== -1 || (keys.indexOf('race') !== -1 && profile.id === 'fitzpatrick-scale')) {
+    extensions.push({
+      url: 'http://hl7.org/fhir/StructureDefinition/patient-skinPhototype',
+      valueCodeableConcept: {
+        coding: [{
+          system: 'http://loinc.org',
+          code: 'LA15255-5',
+          display: 'Fitzpatrick Skin Type III'
+        }]
+      }
+    });
+  } else if (keys.indexOf('race') !== -1) {
+    extensions.push({
+      url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+      extension: [
+        { url: 'ombCategory', valueCoding: { system: 'urn:oid:2.16.840.1.113883.6.238', code: '2106-3', display: 'White' } },
+        { url: 'text', valueString: 'White' }
+      ]
+    });
   }
   if (keys.indexOf('ethnicity') !== -1) {
     if (profile.id === 'genetic-allele-groups') {

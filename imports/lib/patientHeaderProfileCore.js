@@ -46,18 +46,37 @@ var PREFERENCE_PATH = 'profile.preferences.patientHeader';
 // the record carries no value of its own (always flagged as such in the
 // header, never written to the record).
 var FIELD_CATALOG = [
-  { key: 'age',            label: 'Age',             fhirPath: 'Patient.birthDate (derived)' },
-  { key: 'birthDate',      label: 'Birth Date',      fhirPath: 'Patient.birthDate' },
-  { key: 'birthSex',       label: 'Birth Sex',       fhirPath: 'Patient.extension[us-core-birthsex]', inferable: true },
-  { key: 'ethnicity',      label: 'Ethnicity',       fhirPath: 'Patient.extension[us-core-ethnicity]' },
-  { key: 'gender',         label: 'Gender',          fhirPath: 'Patient.gender' },
-  { key: 'genderIdentity', label: 'Gender Identity', fhirPath: 'Patient.extension[individual-genderIdentity]' },
-  { key: 'identifier',     label: 'ID',              fhirPath: 'Patient.identifier' },
-  { key: 'karyotype',      label: 'Karyotype',       fhirPath: 'Observation (karyotype)', inferable: true },
-  { key: 'phone',          label: 'Phone',           fhirPath: 'Patient.telecom[phone]' },
-  { key: 'pronouns',       label: 'Pronouns',        fhirPath: 'Patient.extension[individual-pronouns]' },
-  { key: 'race',           label: 'Race',            fhirPath: 'Patient.extension[us-core-race]' },
-  { key: 'sex',            label: 'Sex',             fhirPath: 'Patient.extension[sexForClinicalUse]' }
+  { key: 'address',        label: 'Address',          fhirPath: 'Patient.address' },
+  { key: 'age',            label: 'Age',              fhirPath: 'Patient.birthDate (derived)' },
+  { key: 'birthDate',      label: 'Birth Date',       fhirPath: 'Patient.birthDate' },
+  { key: 'birthSex',       label: 'Birth Sex',        fhirPath: 'Patient.extension[us-core-birthsex]', inferable: true },
+  { key: 'deceased',       label: 'Deceased',         fhirPath: 'Patient.deceased[x]' },
+  { key: 'email',          label: 'Email',            fhirPath: 'Patient.telecom[email]' },
+  { key: 'ethnicity',      label: 'Ethnicity',        fhirPath: 'Patient.extension[us-core-ethnicity]' },
+  { key: 'fitzpatrick',    label: 'Fitzpatrick I–VI', fhirPath: 'Patient.extension[patient-skinPhototype]', inferable: true },
+  { key: 'gender',         label: 'Gender',           fhirPath: 'Patient.gender' },
+  { key: 'genderIdentity', label: 'Gender Identity',  fhirPath: 'Patient.extension[individual-genderIdentity]' },
+  { key: 'identifier',     label: 'ID',               fhirPath: 'Patient.identifier' },
+  { key: 'karyotype',      label: 'Karyotype',        fhirPath: 'Observation (karyotype)', inferable: true },
+  { key: 'language',       label: 'Language',         fhirPath: 'Patient.communication.language' },
+  { key: 'maritalStatus',  label: 'Marital Status',   fhirPath: 'Patient.maritalStatus' },
+  { key: 'phone',          label: 'Phone',            fhirPath: 'Patient.telecom[phone]' },
+  { key: 'pronouns',       label: 'Pronouns',         fhirPath: 'Patient.extension[individual-pronouns]' },
+  { key: 'race',           label: 'Race',             fhirPath: 'Patient.extension[us-core-race]' },
+  { key: 'sex',            label: 'Sex',              fhirPath: 'Patient.extension[sexForClinicalUse]' }
+];
+
+// Orthogonal optional demographics users can toggle on top of any Sex/Gender +
+// Race/Ethnicity profile without switching into full manual customization.
+var ADDITIONAL_DETAIL_KEYS = [
+  'identifier',
+  'age',
+  'language',
+  'maritalStatus',
+  'deceased',
+  'phone',
+  'email',
+  'address'
 ];
 
 var ETHICS_CATEGORIES = [
@@ -97,7 +116,7 @@ var DEFAULT_RACE_PROFILES = [
     title: 'Fitzpatrick Scale',
     ethics: 'Do No Harm',
     description: 'Rejects racial categories altogether and records skin phototype / melanin response on the clinical 1–6 scale.',
-    fields: [{ key: 'race', label: 'Fitzpatrick I–VI' }]
+    fields: ['fitzpatrick']
   }
 ];
 
@@ -268,6 +287,11 @@ function normalizePreference(raw) {
   if (raceProfileId) {
     result.raceProfileId = raceProfileId;
   }
+  if (Array.isArray(input.additionalFields)) {
+    result.additionalFields = normalizeFields(input.additionalFields).map(function(field) {
+      return field.key;
+    });
+  }
   return result;
 }
 
@@ -315,9 +339,17 @@ function resolveHeaderFields(input) {
       || null;
   }
 
+  var additionalFields = Array.isArray(preference.additionalFields)
+    ? preference.additionalFields
+    : (Array.isArray(options.defaultAdditionalFields) ? options.defaultAdditionalFields : []);
+
+  var combinedFields = chosen.fields
+    .concat(raceChosen ? raceChosen.fields : [])
+    .concat(additionalFields);
+
   var resolvedFields = preference.customized
     ? preference.customFields
-    : (raceChosen ? normalizeFields(chosen.fields.concat(raceChosen.fields)) : chosen.fields);
+    : normalizeFields(combinedFields);
 
   var output = {
     profileId: chosen.id,
@@ -326,6 +358,9 @@ function resolveHeaderFields(input) {
   };
   if (raceProfiles) {
     output.raceProfileId = raceChosen ? raceChosen.id : null;
+  }
+  if (additionalFields.length > 0) {
+    output.additionalFields = normalizeFields(additionalFields).map(function(f) { return f.key; });
   }
   return output;
 }
@@ -437,6 +472,361 @@ function pluckEthnicity(patient) {
 }
 
 // ---------------------------------------------------------------------------
+// Fitzpatrick Skin Phototype (recorded + provisional US Core race estimate)
+// ---------------------------------------------------------------------------
+
+var FITZPATRICK_LOINC_LABELS = {
+  'LA15253-0': 'I',
+  'LA15254-8': 'II',
+  'LA15255-5': 'III',
+  'LA15256-3': 'IV',
+  'LA15257-1': 'V',
+  'LA15258-9': 'VI'
+};
+
+// Coarse, provisional Fitzpatrick range estimates from US Core OMB race codes
+// (CDCREC urn:oid:2.16.840.1.113883.6.238). Always flagged confirmed: false
+// (italic + warning icon) and never persisted — exact phototype should be
+// recorded explicitly via patient-skinPhototype (e.g. Patient Characteristics).
+var FITZPATRICK_BY_US_CORE_RACE = {
+  '2106-3': 'I–II',   // White
+  '2028-9': 'III–IV', // Asian
+  '1002-5': 'III–IV', // American Indian or Alaska Native
+  '2076-8': 'IV–V',   // Native Hawaiian or Other Pacific Islander
+  '2054-5': 'V–VI'    // Black or African American
+};
+
+var FITZPATRICK_BY_RACE_TEXT = [
+  { match: /\bwhite\b|\bcaucasian\b/i, range: 'I–II' },
+  { match: /\bblack\b|\bafrican\s*american\b/i, range: 'V–VI' },
+  { match: /\bnative\s*hawaiian\b|\bpacific\s*islander\b/i, range: 'IV–V' },
+  { match: /\bamerican\s*indian\b|\balaska\s*native\b/i, range: 'III–IV' },
+  { match: /\basian\b/i, range: 'III–IV' }
+];
+
+function normalizeFitzpatrickText(concept) {
+  if (!concept || typeof concept !== 'object') {
+    return '';
+  }
+  var codings = Array.isArray(concept.coding) ? concept.coding : [];
+  for (var i = 0; i < codings.length; i++) {
+    var code = codings[i] && codings[i].code ? String(codings[i].code).trim() : '';
+    if (code && FITZPATRICK_LOINC_LABELS[code]) {
+      return FITZPATRICK_LOINC_LABELS[code];
+    }
+  }
+  var raw = conceptText(concept).trim();
+  if (!raw) {
+    return '';
+  }
+  var romanMatch = raw.match(/^(?:fitzpatrick\s*(?:skin\s*)?)?(?:type\s*)?(VI|IV|V|III|II|I)$/i);
+  if (romanMatch) {
+    return romanMatch[1].toUpperCase();
+  }
+  var numMap = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV', '5': 'V', '6': 'VI' };
+  var numMatch = raw.match(/^(?:fitzpatrick\s*(?:skin\s*)?)?(?:type\s*)?([1-6])$/i);
+  if (numMatch) {
+    return numMap[numMatch[1]];
+  }
+  return raw;
+}
+
+function usCoreOmbCodes(patient, url) {
+  var matches = extensionsOf(patient, url);
+  var codes = [];
+  for (var i = 0; i < matches.length; i++) {
+    extensionsOf(matches[i], 'ombCategory').forEach(function(ext) {
+      var code = ext && ext.valueCoding && ext.valueCoding.code ? String(ext.valueCoding.code).trim() : '';
+      if (code && codes.indexOf(code) === -1) {
+        codes.push(code);
+      }
+    });
+  }
+  return codes;
+}
+
+// Recorded patient-skinPhototype → { label, confirmed: true }.
+// Otherwise (when options.inferFromRace is true), estimates a provisional
+// Fitzpatrick range from recorded US Core race (or Hispanic/Latino ethnicity
+// when no mapped OMB race is present), marked confirmed: false and never saved.
+function pluckFitzpatrick(patient, options) {
+  var opts = options || {};
+  var matches = extensionsOf(patient, SKIN_PHOTOTYPE_URL);
+  for (var i = 0; i < matches.length; i++) {
+    var nested = extensionsOf(matches[i], 'value');
+    var concept = nested.length > 0 ? nested[0].valueCodeableConcept : matches[i].valueCodeableConcept;
+    var label = normalizeFitzpatrickText(concept);
+    if (!label && typeof matches[i].valueCode === 'string') {
+      label = FITZPATRICK_LOINC_LABELS[matches[i].valueCode] || matches[i].valueCode;
+    }
+    if (!label && typeof matches[i].valueString === 'string') {
+      label = normalizeFitzpatrickText({ text: matches[i].valueString });
+    }
+    if (label) {
+      return { label: label, confirmed: true };
+    }
+  }
+
+  if (opts.inferFromRace) {
+    var ombCodes = usCoreOmbCodes(patient, US_CORE_RACE_URL);
+    if (ombCodes.length > 0) {
+      var ranges = [];
+      for (var c = 0; c < ombCodes.length; c++) {
+        var mapped = FITZPATRICK_BY_US_CORE_RACE[ombCodes[c]];
+        if (mapped && ranges.indexOf(mapped) === -1) {
+          ranges.push(mapped);
+        }
+      }
+      // Only infer when recorded OMB categories agree on one estimate (avoid
+      // guessing across multi-racial records or UNK/ASKU/Other Race).
+      if (ranges.length === 1 && ombCodes.every(function(code) { return Boolean(FITZPATRICK_BY_US_CORE_RACE[code]); })) {
+        return { label: ranges[0], confirmed: false, inferredFrom: 'race' };
+      }
+      return null;
+    }
+
+    // Text-only us-core-race fallback (e.g. records carrying only the `text` sub-extension).
+    var raceText = usCoreCategoryText(patient, US_CORE_RACE_URL);
+    if (raceText) {
+      var matchedRanges = [];
+      for (var t = 0; t < FITZPATRICK_BY_RACE_TEXT.length; t++) {
+        if (FITZPATRICK_BY_RACE_TEXT[t].match.test(raceText)) {
+          if (matchedRanges.indexOf(FITZPATRICK_BY_RACE_TEXT[t].range) === -1) {
+            matchedRanges.push(FITZPATRICK_BY_RACE_TEXT[t].range);
+          }
+        }
+      }
+      if (matchedRanges.length === 1) {
+        return { label: matchedRanges[0], confirmed: false, inferredFrom: 'race' };
+      }
+      return null;
+    }
+
+    // If no race is recorded, Hispanic/Latino ethnicity maps provisionally to III–IV.
+    var ethnicityCodes = usCoreOmbCodes(patient, US_CORE_ETHNICITY_URL);
+    if (ethnicityCodes.indexOf('2135-2') !== -1) {
+      return { label: 'III–IV', confirmed: false, inferredFrom: 'ethnicity' };
+    }
+  }
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Additional Patient demographics (language, marital status, deceased, contact)
+// ---------------------------------------------------------------------------
+
+var LANGUAGE_LABELS = {
+  'en': 'English',
+  'en-us': 'English (US)',
+  'en-gb': 'English (UK)',
+  'es': 'Spanish',
+  'es-mx': 'Spanish (Mexico)',
+  'es-419': 'Spanish (Latin America)',
+  'fr': 'French',
+  'fr-ca': 'French (Canada)',
+  'de': 'German',
+  'it': 'Italian',
+  'pt': 'Portuguese',
+  'pt-br': 'Portuguese (Brazil)',
+  'zh': 'Chinese',
+  'zh-cn': 'Chinese (Simplified)',
+  'zh-tw': 'Chinese (Traditional)',
+  'ja': 'Japanese',
+  'ko': 'Korean',
+  'ar': 'Arabic',
+  'hi': 'Hindi',
+  'ru': 'Russian',
+  'vi': 'Vietnamese',
+  'tl': 'Tagalog',
+  'pl': 'Polish',
+  'uk': 'Ukrainian',
+  'he': 'Hebrew',
+  'fa': 'Persian/Farsi',
+  'nl': 'Dutch',
+  'sv': 'Swedish',
+  'tr': 'Turkish',
+  'th': 'Thai',
+  'id': 'Indonesian',
+  'bn': 'Bengali',
+  'ur': 'Urdu',
+  'pa': 'Punjabi'
+};
+
+var MARITAL_STATUS_LABELS = {
+  'A': 'Annulled',
+  'C': 'Common Law',
+  'D': 'Divorced',
+  'I': 'Interlocutory',
+  'L': 'Legally Separated',
+  'M': 'Married',
+  'P': 'Domestic Partner',
+  'S': 'Single',
+  'T': 'Domestic Partner',
+  'U': 'Unmarried',
+  'W': 'Widowed',
+  'UNK': 'Unknown'
+};
+
+var MONTH_ABBREVS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatIsoDateShort(raw) {
+  if (typeof raw !== 'string') {
+    return '';
+  }
+  var trimmed = raw.trim();
+  if (!trimmed) {
+    return '';
+  }
+  var match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    var year = match[1];
+    var monthIndex = parseInt(match[2], 10) - 1;
+    var day = match[3];
+    if (monthIndex >= 0 && monthIndex < 12) {
+      return MONTH_ABBREVS[monthIndex] + ' ' + day + ', ' + year;
+    }
+  }
+  return trimmed;
+}
+
+function pluckLanguage(patient) {
+  var comms = (patient && Array.isArray(patient.communication)) ? patient.communication : [];
+  if (comms.length === 0) {
+    return null;
+  }
+  var chosen = null;
+  for (var i = 0; i < comms.length; i++) {
+    if (comms[i] && comms[i].preferred === true && comms[i].language) {
+      chosen = comms[i].language;
+      break;
+    }
+  }
+  if (!chosen) {
+    for (var j = 0; j < comms.length; j++) {
+      if (comms[j] && comms[j].language) {
+        chosen = comms[j].language;
+        break;
+      }
+    }
+  }
+  if (!chosen) {
+    return null;
+  }
+  if (typeof chosen.text === 'string' && chosen.text.trim()) {
+    return recorded(chosen.text.trim());
+  }
+  var codings = Array.isArray(chosen.coding) ? chosen.coding : [];
+  for (var k = 0; k < codings.length; k++) {
+    var coding = codings[k];
+    if (!coding) {
+      continue;
+    }
+    if (typeof coding.display === 'string' && coding.display.trim()) {
+      return recorded(coding.display.trim());
+    }
+    if (typeof coding.code === 'string' && coding.code.trim()) {
+      var code = coding.code.trim();
+      var lower = code.toLowerCase();
+      var base = lower.split('-')[0];
+      return recorded(LANGUAGE_LABELS[lower] || LANGUAGE_LABELS[base] || code);
+    }
+  }
+  return null;
+}
+
+function pluckMaritalStatus(patient) {
+  var ms = patient && patient.maritalStatus;
+  if (!ms || typeof ms !== 'object') {
+    return null;
+  }
+  var text = typeof ms.text === 'string' ? ms.text.trim() : '';
+  var codings = Array.isArray(ms.coding) ? ms.coding : [];
+  var code = codings.length > 0 && codings[0] && codings[0].code ? String(codings[0].code).trim() : '';
+  var display = codings.length > 0 && codings[0] && codings[0].display ? String(codings[0].display).trim() : '';
+
+  if (text && !MARITAL_STATUS_LABELS[text]) {
+    return recorded(text);
+  }
+  if (display && !MARITAL_STATUS_LABELS[display]) {
+    return recorded(display);
+  }
+  if (code && MARITAL_STATUS_LABELS[code]) {
+    return recorded(MARITAL_STATUS_LABELS[code]);
+  }
+  if (text && MARITAL_STATUS_LABELS[text]) {
+    return recorded(MARITAL_STATUS_LABELS[text]);
+  }
+  return recorded(text || display || code);
+}
+
+function pluckDeceased(patient) {
+  if (!patient || typeof patient !== 'object') {
+    return null;
+  }
+  if (typeof patient.deceasedDateTime === 'string' && patient.deceasedDateTime.trim()) {
+    return recorded(formatIsoDateShort(patient.deceasedDateTime));
+  }
+  if (patient.deceasedBoolean === true) {
+    return recorded('Yes');
+  }
+  return null;
+}
+
+function pluckEmail(patient) {
+  var telecoms = (patient && Array.isArray(patient.telecom)) ? patient.telecom : [];
+  for (var i = 0; i < telecoms.length; i++) {
+    if (telecoms[i] && telecoms[i].system === 'email' && typeof telecoms[i].value === 'string' && telecoms[i].value.trim()) {
+      return recorded(telecoms[i].value.trim());
+    }
+  }
+  return null;
+}
+
+function pluckAddress(patient) {
+  var addresses = (patient && Array.isArray(patient.address)) ? patient.address : [];
+  if (addresses.length === 0) {
+    return null;
+  }
+  var chosen = null;
+  for (var i = 0; i < addresses.length; i++) {
+    if (addresses[i] && addresses[i].use === 'home') {
+      chosen = addresses[i];
+      break;
+    }
+  }
+  if (!chosen) {
+    chosen = addresses[0];
+  }
+  if (!chosen || typeof chosen !== 'object') {
+    return null;
+  }
+  var parts = [];
+  if (typeof chosen.city === 'string' && chosen.city.trim()) {
+    parts.push(chosen.city.trim());
+  }
+  if (typeof chosen.state === 'string' && chosen.state.trim()) {
+    parts.push(chosen.state.trim());
+  }
+  if (parts.length > 0) {
+    return recorded(parts.join(', '));
+  }
+  if (typeof chosen.postalCode === 'string' && chosen.postalCode.trim()) {
+    return recorded(chosen.postalCode.trim());
+  }
+  if (typeof chosen.country === 'string' && chosen.country.trim()) {
+    return recorded(chosen.country.trim());
+  }
+  if (typeof chosen.text === 'string' && chosen.text.trim()) {
+    return recorded(chosen.text.trim());
+  }
+  if (Array.isArray(chosen.line) && chosen.line[0]) {
+    return recorded(String(chosen.line[0]).trim());
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Karyotype assumption
 // ---------------------------------------------------------------------------
 
@@ -466,6 +856,7 @@ module.exports = {
   DEFAULT_PROFILE_ID: DEFAULT_PROFILE_ID,
   PREFERENCE_PATH: PREFERENCE_PATH,
   FIELD_CATALOG: FIELD_CATALOG,
+  ADDITIONAL_DETAIL_KEYS: ADDITIONAL_DETAIL_KEYS,
   ETHICS_CATEGORIES: ETHICS_CATEGORIES,
   DEFAULT_RACE_PROFILES: DEFAULT_RACE_PROFILES,
   normalizeFields: normalizeFields,
@@ -480,5 +871,15 @@ module.exports = {
   pluckGenderIdentity: pluckGenderIdentity,
   pluckRace: pluckRace,
   pluckEthnicity: pluckEthnicity,
+  pluckFitzpatrick: pluckFitzpatrick,
+  pluckLanguage: pluckLanguage,
+  pluckMaritalStatus: pluckMaritalStatus,
+  pluckDeceased: pluckDeceased,
+  pluckEmail: pluckEmail,
+  pluckAddress: pluckAddress,
+  FITZPATRICK_BY_US_CORE_RACE: FITZPATRICK_BY_US_CORE_RACE,
+  FITZPATRICK_LOINC_LABELS: FITZPATRICK_LOINC_LABELS,
+  LANGUAGE_LABELS: LANGUAGE_LABELS,
+  MARITAL_STATUS_LABELS: MARITAL_STATUS_LABELS,
   karyotypeAssumptionBasis: karyotypeAssumptionBasis
 };

@@ -8,6 +8,8 @@ import { promises as dnsPromises } from 'dns';
 
 import { methodAccess, barePatientId } from './methodAccess.js';
 import { checkLlmEndpoint, isMetadataAddress } from '../lib/llmEndpoint.js';
+import { buildIpsPrompt, rehydrateDeidentifiedNarrative } from '../lib/ipsPromptBuilder.js';
+import { extractNarrativeTextFromComposition } from '../lib/fhirNarrative.js';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('ips-methods') : console);
 
@@ -157,11 +159,24 @@ Meteor.ServerMethods.define('ips.saveComposition', {
   }
   await access.requirePatientAccess(context, patientId);
 
-  // Add metadata
+  // Add metadata (preserving safe provenance tags if supplied)
+  const rawTags = Array.isArray(get(supplied, 'meta.tag')) ? supplied.meta.tag : [];
+  const safeTags = rawTags
+    .filter(function(t) { return t && typeof t.code === 'string' && typeof t.system === 'string'; })
+    .slice(0, 10)
+    .map(function(t) {
+      return {
+        system: String(t.system).slice(0, 200),
+        code: String(t.code).slice(0, 200),
+        display: typeof t.display === 'string' ? t.display.slice(0, 200) : undefined
+      };
+    });
+
   composition.meta = {
     versionId: '1',
     lastUpdated: new Date().toISOString(),
-    profile: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips']
+    profile: ['http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips'],
+    ...(safeTags.length > 0 ? { tag: safeTags } : {})
   };
 
   // Add identifier
@@ -468,8 +483,95 @@ Meteor.ServerMethods.define('mcp.generateWithAzure', {
   }
 });
 
+// Shared newest-first patient-compartment loader used by ips.fetchLinkedData,
+// ips.generateNarrative, and ips.listCompositions. Always resolves the Patient
+// authoritatively by MongoDB _id first (never $or on Patient lookup), then
+// matches compartment references against that patient's _id and FHIR id.
+const COMPARTMENT_COLLECTIONS = [
+  { name: 'Conditions',           paths: ['subject.reference'],                   sort: { recordedDate: -1, onsetDateTime: -1, 'meta.lastUpdated': -1 } },
+  { name: 'AllergyIntolerances',  paths: ['patient.reference'],                   sort: { recordedDate: -1, 'meta.lastUpdated': -1 } },
+  { name: 'MedicationStatements', paths: ['subject.reference'],                   sort: { effectiveDateTime: -1, dateAsserted: -1, 'meta.lastUpdated': -1 } },
+  { name: 'MedicationRequests',   paths: ['subject.reference'],                   sort: { authoredOn: -1, 'meta.lastUpdated': -1 } },
+  { name: 'Immunizations',        paths: ['patient.reference'],                   sort: { occurrenceDateTime: -1, 'meta.lastUpdated': -1 } },
+  { name: 'Observations',         paths: ['subject.reference'],                   sort: { effectiveDateTime: -1, issued: -1, 'meta.lastUpdated': -1 } },
+  { name: 'Procedures',           paths: ['subject.reference'],                   sort: { performedDateTime: -1, 'performedPeriod.start': -1, 'meta.lastUpdated': -1 } },
+  { name: 'DiagnosticReports',    paths: ['subject.reference'],                   sort: { effectiveDateTime: -1, issued: -1, 'meta.lastUpdated': -1 } },
+  { name: 'Devices',              paths: ['patient.reference'],                   sort: { 'meta.lastUpdated': -1 } },
+  { name: 'DeviceUseStatements',  paths: ['subject.reference'],                   sort: { recordedOn: -1, 'meta.lastUpdated': -1 } },
+  { name: 'CarePlans',            paths: ['subject.reference'],                   sort: { 'period.start': -1, created: -1, 'meta.lastUpdated': -1 } },
+  { name: 'Goals',                paths: ['subject.reference'],                   sort: { startDate: -1, 'meta.lastUpdated': -1 } },
+  { name: 'Consents',             paths: ['patient.reference'],                   sort: { dateTime: -1, 'meta.lastUpdated': -1 } },
+  { name: 'ClinicalImpressions',  paths: ['subject.reference'],                   sort: { date: -1, effectiveDateTime: -1, 'meta.lastUpdated': -1 } },
+  { name: 'ImagingStudies',       paths: ['subject.reference'],                   sort: { started: -1, 'meta.lastUpdated': -1 } },
+  { name: 'Specimens',            paths: ['subject.reference'],                   sort: { 'collection.collectedDateTime': -1, 'meta.lastUpdated': -1 } },
+  { name: 'NutritionIntakes',     paths: ['subject.reference'],                   sort: { occurrenceDateTime: -1, 'meta.lastUpdated': -1 } },
+  { name: 'MolecularSequences',   paths: ['patient.reference'],                   sort: { 'meta.lastUpdated': -1 } },
+  { name: 'DocumentReferences',   paths: ['subject.reference'],                   sort: { date: -1, 'meta.lastUpdated': -1 }, fields: { 'content.attachment.data': 0 } }
+];
+
+async function resolveAuthoritativePatient(patientId) {
+  const Patients = get(global, 'Collections.Patients');
+  if (!Patients || !patientId) { return null; }
+  // Authoritative lookup by MongoDB _id first; sequential fallback to FHIR id
+  // only when no document has that _id.
+  let patient = await Patients.findOneAsync({ _id: patientId });
+  if (!patient) {
+    patient = await Patients.findOneAsync({ id: patientId });
+  }
+  return patient || null;
+}
+
+function patientReferenceValues(patientId, patient) {
+  const refs = new Set();
+  if (patientId) {
+    refs.add('Patient/' + patientId);
+    refs.add('urn:uuid:' + patientId);
+  }
+  if (patient && patient._id) {
+    refs.add('Patient/' + patient._id);
+  }
+  if (patient && patient.id) {
+    refs.add('Patient/' + patient.id);
+    refs.add('urn:uuid:' + patient.id);
+  }
+  return Array.from(refs);
+}
+
+async function loadPatientCompartment(patientId) {
+  const patient = await resolveAuthoritativePatient(patientId);
+  const refValues = patientReferenceValues(patientId, patient);
+  const results = { Patient: patient };
+
+  await Promise.all(COMPARTMENT_COLLECTIONS.map(async function(spec) {
+    const collection = get(global, 'Collections.' + spec.name);
+    if (!collection) { return; }
+    const query = {};
+    query[spec.paths[0]] = { $in: refValues };
+    const options = { sort: spec.sort, limit: 100 };
+    if (spec.fields) {
+      options.fields = spec.fields;
+    }
+    results[spec.name] = await collection.find(query, options).fetchAsync();
+  }));
+
+  return results;
+}
+
+function getCompositionsCollection() {
+  if (typeof Package !== 'undefined' && Package['clinical:hl7-fhir-data-infrastructure']) {
+    return Package['clinical:hl7-fhir-data-infrastructure'].Compositions;
+  }
+  if (Meteor.Collections && Meteor.Collections.Compositions) {
+    return Meteor.Collections.Compositions;
+  }
+  if (global.Collections && global.Collections.Compositions) {
+    return global.Collections.Compositions;
+  }
+  return null;
+}
+
 Meteor.ServerMethods.define('ips.fetchLinkedData', {
-  description: 'Gather all patient-compartment resources for building an IPS summary',
+  description: 'Gather all patient-compartment resources (newest first) for building an IPS/TOC summary',
   phi: true,
   // Bound to the caller below: a patient reaches only their own record set,
   // a clinician any patient they can reach, and every fetch is audited.
@@ -485,53 +587,193 @@ Meteor.ServerMethods.define('ips.fetchLinkedData', {
   const patientId = barePatientId(get(params, 'patientId'));
   await access.requirePatientAccess(context, patientId);
 
-  const collectionsToSearch = [
-      { name: 'Conditions',           path: 'subject.reference' },
-      { name: 'AllergyIntolerances',  path: 'patient.reference' },
-      { name: 'MedicationStatements', path: 'subject.reference' },
-      { name: 'MedicationRequests',   path: 'subject.reference' },
-      { name: 'Immunizations',        path: 'patient.reference' },
-      { name: 'Observations',         path: 'subject.reference' },
-      { name: 'Procedures',           path: 'subject.reference' },
-      { name: 'DiagnosticReports',    path: 'subject.reference' },
-      { name: 'DeviceUseStatements',  path: 'subject.reference' },
-      { name: 'CarePlans',            path: 'subject.reference' },
-      { name: 'Goals',                path: 'subject.reference' },
-      { name: 'DocumentReferences',   path: 'subject.reference' }
-    ];
+  const results = await loadPatientCompartment(patientId);
 
-    const results = {};
-    await Promise.all(collectionsToSearch.map(async function({ name, path }) {
-      const collection = get(global, 'Collections.' + name);
-      if (!collection) return;
-      const query = {};
-      query[path] = 'Patient/' + patientId;
-      results[name] = await collection.find(query, { limit: 100 }).fetchAsync();
-    }));
+  let recordCount = results.Patient ? 1 : 0;
+  Object.keys(results).forEach(function(key) {
+    if (Array.isArray(results[key])) { recordCount += results[key].length; }
+  });
+  log.debug('Fetched linked data for an IPS summary', { recordCount: recordCount });
 
-    const Patients = get(global, 'Collections.Patients');
-    if (Patients) {
-      results.Patient = await Patients.findOneAsync({ _id: patientId })
-                      || await Patients.findOneAsync({ id: patientId });
+  await access.audit(context, {
+    method: 'ips.fetchLinkedData',
+    action: 'read',
+    patientId: patientId,
+    resourceType: 'Patient',
+    resourceId: patientId,
+    count: recordCount,
+    description: 'Patient record set read to build an International Patient Summary'
+  });
+
+  return results;
+});
+
+Meteor.ServerMethods.define('ips.generateNarrative', {
+  description: 'Assemble the full patient compartment server-side, apply optional de-identification and defensive omission-aware prompting, and generate an IPS/TOC narrative.',
+  phi: true,
+  allow: 'authenticated',
+  sensitive: true,
+  schemaObject: {
+    type: 'object',
+    properties: {
+      patientId: { type: 'string' },
+      provider: { type: 'string', enum: ['anthropic', 'openai', 'google', 'xai', 'ollama', 'local-ollama', 'azure', 'azure-openai'] },
+      model: { type: 'string' },
+      apiKey: { type: 'string' },
+      endpoint: { type: 'string' },
+      format: { type: 'string', enum: ['structured', 'toc', 'clinical', 'plain'] },
+      language: { type: 'string' },
+      deidentify: { type: 'boolean' },
+      rehydrateName: { type: 'boolean' }
+    },
+    required: ['patientId', 'provider', 'model']
+  }
+}, async function(params, context) {
+  const access = methodAccess();
+  const patientId = barePatientId(get(params, 'patientId'));
+  await access.requirePatientAccess(context, patientId);
+
+  const byollmk = Meteor.Byollmk;
+  if (!byollmk) {
+    throw new Meteor.Error('generation-failed', 'BYOLLMK runner is not loaded on this server.');
+  }
+
+  const provider = get(params, 'provider');
+  const model = get(params, 'model');
+  const endpoint = get(params, 'endpoint', '');
+  const explicitKey = get(params, 'apiKey', '');
+  const format = get(params, 'format', 'structured');
+  const language = get(params, 'language', 'English');
+  const deidentify = Boolean(get(params, 'deidentify', false));
+  const rehydrateName = get(params, 'rehydrateName', true) !== false;
+  const needsKey = provider !== 'ollama' && provider !== 'local-ollama';
+
+  let resolvedKey = '';
+  if (needsKey) {
+    resolvedKey = await byollmk.resolveApiKeyForUser(context.userId, provider, explicitKey);
+    if (!resolvedKey) {
+      throw new Meteor.Error('missing-api-key', 'No API key found for ' + provider + '. Save one in My Profile or enter a key.');
     }
+  }
 
-    let recordCount = results.Patient ? 1 : 0;
-    Object.keys(results).forEach(function(key) {
-      if (Array.isArray(results[key])) { recordCount += results[key].length; }
+  const defaultOrigins = {
+    openai: 'https://api.openai.com',
+    anthropic: 'https://api.anthropic.com',
+    google: 'https://generativelanguage.googleapis.com',
+    xai: 'https://api.x.ai',
+    ollama: 'http://localhost:11434',
+    'local-ollama': 'http://localhost:11434'
+  };
+  const checkedDest = await byollmk.requireSafeEndpoint(endpoint || defaultOrigins[provider] || '');
+
+  const compartment = await loadPatientCompartment(patientId);
+  const built = buildIpsPrompt(compartment, {
+    format: format,
+    language: language,
+    deidentify: deidentify
+  });
+
+  log.info('Generating IPS/TOC narrative server-side', {
+    provider: provider,
+    model: model,
+    format: format,
+    language: language,
+    deidentified: deidentify,
+    totalResources: built.totalResources,
+    destination: checkedDest.origin
+  });
+
+  await access.audit(context, {
+    method: 'ips.generateNarrative',
+    action: 'execute',
+    patientId: patientId,
+    resourceType: 'Composition',
+    count: built.totalResources,
+    destination: checkedDest.origin,
+    description: 'IPS/TOC narrative prompt sent to ' + provider + ' (' + (deidentify ? 'de-identified' : 'identified') + ', ' + (needsKey && !explicitKey ? 'saved key' : 'caller key') + ')'
+  });
+
+  try {
+    const completion = await byollmk.completeWithMeta({
+      provider: provider,
+      model: model,
+      apiKey: resolvedKey,
+      endpoint: endpoint,
+      systemPrompt: built.systemPrompt,
+      prompt: built.userPrompt,
+      maxTokens: 6000,
+      temperature: 0.4
     });
-    log.debug('Fetched linked data for an IPS summary', { recordCount: recordCount });
 
-    await access.audit(context, {
-      method: 'ips.fetchLinkedData',
-      action: 'read',
-      patientId: patientId,
-      resourceType: 'Patient',
-      resourceId: patientId,
-      count: recordCount,
-      description: 'Patient record set read to build an International Patient Summary'
-    });
+    const narrativeText = (deidentify && rehydrateName)
+      ? rehydrateDeidentifiedNarrative(completion.text, built.patientDisplayName)
+      : completion.text;
 
-    return results;
+    return {
+      narrative: narrativeText,
+      truncated: Boolean(completion.truncated),
+      finishReason: completion.finishReason || '',
+      provider: provider,
+      model: model,
+      format: format,
+      language: language,
+      deidentified: deidentify,
+      resourceCounts: built.resourceCounts,
+      emptySections: built.emptySections,
+      totalResources: built.totalResources,
+      dateRange: built.dateRange,
+      generatedAt: new Date().toISOString()
+    };
+  } catch (error) {
+    throw generationError('ips.generateNarrative', error);
+  }
+});
+
+Meteor.ServerMethods.define('ips.listCompositions', {
+  description: 'List saved IPS / Transitions of Care Compositions for a patient, newest first.',
+  phi: true,
+  allow: 'authenticated',
+  schemaObject: {
+    type: 'object',
+    properties: {
+      patientId: { type: 'string' },
+      limit: { type: 'number' }
+    },
+    required: ['patientId']
+  }
+}, async function(params, context) {
+  const access = methodAccess();
+  const patientId = barePatientId(get(params, 'patientId'));
+  await access.requirePatientAccess(context, patientId);
+
+  const Compositions = getCompositionsCollection();
+  if (!Compositions) { return []; }
+
+  const patient = await resolveAuthoritativePatient(patientId);
+  const refValues = patientReferenceValues(patientId, patient);
+  const limit = Math.min(25, Math.max(1, Number(get(params, 'limit', 15)) || 15));
+
+  const docs = await Compositions.find(
+    { 'subject.reference': { $in: refValues } },
+    { sort: { date: -1, 'meta.lastUpdated': -1 }, limit: limit }
+  ).fetchAsync();
+
+  return docs.map(function(doc) {
+    return {
+      _id: doc._id,
+      id: doc.id,
+      identifier: doc.identifier || null,
+      meta: doc.meta || null,
+      title: doc.title || 'International Patient Summary',
+      date: doc.date || get(doc, 'meta.lastUpdated', ''),
+      status: doc.status || 'final',
+      typeCode: get(doc, 'type.coding.0.code', ''),
+      author: get(doc, 'author.0.display', ''),
+      provenanceTag: get(doc, 'meta.tag.0.display', ''),
+      narrative: extractNarrativeTextFromComposition(doc),
+      sectionCount: Array.isArray(doc.section) ? doc.section.length : 0
+    };
+  });
 });
 
 Meteor.ServerMethods.define('mcp.getAvailableModels', {

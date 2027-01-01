@@ -152,6 +152,7 @@ export default function LlmProviderPicker({
   const [advancedOpen, setAdvancedOpen] = useState(Boolean(selection.mode === 'byollmk' && selection.endpoint));
 
   const initializedRef = useRef(false);
+  const userSelectedModelRef = useRef(false);
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
 
@@ -236,15 +237,17 @@ export default function LlmProviderPicker({
         });
       });
 
-      // Keep the selected model valid if the currently active provider's live
-      // list arrived and the previous model isn't in it (or was empty).
+      // Keep the selected model valid — and if the user hasn't explicitly
+      // clicked a model yet, auto-promote to the newest featured live model so
+      // we don't cling to an older static fallback (e.g. Sonnet 4.6 when 5.6
+      // is live).
       const current = selectionRef.current;
       const isCurrentCloud = current.mode === 'byollmk' && current.apiProvider === providerId;
       const isCurrentOllama = current.mode === 'local-ollama' && providerId === 'ollama';
       if ((isCurrentCloud || isCurrentOllama) && models.length > 0) {
         const stillExists = models.some(function(m) { return m.id === current.model; });
-        if (!current.model || !stillExists) {
-          const preferred = models.find(function(m) { return m.featured; }) || models[0];
+        const preferred = models.find(function(m) { return m.featured; }) || models[0];
+        if (!current.model || !stillExists || (!userSelectedModelRef.current && source !== 'fallback')) {
           patch({ model: preferred.id });
         }
       }
@@ -299,6 +302,7 @@ export default function LlmProviderPicker({
 
   function handleModeChange(event, nextMode) {
     if (!nextMode || nextMode === selection.mode) { return; }
+    userSelectedModelRef.current = false;
     if (nextMode === 'webllm') {
       const models = getFallbackModels('webllm');
       patch({ mode: 'webllm', model: get(models, '0.id', '') });
@@ -326,6 +330,7 @@ export default function LlmProviderPicker({
 
   function handleCloudProviderSelect(providerId) {
     if (providerId === selection.apiProvider) { return; }
+    userSelectedModelRef.current = false;
     const hasSaved = Boolean(get(savedKeys, providerId + '.saved', false));
     const list = get(catalogs, providerId + '.models') || getFallbackModels(providerId);
     const preferred = list.find(function(m) { return m.featured; }) || list[0];
@@ -504,7 +509,7 @@ export default function LlmProviderPicker({
                     disabled={disabled}
                     clickable
                     label={model.label || model.id}
-                    onClick={function() { patch({ model: model.id }); }}
+                    onClick={function() { userSelectedModelRef.current = true; patch({ model: model.id }); }}
                     color={isSelected ? 'primary' : 'default'}
                     variant={isSelected ? 'filled' : 'outlined'}
                   />
@@ -526,7 +531,7 @@ export default function LlmProviderPicker({
                 }}
                 isOptionEqualToValue={function(opt, val) { return opt && val && opt.id === val.id; }}
                 onChange={function(event, next) {
-                  if (next && next.id) { patch({ model: next.id }); }
+                  if (next && next.id) { userSelectedModelRef.current = true; patch({ model: next.id }); }
                 }}
                 renderInput={function(params) {
                   return (
@@ -865,7 +870,7 @@ export default function LlmProviderPicker({
           {selection.mode === 'webllm' && 'Local only — runs inside your browser with WebGPU. No patient data leaves this device.'}
           {selection.mode === 'local-ollama' && ('Local server — sends prompt to ' + (destinationHost || 'localhost:11434') + '. No data leaves your network.')}
           {selection.mode === 'byollmk' && (
-            'External API — sends prompt to ' + (destinationHost || activeCloudMeta.defaultOrigin) + '. Ensure an appropriate BAA is in place before sending PHI.'
+            'Personal API key — sends summary data to ' + (destinationHost || activeCloudMeta.defaultOrigin) + ' under that provider\'s API terms (outside HIPAA).'
           )}
         </Typography>
       </Box>

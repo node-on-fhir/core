@@ -36,18 +36,8 @@ export function ActionButtons(props) {
 
   const getLastSavedText = function() {
     if (!lastSaved) return null;
-
-    const now = moment();
     const saved = moment(lastSaved);
-    const diffMinutes = now.diff(saved, 'minutes');
-
-    if (diffMinutes < 1) {
-      return 'SAVED JUST NOW';
-    } else if (diffMinutes < 60) {
-      return 'SAVED ' + diffMinutes + 'M AGO';
-    } else {
-      return 'SAVED ' + saved.format('HH:mm');
-    }
+    return 'SAVED ' + saved.format('HH:mm:ss');
   };
 
   const lastSavedText = getLastSavedText();
@@ -88,23 +78,27 @@ export function ActionButtons(props) {
             {isSaving ? 'Saving…' : saveLabel}
           </button>
         )}
-      </Box>
 
-      {/* Secondary actions and status */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-        {showLastSaved && lastSavedText && (
+        {showLastSaved && lastSavedText && !isSaving && (
           <Typography
             component="span"
             sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
               fontFamily: 'var(--mono)',
               fontSize: '10px',
-              letterSpacing: '0.18em',
-              color: 'var(--green)'
+              letterSpacing: '0.16em',
+              color: 'var(--green)',
+              ml: 0.5
             }}
           >
-            {lastSavedText}
+            ✓ {lastSavedText}
           </Typography>
         )}
+      </Box>
+
+      {/* Secondary actions */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
 
         {onClearAll && (
           <button
