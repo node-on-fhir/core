@@ -12,7 +12,7 @@ import { attachmentToDataUrl } from './portraitImage.js';
 
 const SOURCE_LABELS = { upload: 'Uploaded', generated: 'Generated', restyled: 'Restyled', restored: 'Restored' };
 
-function HistoryRow({ entry, busy, onUse }) {
+function HistoryRow({ entry, busy, onUse, onCrop }) {
   const [src, setSrc] = useState('');
 
   useEffect(function() {
@@ -33,7 +33,12 @@ function HistoryRow({ entry, busy, onUse }) {
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
-      <Avatar src={src} variant="rounded" sx={{ width: 56, height: 56 }} />
+      <Avatar
+        src={src}
+        variant="rounded"
+        onClick={function() { if (src && typeof onCrop === 'function') { onCrop({ ...entry, imageSrc: src }); } }}
+        sx={{ width: 56, height: 56, cursor: src && onCrop ? 'pointer' : 'default' }}
+      />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography variant="body2">{moment(entry.date).format('MMM D, YYYY')}</Typography>
         <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>{detail}</Typography>
@@ -41,12 +46,23 @@ function HistoryRow({ entry, busy, onUse }) {
           <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>“{entry.prompt}”</Typography>
         ) : null}
       </Box>
-      <Button size="small" disabled={busy} onClick={function() { onUse(entry); }}>Use this portrait</Button>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+        {typeof onCrop === 'function' ? (
+          <Button
+            size="small"
+            disabled={busy || !src}
+            onClick={function() { onCrop({ ...entry, imageSrc: src }); }}
+          >
+            Crop
+          </Button>
+        ) : null}
+        <Button size="small" disabled={busy} onClick={function() { onUse(entry); }}>Use</Button>
+      </Box>
     </Box>
   );
 }
 
-export default function PortraitHistoryTab({ patientId, onRestored, onError }) {
+export default function PortraitHistoryTab({ patientId, onRestored, onSelectForCrop, onError }) {
   // null = loading
   const [entries, setEntries] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -97,7 +113,7 @@ export default function PortraitHistoryTab({ patientId, onRestored, onError }) {
   return (
     <Box id="portraitHistoryList" sx={{ height: 260, overflow: 'auto' }}>
       {entries.map(function(entry) {
-        return <HistoryRow key={entry.documentReferenceId} entry={entry} busy={busy} onUse={handleUse} />;
+        return <HistoryRow key={entry.documentReferenceId} entry={entry} busy={busy} onUse={handleUse} onCrop={onSelectForCrop} />;
       })}
     </Box>
   );

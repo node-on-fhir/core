@@ -1124,6 +1124,7 @@ function MyProfilePage(props) {
         onClose={function() { setPhotoDialogOpen(false); }}
         onSave={handleSavePhoto}
         patientId={get(currentPatient, '_id')}
+        currentPhoto={get(currentPatient, 'photo.0')}
       />
 
       <QrIntakeDialog

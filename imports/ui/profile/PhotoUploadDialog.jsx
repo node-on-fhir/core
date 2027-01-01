@@ -21,16 +21,27 @@ import Cropper from 'react-easy-crop';
 import PortraitGenerateTab from './PortraitGenerateTab.jsx';
 import PortraitHistoryTab from './PortraitHistoryTab.jsx';
 import {
-  MAX_FILE_BYTES, readFileAsDataUrl, cropToAttachment, downscaleToAttachment
+  MAX_FILE_BYTES, readFileAsDataUrl, cropToAttachment, downscaleToAttachment, attachmentToDataUrl
 } from './portraitImage.js';
 
 const ORIGINAL_MAX_EDGE = 1024;
+
+function photoToSrc(attachment) {
+  if (!attachment || typeof attachment !== 'object') { return null; }
+  if (attachment.data) {
+    return attachmentToDataUrl({ contentType: attachment.contentType || 'image/jpeg', data: attachment.data });
+  }
+  if (typeof attachment.url === 'string' && attachment.url.trim()) {
+    return attachment.url.trim();
+  }
+  return null;
+}
 
 function emptyPending() {
   return { source: 'upload', prompt: '', provider: '', model: '', contributors: [], role: '' };
 }
 
-export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) {
+export default function PhotoUploadDialog({ open, onClose, onSave, patientId, currentPhoto }) {
   const [tab, setTab] = useState('upload');
   const [imageSrc, setImageSrc] = useState(null);
   // Where the image being cropped came from; forwarded to the history entry.
@@ -47,6 +58,20 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
   useEffect(function() {
     let cancelled = false;
     if (!open) { return undefined; }
+
+    // If the patient already has a saved photo, load it straight into Crop & Zoom
+    // so re-cropping is one click while Upload / Generate / History stay accessible.
+    const existingSrc = photoToSrc(currentPhoto);
+    if (existingSrc) {
+      setImageSrc(existingSrc);
+      setCrop({ x: 0, y: 0 });
+      setZoom(1);
+      setTab('crop');
+    } else {
+      setImageSrc(null);
+      setTab('upload');
+    }
+
     setStatus(null);
     Meteor.rpc('imageGeneration.status', {}).then(function(result) {
       if (!cancelled) { setStatus(result || { enabled: false }); }
@@ -133,6 +158,22 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
     setTab('crop');
   }
 
+  function handleHistoryCrop(selected) {
+    if (!selected || !selected.imageSrc) { return; }
+    setPending({
+      source: 'restored',
+      prompt: selected.prompt || '',
+      provider: selected.provider || '',
+      model: selected.model || '',
+      contributors: [],
+      role: selected.role || ''
+    });
+    setImageSrc(selected.imageSrc);
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
+    setTab('crop');
+  }
+
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ fontSize: 16 }}>Profile photo</DialogTitle>
@@ -214,6 +255,7 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
             patientId={patientId}
             onError={setError}
             onRestored={handleClose}
+            onSelectForCrop={handleHistoryCrop}
           />
         )}
 
