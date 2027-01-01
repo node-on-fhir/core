@@ -131,3 +131,18 @@ test('buildIpsComposition preserves persisted id, identifier, date, and meta whe
   assert.equal(comp.date, '2026-12-31T20:00:00.000Z');
   assert.equal(comp.meta.profile[0], 'http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips');
 });
+
+test('extractNarrativeTextFromComposition leaves no tag behind when one tag is written inside another', function() {
+  const div = '<div xmlns="http://www.w3.org/1999/xhtml"><p>before <scr<b>ipt>alert(1)</scr</b>ipt> after</p></div>';
+  const recovered = extractNarrativeTextFromComposition({ text: { status: 'generated', div: div } });
+  assert.equal(/<\/?script/i.test(recovered), false, recovered);
+  assert.equal(recovered.includes('before'), true);
+  assert.equal(recovered.includes('after'), true);
+});
+
+test('text recovered from a Composition is escaped again when rendered', function() {
+  const div = '<div xmlns="http://www.w3.org/1999/xhtml"><p>&lt;script&gt;alert(1)&lt;/script&gt;</p></div>';
+  const recovered = extractNarrativeTextFromComposition({ text: { status: 'generated', div: div } });
+  assert.equal(recovered, '<script>alert(1)</script>');
+  assert.equal(markdownToFhirXhtml(recovered).includes('<script'), false);
+});

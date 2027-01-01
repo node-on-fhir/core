@@ -284,7 +284,7 @@ export function QuestionnaireForm(props) {
   // Clean title & dedicated questionnaire subheader (status · version · source edition)
   const rawTitle = get(questionnaire, 'title', 'Questionnaire');
   const displayTitle = typeof rawTitle === 'string'
-    ? rawTitle.replace(/\s*[—–-]\s*Chronicle research draft\b/i, '').replace(/\s{2,}/g, ' ').trim()
+    ? rawTitle.replace(/[—–-]\s*Chronicle research draft\b/i, '').replace(/\s{2,}/g, ' ').trim()
     : 'Questionnaire';
   const questionnaireStatus = get(questionnaire, 'status', '');
   const questionnaireVersion = get(questionnaire, 'version', '');

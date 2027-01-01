@@ -166,6 +166,20 @@ function unescapeHtml(text) {
     .replace(/&amp;/g, '&');
 }
 
+// Remove whatever tags are left, repeating until nothing changes: a single
+// pass can leave a new tag behind when one tag was written inside another
+// ("<scr<b>ipt>"). The result is plain text; anything that renders it must
+// still escape it, as markdownToFhirXhtml does.
+function stripRemainingTags(text) {
+  let current = String(text || '');
+  let previous;
+  do {
+    previous = current;
+    current = current.replace(/<[^>]+>/g, '');
+  } while (current !== previous);
+  return current;
+}
+
 // Recover readable Markdown/plain text from a saved FHIR Composition's
 // Narrative (`composition.text.div` or its Narrative Summary section).
 export function extractNarrativeTextFromComposition(composition) {
@@ -198,10 +212,9 @@ export function extractNarrativeTextFromComposition(composition) {
     .replace(/<hr\s*\/?>/gi, '\n---\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n\n')
-    .replace(/<p[^>]*>/gi, '')
-    .replace(/<[^>]+>/g, '');
+    .replace(/<p[^>]*>/gi, '');
 
-  return unescapeHtml(text).replace(/\n{3,}/g, '\n\n').trim();
+  return unescapeHtml(stripRemainingTags(text)).replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function makeSection(spec, resources) {
