@@ -20,7 +20,8 @@ export const DEMOGRAPHIC_POLICY_DEFAULTS = {
   showSex: false,
   showKaryotype: false,
   inferBirthSexFromGender: true,
-  inferKaryotypeFromGender: true
+  inferKaryotypeFromGender: true,
+  inferFitzpatrickFromRace: true
 };
 
 // Resolve the effective demographic-display policy. `override` is an optional

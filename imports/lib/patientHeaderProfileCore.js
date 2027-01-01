@@ -50,6 +50,7 @@ var FIELD_CATALOG = [
   { key: 'birthDate',      label: 'Birth Date',      fhirPath: 'Patient.birthDate' },
   { key: 'birthSex',       label: 'Birth Sex',       fhirPath: 'Patient.extension[us-core-birthsex]', inferable: true },
   { key: 'ethnicity',      label: 'Ethnicity',       fhirPath: 'Patient.extension[us-core-ethnicity]' },
+  { key: 'fitzpatrick',    label: 'Fitzpatrick I–VI', fhirPath: 'Patient.extension[patient-skinPhototype]', inferable: true },
   { key: 'gender',         label: 'Gender',          fhirPath: 'Patient.gender' },
   { key: 'genderIdentity', label: 'Gender Identity', fhirPath: 'Patient.extension[individual-genderIdentity]' },
   { key: 'identifier',     label: 'ID',              fhirPath: 'Patient.identifier' },
@@ -97,7 +98,7 @@ var DEFAULT_RACE_PROFILES = [
     title: 'Fitzpatrick Scale',
     ethics: 'Do No Harm',
     description: 'Rejects racial categories altogether and records skin phototype / melanin response on the clinical 1–6 scale.',
-    fields: [{ key: 'race', label: 'Fitzpatrick I–VI' }]
+    fields: ['fitzpatrick']
   }
 ];
 
@@ -437,6 +438,147 @@ function pluckEthnicity(patient) {
 }
 
 // ---------------------------------------------------------------------------
+// Fitzpatrick Skin Phototype (recorded + provisional US Core race estimate)
+// ---------------------------------------------------------------------------
+
+var FITZPATRICK_LOINC_LABELS = {
+  'LA15253-0': 'I',
+  'LA15254-8': 'II',
+  'LA15255-5': 'III',
+  'LA15256-3': 'IV',
+  'LA15257-1': 'V',
+  'LA15258-9': 'VI'
+};
+
+// Coarse, provisional Fitzpatrick range estimates from US Core OMB race codes
+// (CDCREC urn:oid:2.16.840.1.113883.6.238). Always flagged confirmed: false
+// (italic + warning icon) and never persisted — exact phototype should be
+// recorded explicitly via patient-skinPhototype (e.g. Patient Characteristics).
+var FITZPATRICK_BY_US_CORE_RACE = {
+  '2106-3': 'I–II',   // White
+  '2028-9': 'III–IV', // Asian
+  '1002-5': 'III–IV', // American Indian or Alaska Native
+  '2076-8': 'IV–V',   // Native Hawaiian or Other Pacific Islander
+  '2054-5': 'V–VI'    // Black or African American
+};
+
+var FITZPATRICK_BY_RACE_TEXT = [
+  { match: /\bwhite\b|\bcaucasian\b/i, range: 'I–II' },
+  { match: /\bblack\b|\bafrican\s*american\b/i, range: 'V–VI' },
+  { match: /\bnative\s*hawaiian\b|\bpacific\s*islander\b/i, range: 'IV–V' },
+  { match: /\bamerican\s*indian\b|\balaska\s*native\b/i, range: 'III–IV' },
+  { match: /\basian\b/i, range: 'III–IV' }
+];
+
+function normalizeFitzpatrickText(concept) {
+  if (!concept || typeof concept !== 'object') {
+    return '';
+  }
+  var codings = Array.isArray(concept.coding) ? concept.coding : [];
+  for (var i = 0; i < codings.length; i++) {
+    var code = codings[i] && codings[i].code ? String(codings[i].code).trim() : '';
+    if (code && FITZPATRICK_LOINC_LABELS[code]) {
+      return FITZPATRICK_LOINC_LABELS[code];
+    }
+  }
+  var raw = conceptText(concept).trim();
+  if (!raw) {
+    return '';
+  }
+  var romanMatch = raw.match(/^(?:fitzpatrick\s*(?:skin\s*)?)?(?:type\s*)?(VI|IV|V|III|II|I)$/i);
+  if (romanMatch) {
+    return romanMatch[1].toUpperCase();
+  }
+  var numMap = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV', '5': 'V', '6': 'VI' };
+  var numMatch = raw.match(/^(?:fitzpatrick\s*(?:skin\s*)?)?(?:type\s*)?([1-6])$/i);
+  if (numMatch) {
+    return numMap[numMatch[1]];
+  }
+  return raw;
+}
+
+function usCoreOmbCodes(patient, url) {
+  var matches = extensionsOf(patient, url);
+  var codes = [];
+  for (var i = 0; i < matches.length; i++) {
+    extensionsOf(matches[i], 'ombCategory').forEach(function(ext) {
+      var code = ext && ext.valueCoding && ext.valueCoding.code ? String(ext.valueCoding.code).trim() : '';
+      if (code && codes.indexOf(code) === -1) {
+        codes.push(code);
+      }
+    });
+  }
+  return codes;
+}
+
+// Recorded patient-skinPhototype → { label, confirmed: true }.
+// Otherwise (when options.inferFromRace is true), estimates a provisional
+// Fitzpatrick range from recorded US Core race (or Hispanic/Latino ethnicity
+// when no mapped OMB race is present), marked confirmed: false and never saved.
+function pluckFitzpatrick(patient, options) {
+  var opts = options || {};
+  var matches = extensionsOf(patient, SKIN_PHOTOTYPE_URL);
+  for (var i = 0; i < matches.length; i++) {
+    var nested = extensionsOf(matches[i], 'value');
+    var concept = nested.length > 0 ? nested[0].valueCodeableConcept : matches[i].valueCodeableConcept;
+    var label = normalizeFitzpatrickText(concept);
+    if (!label && typeof matches[i].valueCode === 'string') {
+      label = FITZPATRICK_LOINC_LABELS[matches[i].valueCode] || matches[i].valueCode;
+    }
+    if (!label && typeof matches[i].valueString === 'string') {
+      label = normalizeFitzpatrickText({ text: matches[i].valueString });
+    }
+    if (label) {
+      return { label: label, confirmed: true };
+    }
+  }
+
+  if (opts.inferFromRace) {
+    var ombCodes = usCoreOmbCodes(patient, US_CORE_RACE_URL);
+    if (ombCodes.length > 0) {
+      var ranges = [];
+      for (var c = 0; c < ombCodes.length; c++) {
+        var mapped = FITZPATRICK_BY_US_CORE_RACE[ombCodes[c]];
+        if (mapped && ranges.indexOf(mapped) === -1) {
+          ranges.push(mapped);
+        }
+      }
+      // Only infer when recorded OMB categories agree on one estimate (avoid
+      // guessing across multi-racial records or UNK/ASKU/Other Race).
+      if (ranges.length === 1 && ombCodes.every(function(code) { return Boolean(FITZPATRICK_BY_US_CORE_RACE[code]); })) {
+        return { label: ranges[0], confirmed: false, inferredFrom: 'race' };
+      }
+      return null;
+    }
+
+    // Text-only us-core-race fallback (e.g. records carrying only the `text` sub-extension).
+    var raceText = usCoreCategoryText(patient, US_CORE_RACE_URL);
+    if (raceText) {
+      var matchedRanges = [];
+      for (var t = 0; t < FITZPATRICK_BY_RACE_TEXT.length; t++) {
+        if (FITZPATRICK_BY_RACE_TEXT[t].match.test(raceText)) {
+          if (matchedRanges.indexOf(FITZPATRICK_BY_RACE_TEXT[t].range) === -1) {
+            matchedRanges.push(FITZPATRICK_BY_RACE_TEXT[t].range);
+          }
+        }
+      }
+      if (matchedRanges.length === 1) {
+        return { label: matchedRanges[0], confirmed: false, inferredFrom: 'race' };
+      }
+      return null;
+    }
+
+    // If no race is recorded, Hispanic/Latino ethnicity maps provisionally to III–IV.
+    var ethnicityCodes = usCoreOmbCodes(patient, US_CORE_ETHNICITY_URL);
+    if (ethnicityCodes.indexOf('2135-2') !== -1) {
+      return { label: 'III–IV', confirmed: false, inferredFrom: 'ethnicity' };
+    }
+  }
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Karyotype assumption
 // ---------------------------------------------------------------------------
 
@@ -480,5 +622,8 @@ module.exports = {
   pluckGenderIdentity: pluckGenderIdentity,
   pluckRace: pluckRace,
   pluckEthnicity: pluckEthnicity,
+  pluckFitzpatrick: pluckFitzpatrick,
+  FITZPATRICK_BY_US_CORE_RACE: FITZPATRICK_BY_US_CORE_RACE,
+  FITZPATRICK_LOINC_LABELS: FITZPATRICK_LOINC_LABELS,
   karyotypeAssumptionBasis: karyotypeAssumptionBasis
 };

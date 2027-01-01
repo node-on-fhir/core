@@ -20,7 +20,7 @@ import moment from 'moment';
 import { pluckGender, pluckBirthSex, pluckSexForClinicalUse, pluckKaryotype } from '/imports/lib/PatientSexGender';
 import patientHeaderProfileCore from '/imports/lib/patientHeaderProfileCore.js';
 
-const { pluckPronouns, pluckGenderIdentity, pluckRace, pluckEthnicity } = patientHeaderProfileCore;
+const { pluckPronouns, pluckGenderIdentity, pluckRace, pluckEthnicity, pluckFitzpatrick } = patientHeaderProfileCore;
 
 function textInfo(value){
   return value ? { label: value, confirmed: true } : null;
@@ -53,6 +53,10 @@ export function DemographicItem({ label, info, showEmpty }){
       source = 'administrative gender';
     } else if(info.inferredFrom === 'birth sex'){
       source = 'recorded birth sex';
+    } else if(info.inferredFrom === 'race'){
+      source = 'recorded race';
+    } else if(info.inferredFrom === 'ethnicity'){
+      source = 'recorded ethnicity';
     }
     tooltipText = 'Inferred from ' + source + ' — not a recorded value and not saved to the record.';
   }
@@ -159,7 +163,14 @@ function resolveCell(field, patient, policy){
       return { label: field.label, info: pluckGenderIdentity(patient) };
     case 'pronouns':
       return { label: field.label, info: pluckPronouns(patient) };
+    case 'fitzpatrick':
+      return { label: field.label, info: pluckFitzpatrick(patient, { inferFromRace: flags.inferFitzpatrickFromRace !== false }) };
     case 'race':
+      // Back-compat for settings/preferences that configured Fitzpatrick as
+      // { key: 'race', label: 'Fitzpatrick I–VI' } before the dedicated key existed.
+      if(/fitzpatrick/i.test(field.label || '')){
+        return { label: field.label, info: pluckFitzpatrick(patient, { inferFromRace: flags.inferFitzpatrickFromRace !== false }) };
+      }
       return { label: field.label, info: pluckRace(patient) };
     case 'ethnicity':
       return { label: field.label, info: pluckEthnicity(patient) };

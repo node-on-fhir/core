@@ -25,6 +25,7 @@ const {
   pluckGenderIdentity,
   pluckRace,
   pluckEthnicity,
+  pluckFitzpatrick,
   karyotypeAssumptionBasis
 } = core;
 
@@ -241,7 +242,7 @@ test('resolve: orthogonal raceProfileId merges its fields onto the sex/gender pr
     { key: 'karyotype', label: 'Karyotype' },
     { key: 'sex', label: 'Sex' },
     { key: 'gender', label: 'Gender' },
-    { key: 'race', label: 'Fitzpatrick I–VI' }
+    { key: 'fitzpatrick', label: 'Fitzpatrick I–VI' }
   ]);
 });
 
@@ -260,4 +261,93 @@ test('pluckRace and pluckEthnicity fall back to Fitzpatrick skinPhototype and ge
   };
   assert.deepEqual(pluckRace(fitz), { label: 'Fitzpatrick Skin Type III', confirmed: true });
   assert.deepEqual(pluckEthnicity(ancestry), { label: 'Northern & Western European (EUR-CEU)', confirmed: true });
+});
+
+// ---------------------------------------------------------------------------
+// Fitzpatrick phototype (recorded + provisional US Core race estimate)
+
+test('pluckFitzpatrick: recorded patient-skinPhototype wins over race and is confirmed', function() {
+  const patient = {
+    extension: [
+      {
+        url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+        extension: [{ url: 'ombCategory', valueCoding: { code: '2106-3', display: 'White' } }]
+      },
+      {
+        url: 'http://hl7.org/fhir/StructureDefinition/patient-skinPhototype',
+        valueCodeableConcept: { coding: [{ system: 'http://loinc.org', code: 'LA15255-5', display: 'Fitzpatrick Skin Type III' }] }
+      }
+    ]
+  };
+  assert.deepEqual(pluckFitzpatrick(patient, { inferFromRace: true }), { label: 'III', confirmed: true });
+  assert.deepEqual(
+    pluckFitzpatrick({
+      extension: [{
+        url: 'http://hl7.org/fhir/StructureDefinition/patient-skinPhototype',
+        valueCodeableConcept: { text: 'Fitzpatrick Skin Type IV' }
+      }]
+    }),
+    { label: 'IV', confirmed: true }
+  );
+});
+
+test('pluckFitzpatrick: maps US Core OMB race codes to provisional Fitzpatrick ranges', function() {
+  function racePatient(code, display) {
+    return {
+      extension: [{
+        url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+        extension: [
+          { url: 'ombCategory', valueCoding: { system: 'urn:oid:2.16.840.1.113883.6.238', code: code, display: display } },
+          { url: 'text', valueString: display }
+        ]
+      }]
+    };
+  }
+
+  assert.deepEqual(pluckFitzpatrick(racePatient('2106-3', 'White'), { inferFromRace: true }), { label: 'I–II', confirmed: false, inferredFrom: 'race' });
+  assert.deepEqual(pluckFitzpatrick(racePatient('2028-9', 'Asian'), { inferFromRace: true }), { label: 'III–IV', confirmed: false, inferredFrom: 'race' });
+  assert.deepEqual(pluckFitzpatrick(racePatient('1002-5', 'American Indian or Alaska Native'), { inferFromRace: true }), { label: 'III–IV', confirmed: false, inferredFrom: 'race' });
+  assert.deepEqual(pluckFitzpatrick(racePatient('2076-8', 'Native Hawaiian or Other Pacific Islander'), { inferFromRace: true }), { label: 'IV–V', confirmed: false, inferredFrom: 'race' });
+  assert.deepEqual(pluckFitzpatrick(racePatient('2054-5', 'Black or African American'), { inferFromRace: true }), { label: 'V–VI', confirmed: false, inferredFrom: 'race' });
+
+  // Inference disabled returns null when no phototype is recorded.
+  assert.equal(pluckFitzpatrick(racePatient('2106-3', 'White'), { inferFromRace: false }), null);
+  assert.equal(pluckFitzpatrick(racePatient('2106-3', 'White')), null);
+});
+
+test('pluckFitzpatrick: handles text-only race, Hispanic/Latino fallback, and refuses ambiguous/undisclosed race', function() {
+  const textOnly = {
+    extension: [{
+      url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+      extension: [{ url: 'text', valueString: 'White' }]
+    }]
+  };
+  assert.deepEqual(pluckFitzpatrick(textOnly, { inferFromRace: true }), { label: 'I–II', confirmed: false, inferredFrom: 'race' });
+
+  const hispanicOnly = {
+    extension: [{
+      url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity',
+      extension: [{ url: 'ombCategory', valueCoding: { code: '2135-2', display: 'Hispanic or Latino' } }]
+    }]
+  };
+  assert.deepEqual(pluckFitzpatrick(hispanicOnly, { inferFromRace: true }), { label: 'III–IV', confirmed: false, inferredFrom: 'ethnicity' });
+
+  const declined = {
+    extension: [{
+      url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+      extension: [{ url: 'ombCategory', valueCoding: { code: 'ASKU', display: 'Asked but unknown' } }]
+    }]
+  };
+  assert.equal(pluckFitzpatrick(declined, { inferFromRace: true }), null);
+
+  const multiracial = {
+    extension: [{
+      url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+      extension: [
+        { url: 'ombCategory', valueCoding: { code: '2106-3', display: 'White' } },
+        { url: 'ombCategory', valueCoding: { code: '2054-5', display: 'Black or African American' } }
+      ]
+    }]
+  };
+  assert.equal(pluckFitzpatrick(multiracial, { inferFromRace: true }), null);
 });
