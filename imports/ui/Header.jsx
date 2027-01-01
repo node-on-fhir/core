@@ -382,14 +382,17 @@ function Header({ drawerIsOpen, handleDrawerOpen, lastUpdated }) {
           >
             <PaletteIcon sx={{ color: muiTheme.palette.appbar?.contrastText || muiTheme.palette.primary.contrastText }} />
           </IconButton>
-          <IconButton
-            id="headerPatientHeaderDisplayButton"
-            onClick={function() { setPatientHeaderDisplayOpen(true); }}
-            aria-label="Patient header display"
-            title="Patient header display"
-          >
-            <BadgeIcon sx={{ color: muiTheme.palette.appbar?.contrastText || muiTheme.palette.primary.contrastText }} />
-          </IconButton>
+          {/* Signed-in only: the dialog chooses which patient fields the banner shows. */}
+          {currentUser && (
+            <IconButton
+              id="headerPatientHeaderDisplayButton"
+              onClick={function() { setPatientHeaderDisplayOpen(true); }}
+              aria-label="Patient header display"
+              title="Patient header display"
+            >
+              <BadgeIcon sx={{ color: muiTheme.palette.appbar?.contrastText || muiTheme.palette.primary.contrastText }} />
+            </IconButton>
+          )}
           {updateAvailable && (
             <IconButton
               id="headerUpdateAvailableButton"
