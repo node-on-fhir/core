@@ -476,14 +476,15 @@ function InternationalPatientSummaryPage(props) {
                   value={editorMode}
                   onChange={function(e, next) { if (next) { setEditorMode(next); } }}
                   aria-label="Narrative editor view"
+                  sx={{ '& .MuiToggleButton-root': { height: 34, px: 1.25, py: 0, textTransform: 'none' } }}
                 >
-                  <ToggleButton value="preview" sx={{ textTransform: 'none', px: 1.25 }}>
+                  <ToggleButton value="preview">
                     <VisibilityIcon sx={{ fontSize: 16, mr: 0.5 }} /> Preview
                   </ToggleButton>
-                  <ToggleButton value="split" sx={{ textTransform: 'none', px: 1.25 }}>
+                  <ToggleButton value="split">
                     <VerticalSplitIcon sx={{ fontSize: 16, mr: 0.5 }} /> Split
                   </ToggleButton>
-                  <ToggleButton value="edit" sx={{ textTransform: 'none', px: 1.25 }}>
+                  <ToggleButton value="edit">
                     <EditIcon sx={{ fontSize: 16, mr: 0.5 }} /> Edit
                   </ToggleButton>
                 </ToggleButtonGroup>
@@ -495,6 +496,8 @@ function InternationalPatientSummaryPage(props) {
                     label="Saved versions"
                     value={activeCompositionId}
                     onChange={function(e) { handleSelectSavedComposition(e.target.value); }}
+                    InputProps={{ sx: { height: 34, fontSize: '0.8125rem' } }}
+                    InputLabelProps={{ sx: { fontSize: '0.8125rem' } }}
                     sx={{ minWidth: 210 }}
                   >
                     {savedCompositions.map(function(item) {
@@ -518,7 +521,7 @@ function InternationalPatientSummaryPage(props) {
                   variant="contained"
                   size="small"
                   onClick={openNarrativeDialog}
-                  sx={{ textTransform: 'none' }}
+                  sx={{ height: 34, textTransform: 'none' }}
                 >
                   Generate Narrative
                 </Button>
@@ -534,7 +537,7 @@ function InternationalPatientSummaryPage(props) {
                   size="small"
                   disabled={!narrativeContent || savingComposition}
                   onClick={saveComposition}
-                  sx={{ textTransform: 'none' }}
+                  sx={{ height: 34, textTransform: 'none' }}
                 >
                   {savingComposition ? 'Saving…' : 'Save'}
                 </Button>
@@ -542,7 +545,7 @@ function InternationalPatientSummaryPage(props) {
                   variant="outlined"
                   size="small"
                   onClick={() => navigate('/compositions')}
-                  sx={{ textTransform: 'none' }}
+                  sx={{ height: 34, textTransform: 'none' }}
                 >
                   Compositions
                 </Button>
@@ -904,6 +907,15 @@ function InternationalPatientSummaryPage(props) {
                     onChange={handleViewModeChange}
                     size="small"
                     aria-label="view mode"
+                    sx={{
+                      '& .MuiToggleButton-root': {
+                        height: 36,
+                        px: 1.5,
+                        py: 0,
+                        fontSize: '0.8125rem',
+                        '& .MuiSvgIcon-root': { fontSize: 18 }
+                      }
+                    }}
                   >
                     <ToggleButton value="accordion" aria-label="accordion view">
                       <ViewDayIcon sx={{ mr: 0.5 }} /> Accordion
@@ -919,9 +931,13 @@ function InternationalPatientSummaryPage(props) {
                     id="international-patient-summary-print-btn"
                     variant="outlined"
                     size="small"
-                    startIcon={<PrintIcon />}
+                    startIcon={<PrintIcon sx={{ fontSize: '18px !important' }} />}
                     onClick={handlePrintIPS}
                     sx={{
+                      height: 36,
+                      px: 1.5,
+                      py: 0,
+                      fontSize: '0.8125rem',
                       textTransform: 'none',
                       color: isDark ? 'rgba(255,255,255,0.7)' : undefined,
                       borderColor: isDark ? 'rgba(255,255,255,0.23)' : undefined
@@ -934,9 +950,13 @@ function InternationalPatientSummaryPage(props) {
                     variant="outlined"
                     size="small"
                     disabled={exportingBundle}
-                    startIcon={<DownloadIcon />}
+                    startIcon={<DownloadIcon sx={{ fontSize: '18px !important' }} />}
                     onClick={handleExportBundle}
                     sx={{
+                      height: 36,
+                      px: 1.5,
+                      py: 0,
+                      fontSize: '0.8125rem',
                       textTransform: 'none',
                       color: isDark ? 'rgba(255,255,255,0.7)' : undefined,
                       borderColor: isDark ? 'rgba(255,255,255,0.23)' : undefined
