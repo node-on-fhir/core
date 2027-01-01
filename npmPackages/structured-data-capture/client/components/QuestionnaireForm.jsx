@@ -59,7 +59,8 @@ export function QuestionnaireForm(props) {
     readOnly = false,
     autoSave = true,
     autoSaveDelay = 1000,
-    aiFilledLinkIds = []
+    aiFilledLinkIds = [],
+    sidebarAction = null
   } = props;
 
   // Live MUI theme -> console vars. The mode still rides Meteor.useTheme for
@@ -278,9 +279,15 @@ export function QuestionnaireForm(props) {
     return QuestionnaireUtils.getFlattenedItems(questionnaire);
   }, [questionnaire]);
 
-  // Masthead metadata readout: status · patient · save state
+  // Masthead metadata readout: questionnaire draft status · response status · patient · save state
+  const questionnaireStatus = get(questionnaire, 'status', '');
+  const questionnaireVersion = get(questionnaire, 'version', '');
+  const questionnaireStatusLabel = questionnaireStatus === 'draft'
+    ? ('QUESTIONNAIRE DRAFT' + (questionnaireVersion ? ' v' + questionnaireVersion : ''))
+    : (questionnaireStatus === 'retired' ? 'RETIRED QUESTIONNAIRE' : null);
   const patientDisplay = get(response, 'subject.display');
   const mastheadSegments = [
+    questionnaireStatusLabel,
     readOnly ? 'READ-ONLY' : String(get(response, 'status', 'in-progress')).toUpperCase(),
     patientDisplay ? String(patientDisplay).toUpperCase() : null,
     isSaving
@@ -294,19 +301,28 @@ export function QuestionnaireForm(props) {
         <Grid container spacing={3}>
           {showSidebar && (
             <Grid item xs={12} md={3}>
-              <NavigationSidebar
-                items={flattenedItems}
-                response={response}
-                activeLinkId={activeLinkId}
-                onNavigate={(linkId) => {
-                  const element = document.getElementById(`question-${linkId}`);
-                  if (element) {
-                    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }
-                }}
-                isDark={isDark}
-                {...CONSOLE_COLORS}
-              />
+              <Box sx={{ position: 'sticky', top: 20 }}>
+                <NavigationSidebar
+                  items={flattenedItems}
+                  response={response}
+                  activeLinkId={activeLinkId}
+                  sticky={false}
+                  maxHeight={sidebarAction ? 'calc(80vh - 64px)' : '80vh'}
+                  onNavigate={(linkId) => {
+                    const element = document.getElementById(`question-${linkId}`);
+                    if (element) {
+                      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                  }}
+                  isDark={isDark}
+                  {...CONSOLE_COLORS}
+                />
+                {sidebarAction && (
+                  <Box sx={{ mt: 1.5 }}>
+                    {sidebarAction}
+                  </Box>
+                )}
+              </Box>
             </Grid>
           )}
 

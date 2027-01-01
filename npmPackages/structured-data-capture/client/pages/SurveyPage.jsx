@@ -35,8 +35,9 @@ import {
 // CJS module: default import, then destructure.
 import WorkflowNavigation from '/imports/lib/WorkflowNavigation.js';
 const { resolveWorkflowExit } = WorkflowNavigation;
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import { QuestionnaireForm } from '../components/QuestionnaireForm';
-import { IpsPrefillControls } from '../components/IpsPrefillControls';
+import { SmartAssistantModal } from '../components/SmartAssistantModal';
 import { ResponseUtils } from '../../lib/ResponseUtils';
 import { SmartDefaults } from '../../lib/SmartDefaults';
 
@@ -175,9 +176,11 @@ export default function SurveyPage() {
   const [draftError, setDraftError] = useState(null);
   const creatingForKeyRef = useRef(null);
 
-  // Kill the Clipboard — AI prefill provenance (chips) + remount version
+  // Smart Assistant (FillBot / BYOLLMK) — AI prefill provenance (chips) + modal state
   const [aiLinkIds, setAiLinkIds] = useState([]);
   const [prefillVersion, setPrefillVersion] = useState(0);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [lastAssistantSummary, setLastAssistantSummary] = useState(null);
 
   const canonicalId = get(questionnaire, '_id') || get(questionnaire, 'id');
 
@@ -298,9 +301,9 @@ export default function SurveyPage() {
     navigate(exitPath);
   };
 
-  // Kill the Clipboard — fold AI-suggested answers into the draft, persist,
+  // Smart Assistant — fold reviewed AI-suggested answers into the draft, persist,
   // and remount the form (key bump) so it re-initializes from the new draft.
-  const handlePrefilled = function(answers) {
+  const handlePrefilled = function(answers, meta) {
     if (!Array.isArray(answers) || answers.length === 0 || !draftResponse) {
       return;
     }
@@ -309,7 +312,18 @@ export default function SurveyPage() {
       updated = ResponseUtils.updateAnswer(updated, answer.linkId, answer.value, answer.type);
     });
     setDraftResponse(updated);
-    setAiLinkIds(answers.map(function(answer) { return answer.linkId; }));
+    setAiLinkIds(function(prev) {
+      const merged = prev.slice();
+      answers.forEach(function(answer) {
+        if (merged.indexOf(answer.linkId) === -1) { merged.push(answer.linkId); }
+      });
+      return merged;
+    });
+    setLastAssistantSummary({
+      count: answers.length,
+      provider: get(meta, 'provider', ''),
+      model: get(meta, 'model', '')
+    });
     setPrefillVersion(function(v) { return v + 1; });
     if (draftId) {
       handleSave(updated).catch(function(error) {
@@ -383,6 +397,35 @@ export default function SurveyPage() {
     );
   }
 
+  const smartAssistantButton = !readOnly ? (
+    <Button
+      id="smartAssistantButton"
+      fullWidth
+      variant="outlined"
+      startIcon={<AutoAwesomeIcon sx={{ fontSize: 16 }} />}
+      onClick={function() { setAssistantOpen(true); }}
+      sx={{
+        py: 1.1,
+        px: 2,
+        borderRadius: 0,
+        fontFamily: 'var(--mono)',
+        fontSize: '11px',
+        fontWeight: 600,
+        letterSpacing: '0.16em',
+        textTransform: 'uppercase',
+        color: 'var(--ink)',
+        bgcolor: 'var(--panel)',
+        borderColor: 'var(--accent)',
+        '&:hover': {
+          borderColor: 'var(--accent)',
+          bgcolor: 'color-mix(in srgb, var(--accent) 10%, var(--panel))'
+        }
+      }}
+    >
+      SMART ASSISTANT
+    </Button>
+  ) : null;
+
   return (
     <Box sx={{ bgcolor: pageBgColor, minHeight: '100vh' }}>
       <Container maxWidth="lg" sx={{ pt: 4, pb: 4 }}>
@@ -395,17 +438,23 @@ export default function SurveyPage() {
           >
             This response is {String(get(draftResponse, 'status', 'finalized'))} and is shown read-only.
           </Alert>
-        ) : (
-          <IpsPrefillControls
-            questionnaire={questionnaire}
-            onPrefilled={handlePrefilled}
-          />
-        )}
+        ) : lastAssistantSummary ? (
+          <Alert
+            id="surveySmartAssistantNotice"
+            severity="info"
+            icon={<AutoAwesomeIcon fontSize="inherit" />}
+            sx={{ mb: 2 }}
+            onClose={function() { setLastAssistantSummary(null); }}
+          >
+            Smart Assistant applied {lastAssistantSummary.count} suggested {lastAssistantSummary.count === 1 ? 'answer' : 'answers'} from the IPS summary. Review AI-marked fields before submitting.
+          </Alert>
+        ) : null}
         <QuestionnaireForm
           key={'prefill-' + prefillVersion}
           questionnaire={questionnaire}
           questionnaireResponse={draftResponse}
           aiFilledLinkIds={aiLinkIds}
+          sidebarAction={smartAssistantButton}
           onSave={handleSave}
           onSubmit={handleSubmit}
           onCancel={handleCancel}
@@ -426,6 +475,20 @@ export default function SurveyPage() {
             redirectDelay: 3000
           }}
         />
+        {!readOnly && (
+          <SmartAssistantModal
+            open={assistantOpen}
+            onClose={function() { setAssistantOpen(false); }}
+            questionnaire={questionnaire}
+            patient={patient}
+            patientId={patientId}
+            onApplyAnswers={handlePrefilled}
+            onOpenIps={function() {
+              setAssistantOpen(false);
+              navigate('/international-patient-summary');
+            }}
+          />
+        )}
       </Container>
     </Box>
   );

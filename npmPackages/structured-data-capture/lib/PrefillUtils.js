@@ -1,16 +1,24 @@
 // npmPackages/structured-data-capture/lib/PrefillUtils.js
 //
-// Pure helpers for "Kill the Clipboard" AI intake prefill: extract the IPS
-// rendered narrative from a Composition, build the llm.chat prompt for a FHIR
-// Questionnaire, and parse/validate the model's JSON answers.
-// Genuine CJS (no ESM syntax): consumed by the Meteor server bundle AND
+// Pure helpers for the FillBot / Smart Assistant intake prefill:
+//   - Extract the rendered IPS narrative from a FHIR Composition (section or top-level text.div)
+//   - Summarize structured Patient demographics without fabricating missing fields
+//   - Flatten answerable Questionnaire items with section context & option codings
+//   - Build a source-bounded, omission-aware prompt for BYOLLMK models
+//   - Parse, coerce, and validate the model's JSON answers (with optional rationale)
+//
+// Genuine CJS (no ESM syntax): consumed by the Meteor server/client bundles AND
 // directly by node --test (tests/unit/...); ESM .js breaks the node runner.
 
 'use strict';
 
 const { get, isArray } = require('lodash');
 
-const PREFILL_SYSTEM_PROMPT = 'You extract structured intake-form answers from a patient summary narrative. You respond with strict JSON only — no prose, no markdown code fences.';
+const PREFILL_SYSTEM_PROMPT = [
+  'You are a clinical intake form assistant extracting structured answers from a patient\'s International Patient Summary (IPS) narrative and recorded demographics.',
+  'Only answer questions directly supported by the provided text. Omit any question whose answer is not explicitly documented — never guess, and never assume that absence of a record means a finding or history is absent.',
+  'Respond with strict JSON only — a single JSON array, with no prose and no markdown code fences.'
+].join(' ');
 
 const NARRATIVE_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' };
 
@@ -18,7 +26,8 @@ function stripNarrativeHtml(div) {
   if (!div || typeof div !== 'string') { return ''; }
   let text = div
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|h[1-6])>/gi, '\n');
+    .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, '\n')
+    .replace(/<\/(td|th)>/gi, ' | ');
   // Remove tags until none are left, then any angle bracket that was not
   // part of a complete tag ("<script" with no closing bracket). Literal
   // angle brackets in valid XHTML are entities and are decoded below.
@@ -37,72 +46,178 @@ function stripNarrativeHtml(div) {
 }
 
 function extractNarrativeFromComposition(composition) {
+  if (!composition || typeof composition !== 'object') { return null; }
+
   const sections = get(composition, 'section', []);
-  if (!isArray(sections)) { return null; }
-  const narrativeSection = sections.find(function(s) {
-    return get(s, 'title') === 'Narrative Summary' && get(s, 'text.div');
-  }) || sections.find(function(s) {
-    return get(s, 'text.div');
+  if (isArray(sections)) {
+    const narrativeSection = sections.find(function(s) {
+      return get(s, 'title') === 'Narrative Summary' && get(s, 'text.div');
+    });
+    if (narrativeSection) {
+      const text = stripNarrativeHtml(get(narrativeSection, 'text.div'));
+      if (text.length > 0) { return text; }
+    }
+  }
+
+  // Fallback: top-level Composition.text.div (embedded by IPS Narrative Editor).
+  const topDiv = get(composition, 'text.div');
+  if (topDiv) {
+    const topText = stripNarrativeHtml(topDiv);
+    if (topText.length > 0) { return topText; }
+  }
+
+  // Last fallback: any section with narrative text.
+  if (isArray(sections)) {
+    const anySection = sections.find(function(s) { return get(s, 'text.div'); });
+    if (anySection) {
+      const text = stripNarrativeHtml(get(anySection, 'text.div'));
+      if (text.length > 0) { return text; }
+    }
+  }
+
+  return null;
+}
+
+function summarizePatientDemographics(patient) {
+  if (!patient || typeof patient !== 'object') { return ''; }
+  const lines = [];
+
+  const names = get(patient, 'name', []);
+  const primaryName = isArray(names) && names.length > 0
+    ? (names.find(function(n) { return get(n, 'use') === 'official'; }) || names[0])
+    : null;
+  if (primaryName) {
+    const family = get(primaryName, 'family', '');
+    const givenList = isArray(primaryName.given) ? primaryName.given.filter(Boolean) : [];
+    const firstGiven = givenList[0] || '';
+    const middleGiven = givenList.slice(1).join(' ');
+    if (family) { lines.push('Family name: ' + family); }
+    if (firstGiven) { lines.push('Given name: ' + firstGiven); }
+    if (middleGiven) { lines.push('Middle name / initial: ' + middleGiven); }
+    if (!family && !firstGiven && primaryName.text) {
+      lines.push('Full name: ' + primaryName.text);
+    }
+  }
+
+  if (patient.birthDate) { lines.push('Date of birth: ' + patient.birthDate); }
+  if (patient.gender) { lines.push('Administrative gender: ' + patient.gender); }
+
+  const telecoms = isArray(patient.telecom) ? patient.telecom : [];
+  const phone = telecoms.find(function(t) { return get(t, 'system') === 'phone' && get(t, 'value'); });
+  const email = telecoms.find(function(t) { return get(t, 'system') === 'email' && get(t, 'value'); });
+  if (phone) { lines.push('Phone: ' + phone.value); }
+  if (email) { lines.push('Email: ' + email.value); }
+
+  const addresses = isArray(patient.address) ? patient.address : [];
+  const addr = addresses.find(function(a) { return get(a, 'use') === 'home'; }) || addresses[0];
+  if (addr) {
+    const parts = [];
+    if (isArray(addr.line) && addr.line.length > 0) { parts.push(addr.line.join(', ')); }
+    if (addr.city) { parts.push(addr.city); }
+    if (addr.state) { parts.push(addr.state); }
+    if (addr.postalCode) { parts.push(addr.postalCode); }
+    if (addr.country) { parts.push(addr.country); }
+    if (parts.length > 0) { lines.push('Address: ' + parts.join(', ')); }
+  }
+
+  const identifiers = isArray(patient.identifier) ? patient.identifier : [];
+  identifiers.slice(0, 3).forEach(function(ident) {
+    const val = get(ident, 'value');
+    if (!val) { return; }
+    const label = get(ident, 'type.text') || get(ident, 'type.coding.0.display') || get(ident, 'type.coding.0.code') || 'Identifier';
+    lines.push(label + ': ' + val);
   });
-  if (!narrativeSection) { return null; }
-  const text = stripNarrativeHtml(get(narrativeSection, 'text.div'));
-  return text.length > 0 ? text : null;
+
+  return lines.join('\n');
 }
 
 function flattenAnswerableItems(questionnaire) {
   const items = [];
-  function walk(list) {
+  function walk(list, sectionPath) {
     if (!isArray(list)) { return; }
     list.forEach(function(item) {
       const type = get(item, 'type');
-      if (type && type !== 'group' && type !== 'display') {
+      const text = get(item, 'text');
+      if (type === 'group') {
+        const nextPath = text ? (sectionPath ? sectionPath + ' > ' + text : text) : sectionPath;
+        walk(get(item, 'item'), nextPath);
+        return;
+      }
+      if (type && type !== 'display' && type !== 'attachment') {
         const entry = {
           linkId: get(item, 'linkId'),
-          text: get(item, 'text'),
+          text: text,
           type: type,
           repeats: get(item, 'repeats', false)
         };
+        if (sectionPath) {
+          entry.section = sectionPath;
+        }
         const options = get(item, 'answerOption');
         if (isArray(options)) {
           entry.answerOptions = options.map(function(o) {
-            return { code: get(o, 'valueCoding.code'), display: get(o, 'valueCoding.display') };
+            const opt = {
+              code: get(o, 'valueCoding.code'),
+              display: get(o, 'valueCoding.display')
+            };
+            const system = get(o, 'valueCoding.system');
+            if (system) {
+              opt.system = system;
+            }
+            return opt;
           });
         }
         items.push(entry);
       }
-      walk(get(item, 'item'));
+      walk(get(item, 'item'), sectionPath);
     });
   }
-  walk(get(questionnaire, 'item', []));
+  walk(get(questionnaire, 'item', []), '');
   return items;
 }
 
-function buildPrefillPrompt(questionnaire, narrativeText) {
+function buildPrefillPrompt(questionnaire, narrativeText, options) {
+  const opts = options || {};
   const catalog = flattenAnswerableItems(questionnaire);
-  return [
-    'Fill out the following intake form using ONLY facts stated in the patient summary.',
-    '',
-    'PATIENT SUMMARY:',
-    narrativeText,
+  const demographics = opts.patient ? summarizePatientDemographics(opts.patient) : '';
+  const formTitle = get(questionnaire, 'title') || get(questionnaire, 'name') || 'Assessment';
+
+  const parts = [
+    'Fill out the following clinical assessment ("' + formTitle + '") using ONLY facts explicitly stated in the patient demographics and patient summary below.'
+  ];
+
+  if (demographics) {
+    parts.push('', 'PATIENT DEMOGRAPHICS:', demographics);
+  }
+
+  if (narrativeText) {
+    parts.push('', 'PATIENT SUMMARY:', narrativeText);
+  }
+
+  parts.push(
     '',
     'FORM QUESTIONS (JSON):',
     JSON.stringify(catalog, null, 2),
     '',
     'INSTRUCTIONS:',
-    '- Answer only questions whose answer is directly supported by the summary. Omit everything else — never guess.',
-    '- Respond with ONLY a JSON array of objects: [{"linkId": "...", "value": ...}]',
-    '- choice questions: value is one of the answerOptions codes; if repeats is true, value is an array of codes.',
+    '- Answer ONLY questions whose answer is directly supported by the patient demographics or summary. Omit everything else — never guess or fabricate values.',
+    '- Do NOT copy the patient\'s name, phone, or identifiers into Examiner, Dentist, Provider, or Clinician fields.',
+    '- Do NOT assume a medical or dental condition is absent simply because it is not mentioned in the summary.',
+    '- Respond with ONLY a JSON array of objects: [{"linkId": "...", "value": ..., "reason": "brief citation from the record"}]',
+    '- choice questions: value must be one of the answerOptions codes; if repeats is true, value is an array of codes.',
     '- boolean: true or false. date: "YYYY-MM-DD". integer/decimal: a number. string/text: a string.'
-  ].join('\n');
+  );
+
+  return parts.join('\n');
 }
 
 function matchChoiceOption(catalogItem, rawValue) {
   const options = get(catalogItem, 'answerOptions', []);
   const raw = (rawValue && typeof rawValue === 'object') ? get(rawValue, 'code', '') : rawValue;
-  const needle = String(raw).toLowerCase();
+  const needle = String(raw).toLowerCase().trim();
   return options.find(function(o) {
-    return String(get(o, 'code', '')).toLowerCase() === needle ||
-           String(get(o, 'display', '')).toLowerCase() === needle;
+    return String(get(o, 'code', '')).toLowerCase().trim() === needle ||
+           String(get(o, 'display', '')).toLowerCase().trim() === needle;
   }) || null;
 }
 
@@ -139,18 +254,25 @@ function coerceAnswerValue(catalogItem, rawValue) {
       }
       const single = isArray(rawValue) ? rawValue[0] : rawValue;
       const opt = matchChoiceOption(catalogItem, single);
-      return opt ? { code: opt.code, display: opt.display } : undefined;
+      if (!opt) { return undefined; }
+      const coding = { code: opt.code, display: opt.display };
+      if (opt.system) { coding.system = opt.system; }
+      return coding;
     }
     case 'open-choice': {
       const opt = matchChoiceOption(catalogItem, rawValue);
-      if (opt) { return { code: opt.code, display: opt.display }; }
+      if (opt) {
+        const coding = { code: opt.code, display: opt.display };
+        if (opt.system) { coding.system = opt.system; }
+        return coding;
+      }
       return (typeof rawValue === 'string' && rawValue.length > 0) ? rawValue : undefined;
     }
     case 'string':
     case 'text':
     case 'url': {
       const s = (typeof rawValue === 'string') ? rawValue : String(rawValue === null || rawValue === undefined ? '' : rawValue);
-      return s.trim().length > 0 ? s : undefined;
+      return s.trim().length > 0 ? s.trim() : undefined;
     }
     default:
       return undefined;
@@ -180,25 +302,47 @@ function parsePrefillAnswers(content, questionnaire) {
   const byLinkId = {};
   catalog.forEach(function(c) { byLinkId[c.linkId] = c; });
 
+  const seen = Object.create(null);
   const answers = [];
   parsed.forEach(function(entry) {
     const linkId = get(entry, 'linkId');
+    if (!linkId || seen[linkId]) { return; }
     const catalogItem = byLinkId[linkId];
     if (!catalogItem) { return; }
     const value = coerceAnswerValue(catalogItem, get(entry, 'value'));
     if (value === undefined) { return; }
-    answers.push({ linkId: linkId, value: value, type: catalogItem.type });
+    seen[linkId] = true;
+    const item = { linkId: linkId, value: value, type: catalogItem.type };
+    const rawReason = get(entry, 'reason');
+    if (typeof rawReason === 'string' && rawReason.trim().length > 0) {
+      item.reason = rawReason.trim().slice(0, 200);
+    }
+    answers.push(item);
   });
   return answers;
+}
+
+function formatAnswerDisplay(answer) {
+  if (!answer) { return ''; }
+  const val = answer.value;
+  if (val === true) { return 'Yes'; }
+  if (val === false) { return 'No'; }
+  if (isArray(val)) { return val.join(', '); }
+  if (val && typeof val === 'object') {
+    return val.display || val.code || JSON.stringify(val);
+  }
+  return String(val === undefined || val === null ? '' : val);
 }
 
 const PrefillUtils = {
   PREFILL_SYSTEM_PROMPT: PREFILL_SYSTEM_PROMPT,
   stripNarrativeHtml: stripNarrativeHtml,
   extractNarrativeFromComposition: extractNarrativeFromComposition,
+  summarizePatientDemographics: summarizePatientDemographics,
   flattenAnswerableItems: flattenAnswerableItems,
   buildPrefillPrompt: buildPrefillPrompt,
-  parsePrefillAnswers: parsePrefillAnswers
+  parsePrefillAnswers: parsePrefillAnswers,
+  formatAnswerDisplay: formatAnswerDisplay
 };
 
 exports.PrefillUtils = PrefillUtils;

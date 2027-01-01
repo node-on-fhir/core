@@ -121,3 +121,77 @@ test('parsePrefillAnswers throws on non-JSON and non-array content', function() 
   assert.throws(function(){ PrefillUtils.parsePrefillAnswers('{"linkId":"fullname"}', intakeQuestionnaire); });
   assert.throws(function(){ PrefillUtils.parsePrefillAnswers('', intakeQuestionnaire); });
 });
+
+test('extractNarrativeFromComposition falls back to top-level Composition.text.div', function() {
+  const composition = {
+    resourceType: 'Composition',
+    text: { status: 'generated', div: '<div xmlns="http://www.w3.org/1999/xhtml"><p>Wilma Marina is a 76-year-old woman.</p></div>' }
+  };
+  assert.equal(PrefillUtils.extractNarrativeFromComposition(composition), 'Wilma Marina is a 76-year-old woman.');
+});
+
+test('flattenAnswerableItems captures section paths, skips attachments, and preserves coding system', function() {
+  const dd2813Sample = {
+    resourceType: 'Questionnaire',
+    title: 'Dental Examination (DD2813)',
+    item: [
+      {
+        linkId: 'member', type: 'group', text: 'Member information',
+        item: [{ linkId: '1.family', type: 'string', text: 'Family name' }]
+      },
+      {
+        linkId: 'exam', type: 'group', text: 'Dental assessment',
+        item: [
+          {
+            linkId: '6.class', type: 'choice', text: 'Examiner dental classification',
+            answerOption: [{
+              valueCoding: {
+                system: 'https://example.org/chronicle/readiness/CodeSystem/dental-readiness-class',
+                code: '2',
+                display: 'Class 2: non-urgent needs'
+              }
+            }]
+          },
+          { linkId: '9.signature', type: 'attachment', text: 'Original signature' }
+        ]
+      }
+    ]
+  };
+  const flat = PrefillUtils.flattenAnswerableItems(dd2813Sample);
+  assert.deepEqual(flat.map(function(i) { return i.linkId; }), ['1.family', '6.class']);
+  assert.equal(flat[0].section, 'Member information');
+  assert.equal(flat[1].answerOptions[0].system, 'https://example.org/chronicle/readiness/CodeSystem/dental-readiness-class');
+
+  const parsed = PrefillUtils.parsePrefillAnswers(
+    JSON.stringify([{ linkId: '6.class', value: '2', reason: 'Non-urgent dental needs documented' }]),
+    dd2813Sample
+  );
+  assert.deepEqual(parsed, [{
+    linkId: '6.class',
+    type: 'choice',
+    value: {
+      system: 'https://example.org/chronicle/readiness/CodeSystem/dental-readiness-class',
+      code: '2',
+      display: 'Class 2: non-urgent needs'
+    },
+    reason: 'Non-urgent dental needs documented'
+  }]);
+});
+
+test('summarizePatientDemographics and buildPrefillPrompt include structured demographics safely', function() {
+  const patient = {
+    name: [{ family: 'Marina', given: ['Wilma'] }],
+    birthDate: '1950-11-15',
+    gender: 'female',
+    telecom: [{ system: 'phone', value: '555-555-1111' }]
+  };
+  const demo = PrefillUtils.summarizePatientDemographics(patient);
+  assert.match(demo, /Family name: Marina/);
+  assert.match(demo, /Given name: Wilma/);
+  assert.match(demo, /Date of birth: 1950-11-15/);
+
+  const prompt = PrefillUtils.buildPrefillPrompt(intakeQuestionnaire, 'Wilma has type 2 diabetes.', { patient: patient });
+  assert.match(prompt, /PATIENT DEMOGRAPHICS:/);
+  assert.match(prompt, /Family name: Marina/);
+  assert.match(prompt, /Examiner, Dentist, Provider/);
+});
