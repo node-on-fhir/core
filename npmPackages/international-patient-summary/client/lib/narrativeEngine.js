@@ -18,23 +18,44 @@
 import { Meteor } from 'meteor/meteor';
 import { Session } from 'meteor/session';
 import { get } from 'lodash';
+import { runWebLlmCompletion, inferCloudProviderFromModel } from '@node-on-fhir/byollmk';
+
+const IPS_SYSTEM_PROMPT = 'You are a clinical assistant helping to generate International Patient Summary narratives. Provide professional, concise clinical summaries.';
 
 export async function generateNarrative(config) {
-  console.log('[narrativeEngine] generateNarrative', { provider: config.provider, model: config.model });
+  const mode = config.mode || config.provider;
+  console.log('[narrativeEngine] generateNarrative', { mode: mode, apiProvider: config.apiProvider, model: config.model });
 
   // Collect IPS data and build the prompt.
   const ipsDataForPrompt = await collectIPSData();
   const prompt = constructIPSPrompt(ipsDataForPrompt);
 
+  // Optionally persist a newly entered one-off key to the user's profile first.
+  if (mode === 'byollmk' && !config.useSavedKey && config.saveKeyToProfile && config.apiKey && config.apiProvider) {
+    try {
+      await Meteor.rpc('userApiKeys.save', {
+        provider: config.apiProvider,
+        value: config.apiKey
+      });
+    } catch (saveError) {
+      console.warn('[narrativeEngine] Could not save API key to profile:', saveError.reason || saveError.message);
+    }
+  }
+
   // Dispatch to the selected provider.
   let narrative = '';
-  if (config.provider === 'webllm') {
-    narrative = await generateWithWebLLM(config, prompt);
-  } else if (config.provider === 'byollmk') {
+  if (mode === 'webllm') {
+    narrative = await runWebLlmCompletion({
+      model: config.model,
+      systemPrompt: IPS_SYSTEM_PROMPT,
+      prompt: prompt,
+      onProgress: config.onProgress
+    });
+  } else if (mode === 'byollmk') {
     narrative = await generateWithBYOLLMK(config, prompt);
-  } else if (config.provider === 'local-ollama') {
+  } else if (mode === 'local-ollama') {
     narrative = await generateWithOllama(config, prompt);
-  } else if (config.provider === 'azure-openai') {
+  } else if (mode === 'azure-openai') {
     narrative = await generateWithAzure(config, prompt);
   }
 
@@ -213,298 +234,26 @@ CLINICAL NARRATIVE:`;
     return prompt;
   }
 
-  async function generateWithWebLLM(config, prompt) {
-    console.log('Generating with WebLLM...', config.model);
-    
-    try {
-      // Detect if we're on iPad/iOS
-      const isIPad = /iPad|iPhone|iPod/.test(navigator.userAgent) || 
-                     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      
-      // Determine if this is a large model (>2GB)
-      const isLargeModel = config.model.includes('Mistral-7B') || 
-                          config.model.includes('7B') ||
-                          config.model.includes('Phi-3.5');
-      
-      // WebLLM runs directly in the browser
-      // Check if WebLLM is available
-      if (!window.webllm) {
-        if (config.onProgress) {
-          config.onProgress('Loading WebLLM library...', 10);
-        }
-        
-        // Try to load WebLLM dynamically
-        const script = document.createElement('script');
-        script.type = 'module';
-        script.innerHTML = `
-          import * as webllm from "https://esm.run/@mlc-ai/web-llm";
-          window.webllm = webllm;
-        `;
-        document.head.appendChild(script);
-        
-        // Wait a moment for it to load
-        await new Promise(resolve => setTimeout(resolve, 2000));
-      }
-      
-      if (window.webllm) {
-        // Initialize the engine with progress callback
-        const initProgressCallback = (progress) => {
-          console.log('WebLLM initialization:', progress);
-          
-          if (config.onProgress) {
-            if (progress.text) {
-              // Parse progress text for better user feedback
-              if (progress.text.includes('Loading model')) {
-                config.onProgress('Loading model weights...', 20);
-              } else if (progress.text.includes('Loading tokenizer')) {
-                config.onProgress('Loading tokenizer...', 40);
-              } else if (progress.text.includes('Compiling')) {
-                config.onProgress('Compiling model for GPU...', 60);
-              } else if (progress.text.includes('Initializing')) {
-                config.onProgress('Initializing inference engine...', 80);
-              } else {
-                config.onProgress(progress.text, progress.progress || 50);
-              }
-            }
-          }
-        };
-        
-        if (config.onProgress) {
-          config.onProgress('Initializing WebLLM engine...', 15);
-        }
-        
-        // Use conservative settings for iPad to prevent memory issues
-        // For large models on iPad, use even more conservative settings
-        let engineConfig;
-        if (isIPad) {
-          if (isLargeModel) {
-            // Ultra-conservative for large models on iPad
-            engineConfig = {
-              initProgressCallback,
-              logLevel: 'INFO',
-              // Minimal context window for large models
-              contextWindowSize: 512,
-              // Additional memory-saving options if available
-              maxBatchSize: 1,
-              maxGenLen: 256
-            };
-            console.log('Using ultra-conservative settings for large model on iPad');
-          } else {
-            // Standard conservative for smaller models on iPad
-            engineConfig = {
-              initProgressCallback,
-              logLevel: 'INFO',
-              contextWindowSize: 1024,
-              maxBatchSize: 1
-            };
-          }
-        } else {
-          // Desktop can handle more
-          engineConfig = {
-            initProgressCallback
-          };
-        }
-        
-        // Clear any existing engines to free memory before creating new one
-        if (isIPad && window.webllm.engine) {
-          try {
-            console.log('Clearing existing WebLLM engine to free memory');
-            await window.webllm.engine.unload();
-            delete window.webllm.engine;
-            // Give browser time to garbage collect
-            await new Promise(resolve => setTimeout(resolve, 500));
-          } catch(e) {
-            console.log('Could not clear existing engine:', e);
-          }
-        }
-        
-        let engine;
-        try {
-          engine = await window.webllm.CreateMLCEngine(
-            config.model,
-            engineConfig
-          );
-          
-          // Store engine reference for cleanup
-          window.webllm.engine = engine;
-        } catch (engineError) {
-          console.error('Failed to create WebLLM engine:', engineError);
-
-          // Handle Cache API network errors (stale/corrupt cache entries)
-          if (engineError.message && engineError.message.includes('Cache')) {
-            console.warn('[WebLLM] Cache error detected, clearing stale caches and retrying...');
-
-            if (config.onProgress) {
-              config.onProgress('Cache error — clearing stale data and retrying...', 30);
-            }
-
-            // Clear all WebLLM/MLC caches
-            try {
-              const cacheNames = await caches.keys();
-              for (const name of cacheNames) {
-                if (name.includes('webllm') || name.includes('mlc') || name.includes('wasm')) {
-                  await caches.delete(name);
-                  console.log('[WebLLM] Deleted cache:', name);
-                }
-              }
-            } catch (cacheErr) {
-              console.warn('[WebLLM] Could not clear caches:', cacheErr);
-            }
-
-            // Retry engine creation once
-            try {
-              engine = await window.webllm.CreateMLCEngine(config.model, engineConfig);
-              window.webllm.engine = engine;
-            } catch (retryError) {
-              console.error('[WebLLM] Retry also failed:', retryError);
-              throw new Error(
-                'Could not download model weights. This usually means:\n' +
-                '• Your network connection is interrupted or unstable\n' +
-                '• The model hosting service (HuggingFace) may be temporarily unavailable\n' +
-                '• A browser extension or firewall is blocking the download\n\n' +
-                'Try refreshing the page, checking your connection, or using a different provider (Ollama, BYOLLMK).'
-              );
-            }
-          } else if (isIPad && isLargeModel) {
-            // If we're on iPad with a large model, suggest alternatives
-            throw new Error(`Mistral 7B requires too much memory for iPad. Please try:
-• Llama 3.2 1B (works well, 650MB)
-• Llama 3.2 3B (1.8GB)
-• Close other apps to free memory
-• Use BYOLLMK with cloud API instead`);
-          } else {
-            // Re-throw for other cases
-            throw engineError;
-          }
-        }
-        
-        if (config.onProgress) {
-          config.onProgress('Generating narrative summary...', 90);
-        }
-        
-        // Adjust prompts based on model size and platform
-        let systemPrompt;
-        let finalPrompt = prompt;
-        let maxTokens;
-        
-        if (isIPad && isLargeModel) {
-          // Minimal prompt for large models on iPad
-          systemPrompt = "Summarize this patient data concisely.";
-          
-          // Aggressively truncate prompt - just keep essentials
-          if (prompt.length > 1500) {
-            const lines = prompt.split('\n');
-            const patientInfo = lines.slice(0, 5).join('\n');
-            const keyData = lines.slice(5, 20).join('\n');
-            finalPrompt = `${patientInfo}\n\n${keyData}\n\nProvide a brief clinical summary.`;
-            console.log('Aggressively truncated prompt for large model from', prompt.length, 'to', finalPrompt.length);
-          }
-          maxTokens = 256;
-        } else if (isIPad) {
-          // Standard iPad optimization for smaller models
-          systemPrompt = "Generate a concise clinical summary for this International Patient Summary.";
-          
-          if (prompt.length > 2500) {
-            const lines = prompt.split('\n');
-            const patientSection = lines.slice(0, 8).join('\n');
-            const clinicalSection = lines.slice(8, 30).join('\n');
-            const instructionSection = lines.slice(-8).join('\n');
-            finalPrompt = patientSection + '\n\n' + clinicalSection + '\n\n' + instructionSection;
-            console.log('Truncated prompt for iPad from', prompt.length, 'to', finalPrompt.length);
-          }
-          maxTokens = 400;
-        } else {
-          // Desktop - full capability
-          systemPrompt = "You are a clinical assistant helping to generate International Patient Summary narratives. Provide professional, concise clinical summaries.";
-          maxTokens = 1000;
-        }
-        
-        // Generate the narrative
-        const messages = [
-          { 
-            role: "system", 
-            content: systemPrompt
-          },
-          { 
-            role: "user", 
-            content: finalPrompt
-          }
-        ];
-        
-        const reply = await engine.chat.completions.create({
-          messages,
-          temperature: 0.7,
-          max_tokens: maxTokens
-        });
-        
-        if (config.onProgress) {
-          config.onProgress('Finalizing narrative...', 100);
-        }
-        
-        // Clean up engine to free memory on iPad
-        if (isIPad && engine.unload) {
-          setTimeout(() => {
-            try {
-              engine.unload();
-              console.log('WebLLM engine unloaded to free memory');
-            } catch(e) {
-              console.log('Could not unload engine:', e);
-            }
-          }, 1000);
-        }
-        
-        return reply.choices[0].message.content;
-      } else {
-        // Fallback message if WebLLM is not available
-        return `WebLLM is not available. Please ensure your browser supports WebGPU and try again.
-        
-For now, here's a template narrative:
-
-INTERNATIONAL PATIENT SUMMARY
-
-This patient summary has been prepared for cross-border care scenarios. The structured data indicates:
-
-${prompt}
-
-[Note: This is a placeholder. WebLLM generation requires WebGPU support in your browser.]`;
-      }
-    } catch (error) {
-      console.error('Error with WebLLM generation:', error);
-
-      // Cache API errors that weren't caught by the inner block
-      if (error.message && error.message.includes('Cache')) {
-        throw new Error(
-          'Model download failed due to a network or caching error. ' +
-          'Please check your internet connection and try again. ' +
-          'If the problem persists, try a different provider like Ollama or BYOLLMK.'
-        );
-      }
-
-      // If we get a memory-related error on iPad, provide a helpful message
-      if (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
-          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
-        if (error.message && (error.message.includes('memory') || error.message.includes('quota'))) {
-          throw new Error('Memory limit exceeded on iPad. Try using a smaller model or closing other apps.');
-        }
-      }
-
-      throw error;
-    }
-  }
-
   async function generateWithBYOLLMK(config, prompt) {
-    // This would integrate with user's API key
-    console.log('Generating with BYOLLMK...', config.model);
-    
-    return Meteor.rpc('mcp.generateWithAPIKey', {
-      params: {
-        provider: config.model.includes('gpt') ? 'openai' : 'anthropic',
-        model: config.model,
-        apiKey: config.apiKey,
-        prompt: prompt,
-        patientId: currentNarrativePatientId()
-      }
-    });
+    const cloudProvider = config.apiProvider || inferCloudProviderFromModel(config.model);
+    console.log('Generating with BYOLLMK...', { provider: cloudProvider, model: config.model, useSavedKey: Boolean(config.useSavedKey) });
+
+    const payload = {
+      provider: cloudProvider,
+      model: config.model,
+      prompt: prompt,
+      patientId: currentNarrativePatientId()
+    };
+    // Only send an explicit key when the user chose to enter a one-off key;
+    // otherwise the server reads the caller's saved profile key directly.
+    if (!config.useSavedKey && config.apiKey) {
+      payload.apiKey = config.apiKey;
+    }
+    if (config.endpoint) {
+      payload.endpoint = config.endpoint;
+    }
+
+    return Meteor.rpc('mcp.generateWithAPIKey', { params: payload });
   }
 
   async function generateWithOllama(config, prompt) {
