@@ -146,19 +146,22 @@ export const ResponseUtils = {
       case 'url':
         answer.valueUri = value;
         break;
-      case 'choice':
-        // Array of codes (repeats): return one valueCoding answer per element
+      case 'choice': {
+        const toChoiceAnswer = function(v) {
+          if (v && typeof v === 'object') {
+            if (v.valueString !== undefined) { return { valueString: String(v.valueString) }; }
+            if (v.valueInteger !== undefined) { return { valueInteger: v.valueInteger }; }
+            if (v.valueDate !== undefined) { return { valueDate: String(v.valueDate) }; }
+            if (v.valueTime !== undefined) { return { valueTime: String(v.valueTime) }; }
+            if (v.code !== undefined) { return { valueCoding: v }; }
+          }
+          return { valueCoding: { code: v } };
+        };
         if (Array.isArray(value)) {
-          return value.map(function(v) {
-            return (v && typeof v === 'object' && v.code) ? { valueCoding: v } : { valueCoding: { code: v } };
-          });
+          return value.map(toChoiceAnswer);
         }
-        if (typeof value === 'object' && value.code) {
-          answer.valueCoding = value;
-        } else {
-          answer.valueCoding = { code: value };
-        }
-        break;
+        return [toChoiceAnswer(value)];
+      }
       case 'open-choice':
         if (typeof value === 'string') {
           answer.valueString = value;

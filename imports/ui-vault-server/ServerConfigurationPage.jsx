@@ -2148,7 +2148,8 @@ function ServerConfigurationPage(props){
                           { key: 'showSex', label: 'Show Sex (Sex for Clinical Use)' },
                           { key: 'showKaryotype', label: 'Show Karyotype' },
                           { key: 'inferBirthSexFromGender', label: 'Infer Birth Sex from Gender when unrecorded (shown as provisional)' },
-                          { key: 'inferKaryotypeFromGender', label: 'Infer Karyotype from Gender when unrecorded (shown as provisional)' }
+                          { key: 'inferKaryotypeFromGender', label: 'Infer Karyotype from Gender when unrecorded (shown as provisional)' },
+                          { key: 'inferFitzpatrickFromRace', label: 'Infer Fitzpatrick phototype range from US Core Race when unrecorded (shown as provisional)' }
                         ].map(function(item){
                           return (
                             <FormControlLabel

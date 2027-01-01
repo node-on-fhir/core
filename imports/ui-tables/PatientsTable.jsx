@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { useNavigate } from 'react-router-dom';
 
 import {
+  Avatar,
   Button,
   Table,
   TableBody,
@@ -259,6 +260,7 @@ export function PatientsTable(props = {}){
     actionButtonLabel,
 
     defaultAvatar,
+    showAvatars = false,
     disablePagination,
     paginationLimit,
     paginationCount = 100,
@@ -453,23 +455,32 @@ export function PatientsTable(props = {}){
 
 
   function renderRowAvatarHeader(){
-    if (get(this, 'defaultAvatar') && (showAvatars === true)) {
+    if (showAvatars === true) {
       return (
-        <TableCell className='avatar'>photo</TableCell>
+        <TableCell className='avatar' sx={{ width: 48, px: 1 }} />
       );
     }
   }
-  function renderRowAvatar(patient, avatarStyle){
-    //logger.log('renderRowAvatar', patient, avatarStyle)
-    
-    if (get(this, 'defaultAvatar') && (showAvatars === true)) {
+  function renderRowAvatar(patient){
+    if (showAvatars === true) {
+      const photoSrc = get(patient, 'photo', '') || defaultAvatar || '';
+      const displayName = get(patient, 'name', '') || 'Patient';
       return (
-        <TableCell className='avatar'>
-          <img 
-            src={patient.photo} 
-            onError={(e)=>{e.target.onerror = null; e.target.src = get(this, 'defaultAvatar')}}
-            style={avatarStyle}
-          />
+        <TableCell className='avatar' sx={{ width: 48, px: 1, py: 0.5 }}>
+          <Avatar
+            variant="rounded"
+            src={photoSrc || undefined}
+            alt={displayName}
+            sx={{
+              width: 32,
+              height: 32,
+              borderRadius: '4px',
+              bgcolor: 'action.hover',
+              color: 'text.secondary'
+            }}
+          >
+            <PersonIcon fontSize="small" />
+          </Avatar>
         </TableCell>
       );
     }
@@ -1372,6 +1383,7 @@ PatientsTable.propTypes = {
   onLaunchClick: PropTypes.func,
   actionButtonLabel: PropTypes.string,
   defaultAvatar: PropTypes.string,
+  showAvatars: PropTypes.bool,
   disablePagination: PropTypes.bool,
   paginationLimit: PropTypes.number,
   paginationCount: PropTypes.number,

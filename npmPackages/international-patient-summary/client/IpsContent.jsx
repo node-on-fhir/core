@@ -7,6 +7,7 @@ import { useTracker } from 'meteor/react-meteor-data';
 
 import {
   Box,
+  Button,
   Card,
   CardContent,
   CardHeader,
@@ -23,6 +24,9 @@ import { alpha } from '@mui/material/styles';
 
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import LocalHospitalIcon from '@mui/icons-material/LocalHospital';
 import WarningIcon from '@mui/icons-material/Warning';
 import MedicationIcon from '@mui/icons-material/Medication';
@@ -60,6 +64,7 @@ import IPSImagingStudiesSection from './sections/IPSImagingStudiesSection';
 import IPSSpecimensSection from './sections/IPSSpecimensSection';
 import IPSNutritionIntakesSection from './sections/IPSNutritionIntakesSection';
 import IPSMolecularSequencesSection from './sections/IPSMolecularSequencesSection';
+import { markdownToFhirXhtml } from '../lib/fhirNarrative.js';
 
 // Use Meteor.useTheme pattern for Honeycomb dark mode support
 let useAppTheme;
@@ -148,9 +153,22 @@ function buildInitialExpanded(expanded, collapsed) {
 }
 
 const IpsContent = forwardRef(function IpsContent(props, ref) {
-  const { expanded, collapsed, displayMode, onResourceClick } = props;
+  const {
+    expanded,
+    collapsed,
+    displayMode,
+    onResourceClick,
+    narrativeContent,
+    activeComposition,
+    hasUnsavedChanges,
+    onEditNarrative,
+    onGenerateNarrative
+  } = props;
   const theme = useTheme();
 
+  const [narrativeExpanded, setNarrativeExpanded] = useState(function() {
+    return !collapsed;
+  });
   const [expandedSections, setExpandedSections] = useState(function() {
     return buildInitialExpanded(expanded, collapsed);
   });
@@ -209,6 +227,7 @@ const IpsContent = forwardRef(function IpsContent(props, ref) {
     ipsSections.forEach(function(s) {
       all[s.key] = true;
     });
+    setNarrativeExpanded(true);
     setExpandedSections(all);
   }
 
@@ -217,6 +236,7 @@ const IpsContent = forwardRef(function IpsContent(props, ref) {
     ipsSections.forEach(function(s) {
       all[s.key] = false;
     });
+    setNarrativeExpanded(false);
     setExpandedSections(all);
   }
 
@@ -339,10 +359,124 @@ const IpsContent = forwardRef(function IpsContent(props, ref) {
     );
   }
 
-  const allEmpty = requiredSections.length === 0 && recommendedSections.length === 0 && optionalSections.length === 0;
+  const hasNarrative = typeof narrativeContent === 'string' && narrativeContent.trim().length > 0;
+  const showNarrativeCard = hasNarrative || !isTerse;
+  const narrativeHtml = hasNarrative ? markdownToFhirXhtml(narrativeContent) : '';
+  const savedDateLabel = activeComposition && activeComposition.date
+    ? String(activeComposition.date).slice(0, 10)
+    : '';
+
+  const allEmpty = !hasNarrative && requiredSections.length === 0 && recommendedSections.length === 0 && optionalSections.length === 0;
 
   return (
     <Box>
+      {showNarrativeCard && (
+        <Card id="ipsNarrativeSummaryCard" sx={{
+          mb: 2.5, borderRadius: 2,
+          bgcolor: cardBgColor,
+          color: cardTextColor,
+          boxShadow: isDark ? '0 2px 12px rgba(0,0,0,0.3)' : '0 2px 12px rgba(0,0,0,0.08)',
+          border: '1px solid', borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'divider'
+        }}>
+          <CardHeader
+            avatar={
+              <Avatar sx={{
+                bgcolor: isDark ? 'rgba(144, 202, 249, 0.15)' : alpha(theme.palette.primary.main, 0.1),
+                color: isDark ? '#90caf9' : theme.palette.primary.main
+              }}>
+                <ArticleOutlinedIcon />
+              </Avatar>
+            }
+            action={
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                {hasNarrative && typeof onEditNarrative === 'function' && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<EditOutlinedIcon sx={{ fontSize: 15 }} />}
+                    onClick={function(e) { e.stopPropagation(); onEditNarrative(); }}
+                    sx={{ textTransform: 'none', height: 30, fontSize: '0.78rem' }}
+                  >
+                    Edit
+                  </Button>
+                )}
+                {!hasNarrative && typeof onGenerateNarrative === 'function' && (
+                  <Button
+                    size="small"
+                    variant="contained"
+                    startIcon={<AutoAwesomeOutlinedIcon sx={{ fontSize: 15 }} />}
+                    onClick={function(e) { e.stopPropagation(); onGenerateNarrative(); }}
+                    sx={{ textTransform: 'none', height: 30, fontSize: '0.78rem' }}
+                  >
+                    Generate Narrative
+                  </Button>
+                )}
+                {hasNarrative && (
+                  <IconButton
+                    onClick={function(e) { e.stopPropagation(); setNarrativeExpanded(!narrativeExpanded); }}
+                    size="small"
+                    sx={{ color: cardTextColor }}
+                  >
+                    {narrativeExpanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                  </IconButton>
+                )}
+              </Box>
+            }
+            title={
+              <Box display="flex" alignItems="center" gap={1.25} flexWrap="wrap">
+                <Typography variant="h6" sx={{ color: cardTextColor }}>
+                  {(activeComposition && activeComposition.title) || 'Narrative Summary'}
+                </Typography>
+                {hasNarrative && !hasUnsavedChanges && savedDateLabel && (
+                  <Chip
+                    label={'Saved ' + savedDateLabel}
+                    size="small"
+                    color="success"
+                    variant="outlined"
+                    sx={{ height: 22, fontSize: '0.72rem' }}
+                  />
+                )}
+                {hasNarrative && hasUnsavedChanges && (
+                  <Chip
+                    label="Unsaved draft"
+                    size="small"
+                    color="warning"
+                    variant="outlined"
+                    sx={{ height: 22, fontSize: '0.72rem' }}
+                  />
+                )}
+                {!hasNarrative && (
+                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                    None saved yet
+                  </Typography>
+                )}
+              </Box>
+            }
+            sx={{ cursor: hasNarrative ? 'pointer' : 'default' }}
+            onClick={function() { if (hasNarrative) { setNarrativeExpanded(!narrativeExpanded); } }}
+          />
+          {hasNarrative && (
+            <Collapse in={narrativeExpanded} timeout="auto" unmountOnExit>
+              <Divider />
+              <CardContent sx={{
+                pt: 2,
+                pb: 2,
+                '& h2, & h3, & h4': { mt: 2, mb: 0.75, fontWeight: 600 },
+                '& h2:first-of-type, & h3:first-of-type': { mt: 0 },
+                '& p': { mt: 0, mb: 1.25, lineHeight: 1.65 },
+                '& ul, & ol': { mt: 0, mb: 1.25, pl: 3 },
+                '& li': { mb: 0.4, lineHeight: 1.55 },
+                '& table': { width: '100%', borderCollapse: 'collapse', my: 1.5, fontSize: '0.875rem' },
+                '& th, & td': { textAlign: 'left', px: 1.25, py: 0.75, borderBottom: '1px solid', borderColor: 'divider' },
+                '& th': { fontWeight: 600, bgcolor: 'action.hover' }
+              }}>
+                <Box dangerouslySetInnerHTML={{ __html: narrativeHtml }} />
+              </CardContent>
+            </Collapse>
+          )}
+        </Card>
+      )}
+
       {allEmpty && (
         <Typography variant="body1" sx={{ color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)', textAlign: 'center', py: 4 }}>
           No sections with data to display. Switch to "All" to see every section.

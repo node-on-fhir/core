@@ -3,16 +3,24 @@
 // Prompt → one candidate illustration. Nothing is saved here: accepting a
 // candidate hands it to the dialog's crop step. The server composes the house
 // style and package fragments; this tab only sends the person's own words
-// (and, when the deployment allows it, an optional reference photo).
+// (and, when the deployment allows it, an optional reference photo +
+// original-to-generated balance slider).
 
 import React, { useState, useRef } from 'react';
 import { Meteor } from 'meteor/meteor';
-import { Box, Button, TextField, Typography, CircularProgress, Alert } from '@mui/material';
+import { Box, Button, Slider, TextField, Typography, CircularProgress, Alert } from '@mui/material';
 import {
   MAX_FILE_BYTES, readFileAsDataUrl, downscaleToAttachment, attachmentToDataUrl
 } from './portraitImage.js';
 
 const REFERENCE_MAX_EDGE = 1024;
+
+function stylizationLabel(value) {
+  if (value <= 24) { return 'Close to photo'; }
+  if (value <= 54) { return 'Balanced'; }
+  if (value <= 79) { return 'Stylized'; }
+  return 'Reimagined';
+}
 
 export default function PortraitGenerateTab({ patientId, status, onAccept, onError }) {
   const [prompt, setPrompt] = useState('');
@@ -20,6 +28,8 @@ export default function PortraitGenerateTab({ patientId, status, onAccept, onErr
   const [generating, setGenerating] = useState(false);
   // Optional photo of the person, only offered when status.allowReferencePhoto.
   const [reference, setReference] = useState(null);
+  // 0 = closer to original photo, 100 = more freely generated / stylized
+  const [stylization, setStylization] = useState(50);
   const referenceInputRef = useRef(null);
 
   async function handleReferenceSelected(event) {
@@ -46,7 +56,10 @@ export default function PortraitGenerateTab({ patientId, status, onAccept, onErr
     onError('');
     try {
       const params = { patientId: patientId, prompt: prompt };
-      if (reference) { params.referenceImage = reference; }
+      if (reference) {
+        params.referenceImage = reference;
+        params.stylization = stylization;
+      }
       const result = await Meteor.rpc('imageGeneration.generatePortrait', params);
       // Remember whether this candidate was made from a photo.
       setCandidate({ ...result, restyled: Boolean(reference) });
@@ -97,24 +110,69 @@ export default function PortraitGenerateTab({ patientId, status, onAccept, onErr
       ) : null}
 
       {status.allowReferencePhoto ? (
-        <Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Button
-              id="portraitReferenceButton"
-              size="small"
-              variant="outlined"
-              disabled={generating}
-              onClick={function() { if (referenceInputRef.current) { referenceInputRef.current.click(); } }}
-            >
-              {reference ? 'Change photo' : 'Add a photo of yourself'}
-            </Button>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
             {reference ? (
-              <Button size="small" disabled={generating} onClick={function() { setReference(null); }}>Remove</Button>
+              <Box
+                id="portraitReferenceThumbnail"
+                component="img"
+                alt="Reference photo thumbnail"
+                src={attachmentToDataUrl(reference)}
+                sx={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: 1.5,
+                  objectFit: 'cover',
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  flexShrink: 0
+                }}
+              />
             ) : null}
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Button
+                  id="portraitReferenceButton"
+                  size="small"
+                  variant="outlined"
+                  disabled={generating}
+                  onClick={function() { if (referenceInputRef.current) { referenceInputRef.current.click(); } }}
+                >
+                  {reference ? 'Change photo' : 'Add a photo of yourself'}
+                </Button>
+                {reference ? (
+                  <Button size="small" disabled={generating} onClick={function() { setReference(null); }}>Remove</Button>
+                ) : null}
+              </Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                Your photo is sent to Google under your own API key.
+              </Typography>
+            </Box>
           </Box>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-            Your photo is sent to Google under your own API key.
-          </Typography>
+
+          {reference ? (
+            <Box sx={{ px: 0.5 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Typography variant="caption" color="text.secondary">More original</Typography>
+                <Typography variant="caption" sx={{ fontWeight: 500, color: 'text.primary' }}>
+                  {stylizationLabel(stylization)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">More generated</Typography>
+              </Box>
+              <Slider
+                id="portraitStylizationSlider"
+                size="small"
+                min={0}
+                max={100}
+                step={5}
+                disabled={generating}
+                value={stylization}
+                onChange={function(event, next) { setStylization(next); }}
+                aria-label="Portrait style balance from original photo to generated illustration"
+              />
+            </Box>
+          ) : null}
+
           <input
             ref={referenceInputRef}
             type="file"
@@ -126,16 +184,23 @@ export default function PortraitGenerateTab({ patientId, status, onAccept, onErr
       ) : null}
 
       <Box sx={{
-        height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        border: '1px dashed', borderColor: 'divider', borderRadius: 2, overflow: 'hidden'
+        height: 360,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        border: '1px dashed',
+        borderColor: 'divider',
+        borderRadius: 2,
+        bgcolor: 'action.hover',
+        overflow: 'hidden'
       }}>
-        {generating ? <CircularProgress size={24} /> : null}
+        {generating ? <CircularProgress size={28} /> : null}
         {!generating && candidate ? (
           <Box
             component="img"
             alt="Generated portrait candidate"
             src={attachmentToDataUrl({ contentType: candidate.contentType, data: candidate.data })}
-            sx={{ height: '100%', objectFit: 'contain' }}
+            sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
           />
         ) : null}
         {!generating && !candidate ? (

@@ -25,6 +25,12 @@ const {
   pluckGenderIdentity,
   pluckRace,
   pluckEthnicity,
+  pluckFitzpatrick,
+  pluckLanguage,
+  pluckMaritalStatus,
+  pluckDeceased,
+  pluckEmail,
+  pluckAddress,
   karyotypeAssumptionBasis
 } = core;
 
@@ -241,7 +247,7 @@ test('resolve: orthogonal raceProfileId merges its fields onto the sex/gender pr
     { key: 'karyotype', label: 'Karyotype' },
     { key: 'sex', label: 'Sex' },
     { key: 'gender', label: 'Gender' },
-    { key: 'race', label: 'Fitzpatrick I–VI' }
+    { key: 'fitzpatrick', label: 'Fitzpatrick I–VI' }
   ]);
 });
 
@@ -260,4 +266,187 @@ test('pluckRace and pluckEthnicity fall back to Fitzpatrick skinPhototype and ge
   };
   assert.deepEqual(pluckRace(fitz), { label: 'Fitzpatrick Skin Type III', confirmed: true });
   assert.deepEqual(pluckEthnicity(ancestry), { label: 'Northern & Western European (EUR-CEU)', confirmed: true });
+});
+
+// ---------------------------------------------------------------------------
+// Fitzpatrick phototype (recorded + provisional US Core race estimate)
+
+test('pluckFitzpatrick: recorded patient-skinPhototype wins over race and is confirmed', function() {
+  const patient = {
+    extension: [
+      {
+        url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+        extension: [{ url: 'ombCategory', valueCoding: { code: '2106-3', display: 'White' } }]
+      },
+      {
+        url: 'http://hl7.org/fhir/StructureDefinition/patient-skinPhototype',
+        valueCodeableConcept: { coding: [{ system: 'http://loinc.org', code: 'LA15255-5', display: 'Fitzpatrick Skin Type III' }] }
+      }
+    ]
+  };
+  assert.deepEqual(pluckFitzpatrick(patient, { inferFromRace: true }), { label: 'III', confirmed: true });
+  assert.deepEqual(
+    pluckFitzpatrick({
+      extension: [{
+        url: 'http://hl7.org/fhir/StructureDefinition/patient-skinPhototype',
+        valueCodeableConcept: { text: 'Fitzpatrick Skin Type IV' }
+      }]
+    }),
+    { label: 'IV', confirmed: true }
+  );
+});
+
+test('pluckFitzpatrick: maps US Core OMB race codes to provisional Fitzpatrick ranges', function() {
+  function racePatient(code, display) {
+    return {
+      extension: [{
+        url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+        extension: [
+          { url: 'ombCategory', valueCoding: { system: 'urn:oid:2.16.840.1.113883.6.238', code: code, display: display } },
+          { url: 'text', valueString: display }
+        ]
+      }]
+    };
+  }
+
+  assert.deepEqual(pluckFitzpatrick(racePatient('2106-3', 'White'), { inferFromRace: true }), { label: 'I–II', confirmed: false, inferredFrom: 'race' });
+  assert.deepEqual(pluckFitzpatrick(racePatient('2028-9', 'Asian'), { inferFromRace: true }), { label: 'III–IV', confirmed: false, inferredFrom: 'race' });
+  assert.deepEqual(pluckFitzpatrick(racePatient('1002-5', 'American Indian or Alaska Native'), { inferFromRace: true }), { label: 'III–IV', confirmed: false, inferredFrom: 'race' });
+  assert.deepEqual(pluckFitzpatrick(racePatient('2076-8', 'Native Hawaiian or Other Pacific Islander'), { inferFromRace: true }), { label: 'IV–V', confirmed: false, inferredFrom: 'race' });
+  assert.deepEqual(pluckFitzpatrick(racePatient('2054-5', 'Black or African American'), { inferFromRace: true }), { label: 'V–VI', confirmed: false, inferredFrom: 'race' });
+
+  // Inference disabled returns null when no phototype is recorded.
+  assert.equal(pluckFitzpatrick(racePatient('2106-3', 'White'), { inferFromRace: false }), null);
+  assert.equal(pluckFitzpatrick(racePatient('2106-3', 'White')), null);
+});
+
+test('pluckFitzpatrick: handles text-only race, Hispanic/Latino fallback, and refuses ambiguous/undisclosed race', function() {
+  const textOnly = {
+    extension: [{
+      url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+      extension: [{ url: 'text', valueString: 'White' }]
+    }]
+  };
+  assert.deepEqual(pluckFitzpatrick(textOnly, { inferFromRace: true }), { label: 'I–II', confirmed: false, inferredFrom: 'race' });
+
+  const hispanicOnly = {
+    extension: [{
+      url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity',
+      extension: [{ url: 'ombCategory', valueCoding: { code: '2135-2', display: 'Hispanic or Latino' } }]
+    }]
+  };
+  assert.deepEqual(pluckFitzpatrick(hispanicOnly, { inferFromRace: true }), { label: 'III–IV', confirmed: false, inferredFrom: 'ethnicity' });
+
+  const declined = {
+    extension: [{
+      url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+      extension: [{ url: 'ombCategory', valueCoding: { code: 'ASKU', display: 'Asked but unknown' } }]
+    }]
+  };
+  assert.equal(pluckFitzpatrick(declined, { inferFromRace: true }), null);
+
+  const multiracial = {
+    extension: [{
+      url: 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-race',
+      extension: [
+        { url: 'ombCategory', valueCoding: { code: '2106-3', display: 'White' } },
+        { url: 'ombCategory', valueCoding: { code: '2054-5', display: 'Black or African American' } }
+      ]
+    }]
+  };
+  assert.equal(pluckFitzpatrick(multiracial, { inferFromRace: true }), null);
+});
+
+// ---------------------------------------------------------------------------
+// Additional Patient demographics (language, marital status, deceased, email, address)
+
+test('pluckLanguage: prefers preferred=true communication, maps BCP-47 codes, tolerates text/display', function() {
+  const patient = {
+    communication: [
+      { language: { coding: [{ code: 'es' }] } },
+      { preferred: true, language: { coding: [{ code: 'en-US' }] } }
+    ]
+  };
+  assert.deepEqual(pluckLanguage(patient), { label: 'English (US)', confirmed: true });
+  assert.deepEqual(
+    pluckLanguage({ communication: [{ language: { text: 'Japanese' } }] }),
+    { label: 'Japanese', confirmed: true }
+  );
+  assert.deepEqual(
+    pluckLanguage({ communication: [{ language: { coding: [{ code: 'es-MX', display: 'Spanish (Mexico)' }] } }] }),
+    { label: 'Spanish (Mexico)', confirmed: true }
+  );
+  assert.equal(pluckLanguage({}), null);
+});
+
+test('pluckMaritalStatus: maps HL7 v3 codes and preserves descriptive text/display', function() {
+  assert.deepEqual(
+    pluckMaritalStatus({ maritalStatus: { coding: [{ code: 'M' }] } }),
+    { label: 'Married', confirmed: true }
+  );
+  assert.deepEqual(
+    pluckMaritalStatus({ maritalStatus: { coding: [{ code: 'S', display: 'Never Married' }] } }),
+    { label: 'Never Married', confirmed: true }
+  );
+  assert.deepEqual(
+    pluckMaritalStatus({ maritalStatus: { text: 'W' } }),
+    { label: 'Widowed', confirmed: true }
+  );
+  assert.equal(pluckMaritalStatus({}), null);
+});
+
+test('pluckDeceased: formats deceasedDateTime, handles deceasedBoolean, and hides living patients', function() {
+  assert.deepEqual(
+    pluckDeceased({ deceasedDateTime: '2024-03-14T10:30:00Z' }),
+    { label: 'Mar 14, 2024', confirmed: true }
+  );
+  assert.deepEqual(
+    pluckDeceased({ deceasedBoolean: true }),
+    { label: 'Yes', confirmed: true }
+  );
+  assert.equal(pluckDeceased({ deceasedBoolean: false }), null);
+  assert.equal(pluckDeceased({}), null);
+});
+
+test('pluckEmail and pluckAddress: extract contact email and compact city/state address', function() {
+  const patient = {
+    telecom: [
+      { system: 'phone', value: '555-0100' },
+      { system: 'email', value: 'wilma@example.org' }
+    ],
+    address: [
+      { use: 'work', city: 'Chicago', state: 'IL' },
+      { use: 'home', city: 'Madison', state: 'WI', postalCode: '53703' }
+    ]
+  };
+  assert.deepEqual(pluckEmail(patient), { label: 'wilma@example.org', confirmed: true });
+  assert.deepEqual(pluckAddress(patient), { label: 'Madison, WI', confirmed: true });
+  assert.equal(pluckEmail({}), null);
+  assert.equal(pluckAddress({}), null);
+});
+
+test('resolve: additionalFields append orthogonally without duplicates and allow explicit empty override', function() {
+  const profiles = listProfiles([
+    { id: 'biohacking', title: 'Biohacking', fields: ['birthDate', 'karyotype', 'gender'] }
+  ], {});
+  const raceProfiles = listRaceProfiles();
+
+  const resolved = resolveHeaderFields({
+    profiles: profiles,
+    raceProfiles: raceProfiles,
+    preference: {
+      profileId: 'biohacking',
+      raceProfileId: 'fitzpatrick-scale',
+      additionalFields: ['language', 'maritalStatus', 'deceased', 'gender'] // duplicate 'gender' dropped
+    }
+  });
+  assert.deepEqual(keys(resolved.fields), ['birthDate', 'karyotype', 'gender', 'fitzpatrick', 'language', 'maritalStatus', 'deceased']);
+
+  // Explicit empty additionalFields overrides deployment defaultAdditionalFields.
+  const cleared = resolveHeaderFields({
+    profiles: profiles,
+    defaultAdditionalFields: ['language', 'deceased'],
+    preference: { profileId: 'biohacking', additionalFields: [] }
+  });
+  assert.deepEqual(keys(cleared.fields), ['birthDate', 'karyotype', 'gender']);
 });

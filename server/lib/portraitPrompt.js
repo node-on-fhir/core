@@ -23,6 +23,22 @@ function cleanText(value) {
   return value.trim();
 }
 
+function referenceBlendInstruction(stylization) {
+  const num = Number(stylization);
+  if (!Number.isFinite(num)) { return ''; }
+  const level = Math.max(0, Math.min(100, num));
+  if (level <= 24) {
+    return 'Reference fidelity: stay very close to the reference photo — preserve exact facial features, expression, proportions, pose, and natural likeness with only subtle styling.';
+  }
+  if (level <= 54) {
+    return 'Reference fidelity: preserve strong, recognizable facial likeness and expression from the reference photo while translating the portrait naturally into the described style.';
+  }
+  if (level <= 79) {
+    return 'Reference fidelity: use the reference photo as recognizable inspiration for key features while leaning heavily into the described art style and creative details.';
+  }
+  return 'Reference fidelity: freely reimagine the subject in the described art style, taking only loose inspiration from the reference photo.';
+}
+
 function composePortraitPrompt(input) {
   const options = input || {};
   const parts = [];
@@ -47,6 +63,14 @@ function composePortraitPrompt(input) {
     }
   });
 
+  if (options.hasReferenceImage && options.stylization !== undefined && options.stylization !== null) {
+    const blend = referenceBlendInstruction(options.stylization);
+    if (blend) {
+      parts.push(blend);
+      layers.push('referenceBlend');
+    }
+  }
+
   const userPrompt = cleanText(options.userPrompt).slice(0, MAX_USER_PROMPT_LENGTH);
   if (userPrompt) { layers.push('user'); }
 
@@ -57,4 +81,4 @@ function composePortraitPrompt(input) {
   };
 }
 
-module.exports = { composePortraitPrompt, PORTRAIT_BASE_PROMPT, MAX_USER_PROMPT_LENGTH };
+module.exports = { composePortraitPrompt, referenceBlendInstruction, PORTRAIT_BASE_PROMPT, MAX_USER_PROMPT_LENGTH };

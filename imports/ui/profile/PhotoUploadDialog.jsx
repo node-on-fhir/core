@@ -21,16 +21,27 @@ import Cropper from 'react-easy-crop';
 import PortraitGenerateTab from './PortraitGenerateTab.jsx';
 import PortraitHistoryTab from './PortraitHistoryTab.jsx';
 import {
-  MAX_FILE_BYTES, readFileAsDataUrl, cropToAttachment, downscaleToAttachment
+  MAX_FILE_BYTES, readFileAsDataUrl, cropToAttachment, downscaleToAttachment, attachmentToDataUrl
 } from './portraitImage.js';
 
 const ORIGINAL_MAX_EDGE = 1024;
+
+function photoToSrc(attachment) {
+  if (!attachment || typeof attachment !== 'object') { return null; }
+  if (attachment.data) {
+    return attachmentToDataUrl({ contentType: attachment.contentType || 'image/jpeg', data: attachment.data });
+  }
+  if (typeof attachment.url === 'string' && attachment.url.trim()) {
+    return attachment.url.trim();
+  }
+  return null;
+}
 
 function emptyPending() {
   return { source: 'upload', prompt: '', provider: '', model: '', contributors: [], role: '' };
 }
 
-export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) {
+export default function PhotoUploadDialog({ open, onClose, onSave, patientId, currentPhoto, title }) {
   const [tab, setTab] = useState('upload');
   const [imageSrc, setImageSrc] = useState(null);
   // Where the image being cropped came from; forwarded to the history entry.
@@ -47,6 +58,20 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
   useEffect(function() {
     let cancelled = false;
     if (!open) { return undefined; }
+
+    // If the patient already has a saved photo, load it straight into Crop & Zoom
+    // so re-cropping is one click while Upload / Generate / History stay accessible.
+    const existingSrc = photoToSrc(currentPhoto);
+    if (existingSrc) {
+      setImageSrc(existingSrc);
+      setCrop({ x: 0, y: 0 });
+      setZoom(1);
+      setTab('crop');
+    } else {
+      setImageSrc(null);
+      setTab('upload');
+    }
+
     setStatus(null);
     Meteor.rpc('imageGeneration.status', {}).then(function(result) {
       if (!cancelled) { setStatus(result || { enabled: false }); }
@@ -83,6 +108,7 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
     setImageSrc(await readFileAsDataUrl(file));
     setCrop({ x: 0, y: 0 });
     setZoom(1);
+    setTab('crop');
   }
 
   async function handleSave() {
@@ -108,12 +134,6 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
     }
   }
 
-  function handleBack() {
-    setImageSrc(null);
-    setCropPixels(null);
-    setError('');
-  }
-
   function handleClose() {
     setImageSrc(null);
     setCropPixels(null);
@@ -135,70 +155,78 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
     setImageSrc(accepted.imageSrc);
     setCrop({ x: 0, y: 0 });
     setZoom(1);
+    setTab('crop');
   }
 
-  function renderSource() {
-    if (tab === 'generate' && canGenerate) {
-      return (
-        <PortraitGenerateTab
-          patientId={patientId}
-          status={status}
-          onError={setError}
-          onAccept={handleGenerated}
-        />
-      );
-    }
-    if (tab === 'history') {
-      return (
-        <PortraitHistoryTab
-          patientId={patientId}
-          onError={setError}
-          onRestored={handleClose}
-        />
-      );
-    }
-    return (
-      <Box
-        id="portraitUploadDropZone"
-        onClick={openFilePicker}
-        sx={{
-          height: 260,
-          display: 'flex', flexDirection: 'column',
-          alignItems: 'center', justifyContent: 'center', gap: 1,
-          border: '1px dashed', borderColor: 'divider',
-          borderRadius: 2, cursor: 'pointer',
-          color: 'text.secondary',
-          '&:hover': { borderColor: 'primary.main', color: 'primary.main' }
-        }}
-      >
-        <PhotoCameraIcon />
-        <Typography variant="body2">Choose an image (max 5 MB)</Typography>
-      </Box>
-    );
+  function handleHistoryCrop(selected) {
+    if (!selected || !selected.imageSrc) { return; }
+    setPending({
+      source: 'restored',
+      prompt: selected.prompt || '',
+      provider: selected.provider || '',
+      model: selected.model || '',
+      contributors: [],
+      role: selected.role || ''
+    });
+    setImageSrc(selected.imageSrc);
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
+    setTab('crop');
   }
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-      <DialogTitle sx={{ fontSize: 16 }}>Profile photo</DialogTitle>
+      <DialogTitle sx={{ fontSize: 16 }}>{title || 'Profile photo'}</DialogTitle>
       <DialogContent>
         {error ? <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert> : null}
 
-        {!imageSrc ? (
-          <>
-            <Tabs
-              value={tab}
-              onChange={function(event, value) { setError(''); setTab(value); }}
-              sx={{ mb: 2 }}
-            >
-              <Tab id="portraitUploadTab" value="upload" label="Upload" />
-              {canGenerate ? <Tab id="portraitGenerateTab" value="generate" label="Generate" /> : null}
-              <Tab id="portraitHistoryTab" value="history" label="History" disabled={!patientId} />
-            </Tabs>
-            {renderSource()}
-          </>
-        ) : (
-          <>
-            <Box sx={{ position: 'relative', height: 260, borderRadius: 2, overflow: 'hidden' }}>
+        <Tabs
+          value={tab}
+          onChange={function(event, value) { setError(''); setTab(value); }}
+          sx={{ mb: 2 }}
+        >
+          <Tab id="portraitUploadTab" value="upload" label="Upload" />
+          {canGenerate ? <Tab id="portraitGenerateTab" value="generate" label="Generate" /> : null}
+          <Tab id="portraitCropTab" value="crop" label="Crop & Zoom" disabled={!imageSrc} />
+          <Tab id="portraitHistoryTab" value="history" label="History" disabled={!patientId} />
+        </Tabs>
+
+        {tab === 'upload' && (
+          <Box
+            id="portraitUploadDropZone"
+            onClick={openFilePicker}
+            sx={{
+              height: 260,
+              display: 'flex', flexDirection: 'column',
+              alignItems: 'center', justifyContent: 'center', gap: 1,
+              border: '1px dashed', borderColor: 'divider',
+              borderRadius: 2, cursor: 'pointer',
+              color: 'text.secondary',
+              '&:hover': { borderColor: 'primary.main', color: 'primary.main' }
+            }}
+          >
+            <PhotoCameraIcon />
+            <Typography variant="body2">Choose an image (max 5 MB)</Typography>
+          </Box>
+        )}
+
+        {/* Keep Generate mounted while the dialog is open so switching between
+            Generate and Crop & Zoom preserves prompt, reference photo, slider,
+            and candidate. */}
+        {canGenerate && (
+          <Box sx={{ display: tab === 'generate' ? 'block' : 'none' }}>
+            <PortraitGenerateTab
+              patientId={patientId}
+              status={status}
+              onError={setError}
+              onAccept={handleGenerated}
+            />
+          </Box>
+        )}
+
+        {tab === 'crop' && imageSrc && (
+          <Box>
+            <Box sx={{ position: 'relative', height: 340, borderRadius: 2, overflow: 'hidden' }}>
               <Cropper
                 image={imageSrc}
                 crop={crop}
@@ -212,13 +240,23 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 2 }}>
               <Typography variant="caption" color="text.secondary">Zoom</Typography>
               <Slider
+                id="portraitZoomSlider"
                 size="small"
                 min={1} max={4} step={0.05}
                 value={zoom}
                 onChange={function(e, value) { setZoom(value); }}
               />
             </Box>
-          </>
+          </Box>
+        )}
+
+        {tab === 'history' && (
+          <PortraitHistoryTab
+            patientId={patientId}
+            onError={setError}
+            onRestored={handleClose}
+            onSelectForCrop={handleHistoryCrop}
+          />
         )}
 
         <input
@@ -230,15 +268,14 @@ export default function PhotoUploadDialog({ open, onClose, onSave, patientId }) 
         />
       </DialogContent>
       <DialogActions>
-        {imageSrc ? (
-          <>
-            <Button onClick={handleBack} disabled={saving}>Back</Button>
-            <Button onClick={openFilePicker} disabled={saving}>Choose different</Button>
-          </>
-        ) : null}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={handleClose}>Cancel</Button>
-        <Button variant="outlined" disabled={!imageSrc || saving} onClick={handleSave}>
+        <Button onClick={handleClose} disabled={saving}>Cancel</Button>
+        <Button
+          id="portraitSavePhotoButton"
+          variant={imageSrc ? 'contained' : 'outlined'}
+          disabled={!imageSrc || saving}
+          onClick={handleSave}
+        >
           {saving ? 'Saving…' : 'Save photo'}
         </Button>
       </DialogActions>

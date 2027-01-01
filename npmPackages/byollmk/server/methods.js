@@ -23,6 +23,7 @@ import {
   listModelsForProvider,
   resolveApiKeyForUser,
   runLlmCompletion,
+  runLlmCompletionWithMeta,
   requireSafeEndpoint,
   clearModelCacheForUser
 } from './llmRunner.js';
@@ -180,6 +181,7 @@ if (!globalThis.__byollmkMethodsRegistered) {
 if (Meteor.isServer) {
   Meteor.Byollmk = {
     complete: runLlmCompletion,
+    completeWithMeta: runLlmCompletionWithMeta,
     listModels: listModelsForProvider,
     resolveApiKeyForUser: resolveApiKeyForUser,
     requireSafeEndpoint: requireSafeEndpoint,

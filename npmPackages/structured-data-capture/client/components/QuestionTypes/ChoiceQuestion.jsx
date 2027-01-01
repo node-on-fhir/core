@@ -52,15 +52,73 @@ export function ChoiceQuestion(props) {
   );
   const controlType = get(controlExtension, 'valueCodeableConcept.coding[0].code');
 
-  // Extract options
+  // Extract options across all FHIR R4 answerOption.value[x] shapes
+  // (valueCoding, valueString, valueInteger, valueDate, valueTime, valueReference).
   const options = answerOption.map(function(option) {
-    const coding = get(option, 'valueCoding', {});
-    return {
-      code: get(coding, 'code', ''),
-      display: get(coding, 'display', get(coding, 'code', '')),
-      system: get(coding, 'system', '')
-    };
-  });
+    if (option && option.valueCoding) {
+      const coding = option.valueCoding;
+      return {
+        optionType: 'coding',
+        code: String(get(coding, 'code', '')),
+        display: String(get(coding, 'display', get(coding, 'code', ''))),
+        system: get(coding, 'system', '')
+      };
+    }
+    if (option && option.valueString !== undefined) {
+      const str = String(option.valueString);
+      return { optionType: 'string', code: str, display: str, system: '' };
+    }
+    if (option && option.valueInteger !== undefined) {
+      const str = String(option.valueInteger);
+      return { optionType: 'integer', code: str, display: str, system: '', rawValue: option.valueInteger };
+    }
+    if (option && option.valueDate !== undefined) {
+      const str = String(option.valueDate);
+      return { optionType: 'date', code: str, display: str, system: '' };
+    }
+    if (option && option.valueTime !== undefined) {
+      const str = String(option.valueTime);
+      return { optionType: 'time', code: str, display: str, system: '' };
+    }
+    if (option && option.valueReference) {
+      const ref = get(option, 'valueReference.reference', '') || get(option, 'valueReference.display', '');
+      const disp = get(option, 'valueReference.display', ref);
+      return { optionType: 'reference', code: String(ref), display: String(disp), system: '' };
+    }
+    return { optionType: 'coding', code: '', display: '', system: '' };
+  }).filter(function(opt) { return opt.code !== '' || opt.display !== ''; });
+
+  function optionToAnswerValue(option) {
+    if (!option) { return null; }
+    if (option.optionType === 'string') {
+      return { valueString: option.code };
+    }
+    if (option.optionType === 'integer') {
+      return { valueInteger: option.rawValue };
+    }
+    if (option.optionType === 'date') {
+      return { valueDate: option.code };
+    }
+    if (option.optionType === 'time') {
+      return { valueTime: option.code };
+    }
+    const coding = { code: option.code, display: option.display };
+    if (option.system) { coding.system = option.system; }
+    return coding;
+  }
+
+  function valueToCode(val) {
+    if (val === undefined || val === null) { return ''; }
+    if (typeof val === 'string' || typeof val === 'number') { return String(val); }
+    if (typeof val === 'object') {
+      if (val.code !== undefined) { return String(val.code); }
+      if (val.valueString !== undefined) { return String(val.valueString); }
+      if (val.valueInteger !== undefined) { return String(val.valueInteger); }
+      if (val.valueDate !== undefined) { return String(val.valueDate); }
+      if (val.valueTime !== undefined) { return String(val.valueTime); }
+    }
+    return '';
+  }
 
   // Handle single choice change
   const handleSingleChange = function(event) {
@@ -69,9 +127,11 @@ export function ChoiceQuestion(props) {
     
     if (newValue === '__custom__' && isOpenChoice) {
       onChange(customValue);
+    } else if (newValue === '') {
+      onChange(null);
     } else {
       const selectedOption = options.find(opt => opt.code === newValue);
-      onChange(selectedOption || newValue);
+      onChange(selectedOption ? optionToAnswerValue(selectedOption) : newValue);
     }
   };
 
@@ -83,9 +143,9 @@ export function ChoiceQuestion(props) {
     const option = options.find(opt => opt.code === optionCode);
     
     if (event.target.checked) {
-      onChange([...currentValues, option]);
+      onChange([...currentValues, optionToAnswerValue(option)]);
     } else {
-      onChange(currentValues.filter(v => get(v, 'code') !== optionCode));
+      onChange(currentValues.filter(v => valueToCode(v) !== optionCode));
     }
   };
 
@@ -94,22 +154,22 @@ export function ChoiceQuestion(props) {
     if (readOnly) return;
     
     if (repeats) {
-      onChange(newValue);
+      onChange((newValue || []).map(optionToAnswerValue));
     } else {
-      onChange(newValue?.[0] || null);
+      onChange(newValue ? optionToAnswerValue(newValue) : null);
     }
   };
 
   // Get current value(s) as code(s)
   const getCurrentCodes = function() {
-    if (!value) return repeats ? [] : '';
+    if (value === undefined || value === null || value === '') return repeats ? [] : '';
     
     if (repeats) {
-      return isArray(value) ? 
-        value.map(v => typeof v === 'string' ? v : get(v, 'code', '')) : 
-        [typeof value === 'string' ? value : get(value, 'code', '')];
+      return isArray(value)
+        ? value.map(valueToCode).filter(Boolean)
+        : [valueToCode(value)].filter(Boolean);
     } else {
-      return typeof value === 'string' ? value : get(value, 'code', '');
+      return valueToCode(value);
     }
   };
 
@@ -120,9 +180,9 @@ export function ChoiceQuestion(props) {
         multiple={repeats}
         options={options}
         getOptionLabel={(option) => option.display}
-        value={repeats ?
-          (isArray(value) ? value : value ? [value] : []) :
-          value
+        value={repeats
+          ? getCurrentCodes().map(function(c) { return options.find(function(o) { return o.code === c; }); }).filter(Boolean)
+          : (options.find(function(o) { return o.code === getCurrentCodes(); }) || null)
         }
         onChange={handleAutocompleteChange}
         disabled={readOnly}
@@ -262,7 +322,7 @@ export function ChoiceQuestion(props) {
                 className={'sdc-chip-btn' + (selected ? ' sdc-chip-btn--on' : '')}
                 disabled={readOnly}
                 aria-pressed={selected}
-                onClick={function() { onChange(selected ? null : option); }}
+                onClick={function() { onChange(selected ? null : optionToAnswerValue(option)); }}
               >
                 {option.display}
               </button>

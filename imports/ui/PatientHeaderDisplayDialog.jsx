@@ -46,7 +46,7 @@ import { DemographicProfilePicker } from './components/DemographicProfilePicker.
 import { usePatientHeaderDisplay } from './hooks/usePatientHeaderDisplay.js';
 import patientHeaderProfileCore from '/imports/lib/patientHeaderProfileCore.js';
 
-const { DEFAULT_PROFILE_ID, FIELD_CATALOG, normalizeFields } = patientHeaderProfileCore;
+const { DEFAULT_PROFILE_ID, FIELD_CATALOG, ADDITIONAL_DETAIL_KEYS, normalizeFields } = patientHeaderProfileCore;
 
 // Shown in the preview when no patient is selected. Fictional, and
 // deliberately sparse: it has a name, a birth date and an administrative
@@ -76,6 +76,9 @@ export function PatientHeaderDisplayDialog(props) {
   const [raceProfileId, setRaceProfileId] = useState(
     headerDisplay.preference.raceProfileId || headerDisplay.defaultRaceProfileId || ''
   );
+  const [additionalFields, setAdditionalFields] = useState(
+    headerDisplay.preference.additionalFields || headerDisplay.defaultAdditionalFields || []
+  );
   const [customized, setCustomized] = useState(headerDisplay.resolved.customized);
   // The customized list as [{ key, label }], so a profile's own labels are
   // kept when customizing starts from it.
@@ -90,6 +93,7 @@ export function PatientHeaderDisplayDialog(props) {
     if(open === true){
       setProfileId(headerDisplay.resolved.profileId);
       setRaceProfileId(headerDisplay.preference.raceProfileId || headerDisplay.defaultRaceProfileId || '');
+      setAdditionalFields(headerDisplay.preference.additionalFields || headerDisplay.defaultAdditionalFields || []);
       setCustomized(headerDisplay.resolved.customized);
       setCustomFields(headerDisplay.resolved.fields);
       setTouched(false);
@@ -107,9 +111,17 @@ export function PatientHeaderDisplayDialog(props) {
     || allProfiles.find(function(profile){ return profile.id === profileId; })
     || visibleProfiles[0];
   const draftRaceProfile = raceProfiles.find(function(profile){ return profile.id === raceProfileId; }) || null;
+  const baseProfileKeys = normalizeFields(
+    draftProfile.fields.concat(draftRaceProfile ? draftRaceProfile.fields : [])
+  ).map(function(field){ return field.key; });
+  const profileCombinedFields = normalizeFields(
+    draftProfile.fields
+      .concat(draftRaceProfile ? draftRaceProfile.fields : [])
+      .concat(additionalFields)
+  );
   const draftFields = customized
     ? normalizeFields(customFields)
-    : normalizeFields(draftProfile.fields.concat(draftRaceProfile ? draftRaceProfile.fields : []));
+    : profileCombinedFields;
   const customKeys = customFields.map(function(field){ return field.key; });
 
   const previewPatient = selectedPatient || SAMPLE_PATIENT;
@@ -128,12 +140,22 @@ export function PatientHeaderDisplayDialog(props) {
     setTouched(true);
   }
 
+  function toggleAdditionalField(key){
+    setTouched(true);
+    setAdditionalFields(function(current){
+      const present = current.indexOf(key) !== -1;
+      return present
+        ? current.filter(function(item){ return item !== key; })
+        : current.concat([key]);
+    });
+  }
+
   function toggleCustomized(event){
     const next = event.target.checked;
     if(next){
-      // Start from the fields of the profile currently selected, with the
-      // labels that profile gives them.
-      setCustomFields(draftProfile.fields);
+      // Start from the combined fields currently active (Sex & Gender +
+      // Race & Ethnicity + Additional details), preserving profile labels.
+      setCustomFields(profileCombinedFields);
     }
     setCustomized(next);
     setTouched(true);
@@ -179,6 +201,7 @@ export function PatientHeaderDisplayDialog(props) {
         preference: {
           profileId: draftProfile.id,
           raceProfileId: raceProfileId || undefined,
+          additionalFields: additionalFields,
           customized: customized,
           customFields: customized ? draftFields : []
         }
@@ -265,6 +288,56 @@ export function PatientHeaderDisplayDialog(props) {
             />
           </Box>
         )}
+
+        {/* Additional details (orthogonal optional fields on top of the selected profiles) */}
+        <Box sx={{ mb: 3 }}>
+          <Typography variant="overline" sx={{ color: 'text.secondary' }}>Additional details</Typography>
+          <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', mb: 1 }}>
+            Optional fields appended to the selected profiles whenever recorded on the patient.
+          </Typography>
+          <Box
+            id="patientHeaderDisplayAdditionalFields"
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+              columnGap: 1,
+              rowGap: 0.25,
+              opacity: customized ? 0.55 : 1
+            }}
+          >
+            {(ADDITIONAL_DETAIL_KEYS || []).map(function(key){
+              const entry = FIELD_CATALOG.find(function(item){ return item.key === key; });
+              if(!entry){
+                return null;
+              }
+              const fromProfile = baseProfileKeys.indexOf(key) !== -1;
+              const checked = fromProfile || additionalFields.indexOf(key) !== -1;
+              return (
+                <FormControlLabel
+                  key={key}
+                  disabled={customized || fromProfile}
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={checked}
+                      onChange={function(){ toggleAdditionalField(key); }}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2">
+                      {entry.label}
+                      {fromProfile ? (
+                        <Typography component="span" variant="caption" sx={{ color: 'text.secondary', ml: 0.5 }}>
+                          (in profile)
+                        </Typography>
+                      ) : null}
+                    </Typography>
+                  }
+                />
+              );
+            })}
+          </Box>
+        </Box>
 
         {/* Customize */}
         <FormControlLabel

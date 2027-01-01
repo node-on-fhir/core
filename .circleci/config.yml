@@ -555,6 +555,9 @@ jobs:
           name: BYOLLMK model catalog and endpoint rules
           command: npm run test:byollmk
       - run:
+          name: IPS/TOC narrative prompt builder and FHIR XHTML rules
+          command: npm run test:ips-narrative
+      - run:
           name: Ambiance image analysis (focus/ink/scrim/palette)
           command: npm run test:ambiance-analysis
       - run:
