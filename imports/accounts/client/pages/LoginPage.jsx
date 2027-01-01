@@ -7,11 +7,13 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Box, useMediaQuery } from '@mui/material';
 import { AuthCard } from '../components/AuthCard';
 import { AuthThemeScope } from '/imports/ui/theme/AuthThemeScope.jsx';
+import { useAccountBackdrop } from '/imports/ui/theme/useAccountBackdrop.js';
 import WorkflowNavigation from '/imports/lib/WorkflowNavigation.js';
 const { sanitizeReturnPath, appendReturnTo, resolveFirstRunRoute } = WorkflowNavigation;
 
-// Card placement over the router area. ?align=left|center|right centers the card
-// horizontally (⅙ / ½ / ⅚ of the width). ?valign=top|center|bottom sets the
+// Card placement over the router area. ?align=farleft|left|center|right|farright
+// centers the card horizontally on ⅙ / ⅓ / ½ / ⅔ / ⅚ of the width (far-left and
+// far_right spellings are accepted too). ?valign=top|center|bottom sets the
 // card's TOP EDGE on a fixed line and lets it grow DOWNWARD, so the tabs and
 // inputs hold their position when the form gets taller (inline error, alert box,
 // changed button) — only the area below expands. That's what keeps the inputs
@@ -25,11 +27,12 @@ const { sanitizeReturnPath, appendReturnTo, resolveFirstRunRoute } = WorkflowNav
 //
 // Absolute, not grid: a 1fr grid row balloons to fit a tall card and reflows the
 // page. Vertical is a fixed top edge (no Y translate); horizontal is centered.
-const ALIGN_X = { left: '16.67%', center: '50%', right: '83.34%' };
+const ALIGN_X = { farleft: '16.67%', left: '33.33%', center: '50%', right: '66.67%', farright: '83.34%' };
 const VALIGN_Y = { top: '0%', center: '33.34%', bottom: '50%' };
 
 function resolvePlacement(value, map) {
-  const key = String(value || '').toLowerCase();
+  // 'Far-Left', 'far_left' and 'farleft' all name the same anchor.
+  const key = String(value || '').toLowerCase().replace(/[-_\s]/g, '');
   return map[key] || map.center;
 }
 
@@ -96,13 +99,17 @@ export function LoginPage() {
   // plain centered card. align/valign are intentionally ignored when compact.
   const roomy = useMediaQuery('(min-width:1200px) and (min-height:900px)');
 
+  // Optional backdrop, set per deployment (settings.public.accounts.backgroundImagePath
+  // and backgroundImagePathDark). Empty when neither is set.
+  const backdropSx = useAccountBackdrop();
+
   // Compact / mobile: centered and scroll-safe. The minHeight:100% flex wrapper
   // (rather than height:100% + justifyContent) avoids the classic flex-centering
   // clip — when the card is taller than the viewport the wrapper grows and the
   // outer box scrolls, keeping the top of the card reachable.
   if (!roomy) {
     return (
-      <Box sx={{ height: '100%', overflow: 'auto' }}>
+      <Box id="signinBackdrop" sx={{ height: '100%', overflow: 'auto', ...backdropSx }}>
         <Box sx={{
           minHeight: '100%', display: 'flex', flexDirection: 'column',
           alignItems: 'center', justifyContent: 'center', p: 2
@@ -117,10 +124,11 @@ export function LoginPage() {
 
   // Roomy desktop: absolute placement on the (leftPct, topPct) anchor — top-
   // anchored vertically (grows downward, no reflow), center-anchored
-  // horizontally (translateX -50%). No page-level bgcolor: StyledMainRouter
-  // paints background.default + the ambiance image (rules/ui/layout-patterns.md).
+  // horizontally (translateX -50%). No page-level bgcolor unless the deployment
+  // sets a sign-in backdrop (backdropSx above): StyledMainRouter paints
+  // background.default (rules/ui/layout-patterns.md).
   return (
-    <Box sx={{ position: 'relative', height: '100%', overflow: 'auto', p: 2 }}>
+    <Box id="signinBackdrop" sx={{ position: 'relative', height: '100%', overflow: 'auto', p: 2, ...backdropSx }}>
       <Box
         sx={{
           position: 'absolute',

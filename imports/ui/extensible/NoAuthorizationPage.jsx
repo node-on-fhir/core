@@ -14,6 +14,10 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import WorkflowNavigation from '/imports/lib/WorkflowNavigation.js';
 import { LandingDoors } from './LandingDoors.jsx';
 import { useLastUser } from '/imports/accounts/client/useLastUser.js';
+import { useAccountBackdrop } from '/imports/ui/theme/useAccountBackdrop.js';
+import {
+  SECURITY_NOTICE, PANEL_BUTTON_LABELS, availablePanelModes, initialPanelMode, nextPanelMode
+} from './landingPanel.js';
 const { appendReturnTo } = WorkflowNavigation;
 import { get } from 'lodash';
 import { Meteor } from 'meteor/meteor';
@@ -110,8 +114,21 @@ export default function NoAuthorizationPage(props) {
 
   const [currentQuoteIndex, setCurrentQuoteIndex] = useState(0);
 
-  // Toggle between inspirational quotes (default) and the HIPAA security message
-  const [showSecurityInfo, setShowSecurityInfo] = useState(false);
+  // What the right-hand panel shows: quotations, the security notice, or the
+  // sign-in backdrop (./landingPanel.js). The deployment picks the starting
+  // view (settings.public.accounts.landingPanel); the corner button steps
+  // through whichever views are available.
+  const backdropSx = useAccountBackdrop();
+  const panelModes = availablePanelModes({
+    securityAvailable: hipaaPackageInstalled,
+    imageAvailable: Object.keys(backdropSx).length > 0
+  });
+  const [panelModeChoice, setPanelModeChoice] = useState(null);   // null = not chosen by hand yet
+  const startingPanelMode = initialPanelMode(get(Meteor, 'settings.public.accounts.landingPanel'), panelModes);
+  // A hand-picked view that stops being available (a theme switch can remove
+  // the picture) drops back to the starting view.
+  const panelMode = (panelModeChoice && panelModes.indexOf(panelModeChoice) !== -1) ? panelModeChoice : startingPanelMode;
+  const upcomingPanelMode = nextPanelMode(panelMode, panelModes);
 
   // Rotate through quotes
   useEffect(() => {
@@ -428,7 +445,11 @@ export default function NoAuthorizationPage(props) {
       id="notAuthorizedPage"
       sx={{
         display: 'flex',
-        minHeight: '100vh',
+        // The height of the visible area between the header and footer (App.jsx
+        // keeps --total-nav-height current; 0 when the navbars are hidden), not
+        // 100vh: the page then fits without scrolling, and the right-hand
+        // panel's picture lines up exactly with the sign-in page's backdrop.
+        minHeight: 'calc(100vh - var(--total-nav-height, 0px))',
         backgroundColor: bgColor,
         position: 'relative',
       }}
@@ -556,78 +577,92 @@ export default function NoAuthorizationPage(props) {
         </Box>
       </Box>
 
-      {/* Right panel - inspirational quotes by default; the security toggle swaps in the HIPAA message */}
+      {/* Right panel - quotations, the security notice, or the sign-in backdrop (./landingPanel.js) */}
       <Box
+        id="landingPanel"
+        data-mode={panelMode}
         sx={{
           flex: '0 0 35%',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           padding: 6,
+          position: 'relative',
+          overflow: 'hidden',
           backgroundColor: rightPanelBgColor,
           backgroundImage: theme => `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.08)} 0%, ${alpha(theme.palette.primary.main, 0.15)} 100%)`,
         }}
       >
-        <Container maxWidth="md">
-          {hipaaPackageInstalled && showSecurityInfo ? (
+        {panelMode === 'image' ? (
+          // The sign-in backdrop at the size it has when it covers the whole
+          // page, anchored to the right edge: this panel is 35% of the page
+          // wide, so a layer 100/35 times as wide is the full page, and the
+          // panel shows its right-hand part. Nothing is scaled to fit the panel.
+          <Box
+            id="landingPanelImage"
+            aria-hidden="true"
+            sx={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              right: 0,
+              width: 'calc(100% / 0.35)',
+              ...backdropSx
+            }}
+          />
+        ) : null}
+        <Container maxWidth="md" sx={{ position: 'relative' }}>
+          {panelMode === 'image' ? null : panelMode === 'security' ? (
             <>
               <Typography
-                variant="h3"
+                id="landingSecurityTitle"
+                variant="h4"
                 component="h2"
                 gutterBottom
-                sx={{
-                  fontWeight: 600,
-                  color: 'text.primary',
-                  marginBottom: 3,
-                }}
+                sx={{ fontWeight: 600, color: 'text.primary', mb: 2 }}
               >
-                HIPAA security starts with authenticated access
+                {SECURITY_NOTICE.title}
+              </Typography>
+
+              <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
+                {SECURITY_NOTICE.summary}
               </Typography>
 
               <Box
                 sx={{
                   backgroundColor: 'background.paper',
                   borderRadius: 3,
-                  padding: 4,
+                  padding: 3,
                   boxShadow: '0 10px 40px rgba(0,0,0,0.1)',
-                  marginTop: 4,
                 }}
               >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                  <Box sx={{ flex: 1 }}>
-                    <Typography variant="h5" gutterBottom sx={{ fontWeight: 500 }}>
-                      NodeOnFHIR Security
-                    </Typography>
-
-                    <Typography variant="body1" color="text.secondary" paragraph>
-                      NodeOnFHIR provides HIPAA-compliant security for healthcare data and FHIR resources.
-                      Our platform ensures patient data privacy while enabling secure interoperability
-                      between healthcare systems.
-                    </Typography>
-
-                    <Typography variant="body1" color="text.secondary" paragraph>
-                      With built-in consent management, SMART on FHIR support, and comprehensive audit
-                      logging, NodeOnFHIR helps healthcare organizations maintain compliance while
-                      delivering modern digital health solutions.
-                    </Typography>
-                  </Box>
-
-                  <Box
-                    sx={{
-                      width: 200,
-                      height: 200,
-                      borderRadius: 3,
-                      backgroundColor: theme => theme.palette.mode === 'dark'
-                        ? alpha(theme.palette.primary.main, 0.15)
-                        : alpha(theme.palette.primary.main, 0.05),
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <LockIcon sx={{ fontSize: 80, color: 'primary.main' }} />
-                  </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
+                  <LockIcon sx={{ color: 'primary.main' }} />
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                    {SECURITY_NOTICE.updatesTitle}
+                  </Typography>
+                </Box>
+                <Box id="landingSecurityUpdates" component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                  {SECURITY_NOTICE.updates.map(function(update, index) {
+                    return (
+                      <Box
+                        component="li"
+                        key={update.date + '-' + index}
+                        sx={{ display: 'flex', gap: 2, py: 0.75, alignItems: 'baseline' }}
+                      >
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          sx={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+                        >
+                          {update.date}
+                        </Typography>
+                        <Typography variant="body2" color="text.primary">
+                          {update.text}
+                        </Typography>
+                      </Box>
+                    );
+                  })}
                 </Box>
               </Box>
             </>
@@ -674,24 +709,28 @@ export default function NoAuthorizationPage(props) {
         </Container>
       </Box>
 
-      {/* Security info toggle - lower right, only when hipaa-compliance is loaded */}
-      {hipaaPackageInstalled && (
+      {/* Panel view button - lower right, when there is more than one view to show */}
+      {panelModes.length > 1 && (
         <Button
+          id="landingPanelButton"
           variant="outlined"
           size="small"
-          onClick={function() { setShowSecurityInfo(!showSecurityInfo) }}
+          onClick={function() { setPanelModeChoice(upcomingPanelMode); }}
           sx={{
             position: 'fixed',
             bottom: 88, // clear the 64px footer toolbar
             right: 24,
             textTransform: 'none',
             fontSize: '0.75rem',
-            color: isDark ? 'rgba(255, 255, 255, 0.6)' : 'rgba(0, 0, 0, 0.6)',
+            color: 'text.secondary',
             borderColor: borderColor,
+            // Opaque, so it stays readable over the picture.
+            backgroundColor: 'background.paper',
+            '&:hover': { backgroundColor: 'background.paper' },
             zIndex: 1,
           }}
         >
-          {showSecurityInfo ? 'Back to inspirational quotes' : 'Learn more about Node on FHIR security'}
+          {PANEL_BUTTON_LABELS[upcomingPanelMode]}
         </Button>
       )}
     </Box>
