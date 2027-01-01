@@ -938,7 +938,7 @@ describe('MedicationRequests CRUD Operations', function() {
     browser
       .execute(function() {
         // Look for any button with Add icon or text
-        const buttons = document.querySelectorAll('button');
+        const buttons = document.querySelectorAll('#medicationRequestsPage button');
         for (let button of buttons) {
           const text = button.textContent.toLowerCase();
           if (text.includes('add') || button.querySelector('[data-testid*="Add"]')) {
