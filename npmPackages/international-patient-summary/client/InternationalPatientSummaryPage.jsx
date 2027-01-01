@@ -40,8 +40,12 @@ import {
   Tab,
   Button,
   ButtonGroup,
+  Chip,
+  MenuItem,
+  TextField,
   ToggleButtonGroup,
   ToggleButton,
+  Tooltip,
   Snackbar,
   Alert,
   Dialog,
@@ -59,6 +63,11 @@ import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import CloseIcon from '@mui/icons-material/Close';
 import PrintIcon from '@mui/icons-material/Print';
 import ShareIcon from '@mui/icons-material/Share';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import DownloadIcon from '@mui/icons-material/Download';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import EditIcon from '@mui/icons-material/Edit';
+import VerticalSplitIcon from '@mui/icons-material/VerticalSplit';
 
 import { get } from 'lodash';
 
@@ -89,9 +98,13 @@ import IPSSpecimensSection from './sections/IPSSpecimensSection';
 import IPSNutritionIntakesSection from './sections/IPSNutritionIntakesSection';
 import IPSMolecularSequencesSection from './sections/IPSMolecularSequencesSection';
 import GeneratePatientNarrativeModal from './components/GeneratePatientNarrativeModal';
-// collectIPSData was relocated into the shared narrative engine; saveComposition
-// still uses it to build the structured Composition sections.
-import { collectIPSData } from './lib/narrativeEngine.js';
+import { collectIPSData, currentNarrativePatientId } from './lib/narrativeEngine.js';
+import { formatPatientDisplayName } from '../lib/ipsPromptBuilder.js';
+import {
+  markdownToFhirXhtml,
+  buildIpsComposition,
+  buildIpsDocumentBundle
+} from '../lib/fhirNarrative.js';
 import IpsContent, { ipsSections } from './IpsContent';
 
 const log = (Meteor.Logger ? Meteor.Logger.for('InternationalPatientSummaryPage') : console);
@@ -99,7 +112,6 @@ const log = (Meteor.Logger ? Meteor.Logger.for('InternationalPatientSummaryPage'
 // Initialize session variables
 if(Meteor.isClient){
   Session.setDefault('ipsSelectedSection', 0);
-  Session.setDefault('ipsNarrativeText', '');
 }
 
 // Slide transition for mobile inspector dialog (defined outside component to prevent remounting)
@@ -150,12 +162,27 @@ function InternationalPatientSummaryPage(props) {
       ? layoutParam
       : (tabParamIndex !== null ? 'tabbed' : 'accordion')
   );
-  const [narrativeContent, setNarrativeContent] = useState('');
-  const [ipsBundle, setIpsBundle] = useState(null);
+  const [editorMode, setEditorMode] = useState('preview'); // 'preview' | 'split' | 'edit'
+  const [savedCompositions, setSavedCompositions] = useState([]);
+  const [activeCompositionId, setActiveCompositionId] = useState('');
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [savingComposition, setSavingComposition] = useState(false);
+  const [exportingBundle, setExportingBundle] = useState(false);
   const [narrativeDialogOpen, setNarrativeDialogOpen] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'info' });
   const [displayMode, setDisplayMode] = useState(searchParams.get('terse') === 'true' ? 'terse' : 'all');
   const [selectedResource, setSelectedResource] = useState(null);
+
+  // Single source of truth for the active patient's narrative across both IPS
+  // and Chronicle Workstation.
+  const narrativeContent = useTracker(function() {
+    const val = Session.get('ipsComposition');
+    return typeof val === 'string' ? val : '';
+  }, []);
+
+  const generationMeta = useTracker(function() {
+    return Session.get('ipsGenerationMeta') || null;
+  }, []);
 
   // Write button-group state back into the URL (null/undefined deletes the param)
   function updateSearchParams(updates) {
@@ -204,32 +231,98 @@ function InternationalPatientSummaryPage(props) {
     window.print();
   }
 
-  function handleShareIPS() {
-    console.log('Sharing IPS...');
-    // Future: Share IPS via SMART on FHIR or other mechanism
-  }
-
-  // Load IPS data based on selected patient
-  useEffect(function(){
-    if(selectedPatientId){
-      log.debug('Loading IPS data for patient:', { selectedPatientId });
-      // Future: Load IPS bundle from server or construct from resources
-      constructIPSBundle(selectedPatientId);
+  async function handleExportBundle() {
+    const patientId = currentNarrativePatientId();
+    if (!patientId) {
+      setSnackbar({ open: true, message: 'Select a patient before exporting an IPS Bundle.', severity: 'warning' });
+      return;
     }
-  }, [selectedPatientId]);
-
-  function constructIPSBundle(patientId){
-    // Construct IPS Bundle from available FHIR resources
-    // This will aggregate data from various collections
-    const bundle = {
-      resourceType: 'Bundle',
-      type: 'document',
-      entry: []
-    };
-
-    // Future: Aggregate resources from collections
-    setIpsBundle(bundle);
+    setExportingBundle(true);
+    try {
+      const compartment = await collectIPSData(patientId);
+      const patient = compartment.Patient || selectedPatient;
+      const composition = buildIpsComposition({
+        patient: patient,
+        patientId: patientId,
+        patientDisplayName: formatPatientDisplayName(patient),
+        narrative: narrativeContent,
+        compartment: compartment,
+        generationMeta: generationMeta
+      });
+      const bundle = buildIpsDocumentBundle({
+        composition: composition,
+        patient: patient,
+        compartment: compartment
+      });
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/fhir+json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'ips-bundle-' + new Date().toISOString().slice(0, 10) + '.json';
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setSnackbar({
+        open: true,
+        message: 'Exported IPS FHIR Document Bundle (' + bundle.entry.length + ' resources).',
+        severity: 'success'
+      });
+    } catch (error) {
+      console.error('[InternationalPatientSummaryPage] Bundle export failed:', error);
+      setSnackbar({ open: true, message: 'Export failed: ' + (error.reason || error.message), severity: 'error' });
+    } finally {
+      setExportingBundle(false);
+    }
   }
+
+  // Prevent cross-patient narrative leakage on patient switch, and auto-load
+  // this patient's saved IPS/TOC Compositions from MongoDB.
+  async function loadSavedCompositions(patientId, autoPopulateIfEmpty) {
+    if (!patientId) {
+      setSavedCompositions([]);
+      setActiveCompositionId('');
+      return;
+    }
+    try {
+      const list = await Meteor.rpc('ips.listCompositions', { patientId: patientId, limit: 15 });
+      const safeList = Array.isArray(list) ? list : [];
+      setSavedCompositions(safeList);
+      if (autoPopulateIfEmpty && safeList.length > 0 && !Session.get('ipsComposition')) {
+        const latest = safeList[0];
+        if (latest.narrative) {
+          Session.set('ipsComposition', latest.narrative);
+          Session.set('ipsCompositionPatientId', patientId);
+          setActiveCompositionId(latest._id);
+          setHasUnsavedChanges(false);
+        }
+      }
+    } catch (error) {
+      log.debug('Could not load saved IPS compositions', { message: error.reason || error.message });
+      setSavedCompositions([]);
+    }
+  }
+
+  useEffect(function() {
+    const activePatientId = currentNarrativePatientId();
+    const sessionOwner = Session.get('ipsCompositionPatientId');
+    // If the user switched directly from another patient, clear the previous
+    // patient's narrative so it can never bleed into the new chart.
+    if (sessionOwner && activePatientId && sessionOwner !== activePatientId) {
+      Session.set('ipsComposition', '');
+      Session.set('ipsGenerationMeta', null);
+      Session.set('ipsCompositionPatientId', activePatientId);
+      setActiveCompositionId('');
+      setHasUnsavedChanges(false);
+    } else if (!activePatientId) {
+      Session.set('ipsComposition', '');
+      Session.set('ipsGenerationMeta', null);
+      Session.set('ipsCompositionPatientId', '');
+      setActiveCompositionId('');
+      setHasUnsavedChanges(false);
+    }
+    if (activePatientId) {
+      loadSavedCompositions(activePatientId, true);
+    }
+  }, [selectedPatientId, get(selectedPatient, '_id')]);
 
   // Keep tabIndex in sync when the ?tab= param changes underneath us (back/forward)
   useEffect(function() {
@@ -267,8 +360,29 @@ function InternationalPatientSummaryPage(props) {
   }
 
   function handleNarrativeChange(newValue) {
-    setNarrativeContent(newValue);
-    Session.set('ipsNarrativeText', newValue);
+    Session.set('ipsComposition', newValue);
+    Session.set('ipsCompositionPatientId', currentNarrativePatientId() || '');
+    setHasUnsavedChanges(true);
+  }
+
+  function handleCopyNarrative() {
+    if (!narrativeContent) { return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(narrativeContent)
+        .then(function() { setSnackbar({ open: true, message: 'Summary copied to clipboard.', severity: 'success' }); })
+        .catch(function() { setSnackbar({ open: true, message: 'Could not copy to clipboard.', severity: 'error' }); });
+    }
+  }
+
+  function handleSelectSavedComposition(compositionId) {
+    setActiveCompositionId(compositionId);
+    const match = savedCompositions.find(function(c) { return c._id === compositionId; });
+    if (match && typeof match.narrative === 'string') {
+      Session.set('ipsComposition', match.narrative);
+      Session.set('ipsCompositionPatientId', currentNarrativePatientId() || '');
+      Session.set('ipsGenerationMeta', null);
+      setHasUnsavedChanges(false);
+    }
   }
 
   function openNarrativeDialog() {
@@ -276,128 +390,46 @@ function InternationalPatientSummaryPage(props) {
   }
 
   async function saveComposition() {
-    console.log('Saving IPS Composition...');
-    
-    // Save the narrative content to Session for use in A2A Admin
-    Session.set('ipsComposition', narrativeContent);
-    console.log('IPS narrative saved to Session for A2A integration');
-    
+    const patientId = currentNarrativePatientId();
+    if (!patientId) {
+      setSnackbar({ open: true, message: 'Select a patient before saving.', severity: 'warning' });
+      return;
+    }
+
+    setSavingComposition(true);
     try {
-      // Create FHIR Composition resource
-      const composition = {
-        resourceType: 'Composition',
-        status: 'final',
-        type: {
-          coding: [{
-            system: 'http://loinc.org',
-            code: '60591-5',
-            display: 'Patient summary Document'
-          }]
-        },
-        subject: {
-          reference: `Patient/${selectedPatientId}`,
-          display: selectedPatient ? `${get(selectedPatient, 'name[0].given[0]', '')} ${get(selectedPatient, 'name[0].family', '')}` : 'Unknown Patient'
-        },
-        date: new Date().toISOString(),
-        author: [{
-          display: 'International Patient Summary Generator'
-        }],
-        title: 'International Patient Summary',
-        section: []
-      };
+      // Fetch the authoritative server-side compartment so all populated IPS
+      // sections (including MedicationRequests, Immunizations, Labs, Devices)
+      // are linked cleanly without Minimongo drift.
+      const compartment = await collectIPSData(patientId);
+      const patient = compartment.Patient || selectedPatient;
+      const composition = buildIpsComposition({
+        patient: patient,
+        patientId: patientId,
+        patientDisplayName: formatPatientDisplayName(patient),
+        narrative: narrativeContent,
+        compartment: compartment,
+        generationMeta: generationMeta
+      });
 
-      // Add narrative section if we have generated content
-      if(narrativeContent && narrativeContent.length > 0) {
-        composition.section.push({
-          title: 'Narrative Summary',
-          text: {
-            status: 'generated',
-            div: `<div xmlns="http://www.w3.org/1999/xhtml">${narrativeContent.replace(/\n/g, '<br/>')}</div>`
-          }
-        });
-      }
-
-      // Add structured sections with references to resources
-      const ipsData = await collectIPSData();
-      
-      // Problems section
-      if(ipsData.sections.problems && ipsData.sections.problems.length > 0) {
-        composition.section.push({
-          title: 'Problems',
-          code: {
-            coding: [{
-              system: 'http://loinc.org',
-              code: '11450-4',
-              display: 'Problem list'
-            }]
-          },
-          entry: ipsData.sections.problems.map(problem => ({
-            reference: `Condition/${problem._id}`
-          }))
-        });
-      }
-
-      // Allergies section
-      if(ipsData.sections.allergies && ipsData.sections.allergies.length > 0) {
-        composition.section.push({
-          title: 'Allergies and Intolerances',
-          code: {
-            coding: [{
-              system: 'http://loinc.org',
-              code: '48765-2',
-              display: 'Allergies and adverse reactions'
-            }]
-          },
-          entry: ipsData.sections.allergies.map(allergy => ({
-            reference: `AllergyIntolerance/${allergy._id}`
-          }))
-        });
-      }
-
-      // Medications section
-      if(ipsData.sections.medications && ipsData.sections.medications.length > 0) {
-        composition.section.push({
-          title: 'Medications',
-          code: {
-            coding: [{
-              system: 'http://loinc.org',
-              code: '10160-0',
-              display: 'History of Medication use'
-            }]
-          },
-          entry: ipsData.sections.medications.map(med => ({
-            reference: `MedicationStatement/${med._id}`
-          }))
-        });
-      }
-
-      // Save to Compositions collection via this package's canonical method
-      // (adds IPS profile/identifier metadata; the legacy shared name
-      // 'compositions.insert' belongs to core and collided at boot).
-      try {
-        const result = await Meteor.rpc('ips.saveComposition', { composition: composition });
-        console.log('Composition saved:', result);
-        setSnackbar({
-          open: true,
-          message: 'IPS Composition saved successfully! ID: ' + result,
-          severity: 'success'
-        });
-      } catch(error) {
-        console.error('Error saving composition:', error);
-        setSnackbar({
-          open: true,
-          message: 'Error saving composition: ' + error.message,
-          severity: 'error'
-        });
-      }
-
-    } catch(error) {
-      console.error('Error creating composition:', error);
+      const result = await Meteor.rpc('ips.saveComposition', { composition: composition });
+      setHasUnsavedChanges(false);
+      setActiveCompositionId(result);
+      loadSavedCompositions(patientId, false);
       setSnackbar({
         open: true,
-        message: 'Error creating composition: ' + error.message,
+        message: (composition.title || 'IPS Composition') + ' saved (ID: ' + result + ').',
+        severity: 'success'
+      });
+    } catch (error) {
+      console.error('Error saving composition:', error);
+      setSnackbar({
+        open: true,
+        message: 'Error saving composition: ' + (error.reason || error.message),
         severity: 'error'
       });
+    } finally {
+      setSavingComposition(false);
     }
   }
 
@@ -429,62 +461,189 @@ function InternationalPatientSummaryPage(props) {
   // Render the main content (tabs, accordion, or editor)
   function renderMainContent() {
     switch (viewMode) {
-      case 'editor':
+      case 'editor': {
+        // markdownToFhirXhtml escapes all raw HTML characters before emitting
+        // strict FHIR XHTML tags, making it safe to render directly in Preview.
+        const previewHtml = narrativeContent ? markdownToFhirXhtml(narrativeContent) : '';
         return (
-          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={openNarrativeDialog}
-                sx={{ mr: 1 }}
-              >
-                Generate Narrative
-              </Button>
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={saveComposition}
-                sx={{ mr: 1 }}
-              >
-                Save
-              </Button>
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={() => navigate('/compositions')}
-              >
-                Compositions
-              </Button>
+          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden', gap: 1.5 }}>
+            {/* Editor toolbar */}
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  value={editorMode}
+                  onChange={function(e, next) { if (next) { setEditorMode(next); } }}
+                  aria-label="Narrative editor view"
+                >
+                  <ToggleButton value="preview" sx={{ textTransform: 'none', px: 1.25 }}>
+                    <VisibilityIcon sx={{ fontSize: 16, mr: 0.5 }} /> Preview
+                  </ToggleButton>
+                  <ToggleButton value="split" sx={{ textTransform: 'none', px: 1.25 }}>
+                    <VerticalSplitIcon sx={{ fontSize: 16, mr: 0.5 }} /> Split
+                  </ToggleButton>
+                  <ToggleButton value="edit" sx={{ textTransform: 'none', px: 1.25 }}>
+                    <EditIcon sx={{ fontSize: 16, mr: 0.5 }} /> Edit
+                  </ToggleButton>
+                </ToggleButtonGroup>
+
+                {savedCompositions.length > 0 && (
+                  <TextField
+                    select
+                    size="small"
+                    label="Saved versions"
+                    value={activeCompositionId}
+                    onChange={function(e) { handleSelectSavedComposition(e.target.value); }}
+                    sx={{ minWidth: 210 }}
+                  >
+                    {savedCompositions.map(function(item) {
+                      const stamp = item.date ? String(item.date).slice(0, 10) : 'Saved';
+                      return (
+                        <MenuItem key={item._id} value={item._id}>
+                          {stamp} · {item.title}
+                        </MenuItem>
+                      );
+                    })}
+                  </TextField>
+                )}
+
+                {hasUnsavedChanges && (
+                  <Chip size="small" label="Unsaved" color="warning" variant="outlined" />
+                )}
+              </Box>
+
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <Button
+                  variant="contained"
+                  size="small"
+                  onClick={openNarrativeDialog}
+                  sx={{ textTransform: 'none' }}
+                >
+                  Generate Narrative
+                </Button>
+                <Tooltip title="Copy Markdown narrative">
+                  <span>
+                    <IconButton size="small" disabled={!narrativeContent} onClick={handleCopyNarrative} aria-label="Copy narrative">
+                      <ContentCopyIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={!narrativeContent || savingComposition}
+                  onClick={saveComposition}
+                  sx={{ textTransform: 'none' }}
+                >
+                  {savingComposition ? 'Saving…' : 'Save'}
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => navigate('/compositions')}
+                  sx={{ textTransform: 'none' }}
+                >
+                  Compositions
+                </Button>
+              </Box>
             </Box>
-            <Box sx={{ flex: 1, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-              <AceEditor
-                mode="markdown"
-                theme={isDark ? "monokai" : "tomorrow"}
-                onChange={handleNarrativeChange}
-                value={narrativeContent}
-                name="ips-narrative-editor"
-                editorProps={{ $blockScrolling: true }}
-                width="100%"
-                height="100%"
-                fontSize={14}
-                showPrintMargin={false}
-                showGutter={true}
-                highlightActiveLine={true}
-                wrapEnabled={true}
-                setOptions={{
-                  enableBasicAutocompletion: true,
-                  enableLiveAutocompletion: true,
-                  enableSnippets: false,
-                  showLineNumbers: true,
-                  tabSize: 2,
-                  useWorker: false,
-                  wrap: true
-                }}
-              />
+
+            {/* Generation provenance + truncation notice */}
+            {generationMeta && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={(generationMeta.provider || 'llm') + ' · ' + (generationMeta.model || '')}
+                />
+                {typeof generationMeta.totalResources === 'number' && (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    label={generationMeta.totalResources + ' record' + (generationMeta.totalResources === 1 ? '' : 's') + ' summarized'}
+                  />
+                )}
+                {generationMeta.deidentified && (
+                  <Chip size="small" color="success" variant="outlined" label="De-identified before send" />
+                )}
+                {generationMeta.truncated && (
+                  <Chip size="small" color="warning" label="Output hit token limit — review ending" />
+                )}
+              </Box>
+            )}
+
+            {/* Main preview / split / raw editor surface */}
+            <Box sx={{ flex: 1, minHeight: 0, display: 'flex', gap: 1.5, overflow: 'hidden' }}>
+              {(editorMode === 'edit' || editorMode === 'split') && (
+                <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
+                  <AceEditor
+                    mode="markdown"
+                    theme={isDark ? "monokai" : "tomorrow"}
+                    onChange={handleNarrativeChange}
+                    value={narrativeContent}
+                    name="ips-narrative-editor"
+                    editorProps={{ $blockScrolling: true }}
+                    width="100%"
+                    height="100%"
+                    fontSize={14}
+                    showPrintMargin={false}
+                    showGutter={true}
+                    highlightActiveLine={true}
+                    wrapEnabled={true}
+                    setOptions={{
+                      enableBasicAutocompletion: true,
+                      enableLiveAutocompletion: true,
+                      enableSnippets: false,
+                      showLineNumbers: true,
+                      tabSize: 2,
+                      useWorker: false,
+                      wrap: true
+                    }}
+                  />
+                </Box>
+              )}
+
+              {(editorMode === 'preview' || editorMode === 'split') && (
+                <Box
+                  id="ipsNarrativePreview"
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    minHeight: 0,
+                    overflow: 'auto',
+                    p: 3,
+                    border: 1,
+                    borderColor: 'divider',
+                    borderRadius: 1,
+                    bgcolor: 'background.paper',
+                    color: 'text.primary',
+                    '& h2, & h3, & h4': { mt: 2, mb: 0.75, fontWeight: 600 },
+                    '& h2:first-of-type, & h3:first-of-type': { mt: 0 },
+                    '& p': { mt: 0, mb: 1.25, lineHeight: 1.65 },
+                    '& ul, & ol': { mt: 0, mb: 1.25, pl: 3 },
+                    '& li': { mb: 0.4, lineHeight: 1.55 },
+                    '& hr': { border: 0, borderTop: '1px solid', borderColor: 'divider', my: 2 }
+                  }}
+                >
+                  {previewHtml ? (
+                    <Box dangerouslySetInnerHTML={{ __html: previewHtml }} />
+                  ) : (
+                    <Box sx={{ py: 6, textAlign: 'center' }}>
+                      <Typography variant="body1" sx={{ color: 'text.secondary', mb: 2 }}>
+                        No narrative summary yet for this patient.
+                      </Typography>
+                      <Button variant="contained" size="small" onClick={openNarrativeDialog} sx={{ textTransform: 'none' }}>
+                        Generate Narrative
+                      </Button>
+                    </Box>
+                  )}
+                </Box>
+              )}
             </Box>
           </Box>
         );
+      }
       case 'accordion':
         return (
           <Box>
@@ -771,15 +930,16 @@ function InternationalPatientSummaryPage(props) {
                     id="international-patient-summary-share-btn"
                     variant="outlined"
                     size="small"
-                    startIcon={<ShareIcon />}
-                    onClick={handleShareIPS}
+                    disabled={exportingBundle}
+                    startIcon={<DownloadIcon />}
+                    onClick={handleExportBundle}
                     sx={{
                       textTransform: 'none',
                       color: isDark ? 'rgba(255,255,255,0.7)' : undefined,
                       borderColor: isDark ? 'rgba(255,255,255,0.23)' : undefined
                     }}
                   >
-                    Share
+                    {exportingBundle ? 'Exporting…' : 'Export Bundle'}
                   </Button>
                 </Box>
               }
@@ -860,7 +1020,7 @@ function InternationalPatientSummaryPage(props) {
       <GeneratePatientNarrativeModal
         open={narrativeDialogOpen}
         onClose={() => setNarrativeDialogOpen(false)}
-        onGenerated={setNarrativeContent}
+        onGenerated={function() { setHasUnsavedChanges(true); }}
       />
       
       <Snackbar

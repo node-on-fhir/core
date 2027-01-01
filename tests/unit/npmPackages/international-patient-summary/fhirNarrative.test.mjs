@@ -1,0 +1,99 @@
+// tests/unit/npmPackages/international-patient-summary/fhirNarrative.test.mjs
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  escapeHtml,
+  markdownToFhirXhtml,
+  extractNarrativeTextFromComposition,
+  buildIpsComposition,
+  buildIpsDocumentBundle
+} from '../../../../npmPackages/international-patient-summary/lib/fhirNarrative.js';
+
+test('escapeHtml neutralizes XML/HTML special characters', function() {
+  assert.equal(
+    escapeHtml('BP < 120/80 & A&O x3 <script>alert("x")</script>'),
+    'BP &lt; 120/80 &amp; A&amp;O x3 &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;'
+  );
+});
+
+test('markdownToFhirXhtml emits strict FHIR R4 XHTML and blocks raw HTML / XSS', function() {
+  const md = [
+    '## Allergies & Safety Alerts',
+    '',
+    'Based on records on file, **Penicillin** has severity <high> & reaction <img src=x onerror=alert(1)>.',
+    '',
+    '- Lisinopril 10 mg daily',
+    '- Atorvastatin 20 mg nightly'
+  ].join('\n');
+
+  const xhtml = markdownToFhirXhtml(md);
+  assert.ok(xhtml.startsWith('<div xmlns="http://www.w3.org/1999/xhtml">'));
+  assert.ok(xhtml.endsWith('</div>'));
+  assert.ok(xhtml.includes('<h3>Allergies &amp; Safety Alerts</h3>'));
+  assert.ok(xhtml.includes('<strong>Penicillin</strong>'));
+  assert.ok(xhtml.includes('&lt;high&gt;'));
+  assert.equal(xhtml.includes('<img'), false);
+  assert.ok(xhtml.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(xhtml.includes('<ul><li>Lisinopril 10 mg daily</li><li>Atorvastatin 20 mg nightly</li></ul>'));
+});
+
+test('extractNarrativeTextFromComposition round-trips Markdown headings and lists from composition.text', function() {
+  const md = '## Active Problems\n\n- **Hypertension** (since 2021)\n- Asthma & allergies';
+  const xhtml = markdownToFhirXhtml(md);
+  const recovered = extractNarrativeTextFromComposition({ text: { status: 'generated', div: xhtml } });
+  assert.ok(recovered.includes('## Active Problems'));
+  assert.ok(recovered.includes('- **Hypertension** (since 2021)'));
+  assert.ok(recovered.includes('- Asthma & allergies'));
+});
+
+test('buildIpsComposition sets top-level text, coded IPS/TOC sections, MedicationRequests, and AI provenance', function() {
+  const comp = buildIpsComposition({
+    patient: { resourceType: 'Patient', _id: 'pat-1', id: 'pat-1' },
+    patientDisplayName: 'Camila Lopez',
+    narrative: '## Summary\n\nDocumented records show active hypertension.',
+    compartment: {
+      Conditions: [{ resourceType: 'Condition', _id: 'c1' }],
+      MedicationRequests: [{ resourceType: 'MedicationRequest', _id: 'mr1' }],
+      Immunizations: [{ resourceType: 'Immunization', _id: 'im1' }]
+    },
+    generationMeta: {
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-6',
+      format: 'toc',
+      deidentified: true
+    }
+  });
+
+  assert.equal(comp.resourceType, 'Composition');
+  assert.equal(comp.type.coding[0].code, '18761-7'); // TOC LOINC
+  assert.equal(comp.title, 'Transitions of Care Summary');
+  assert.ok(comp.text && comp.text.div.includes('xmlns="http://www.w3.org/1999/xhtml"'));
+  assert.equal(comp.subject.reference, 'Patient/pat-1');
+  assert.ok(comp.meta.tag[0].code === 'anthropic:claude-sonnet-5-6');
+
+  const medSection = comp.section.find(function(s) { return s.code && s.code.coding[0].code === '10160-0'; });
+  assert.ok(medSection);
+  assert.equal(medSection.entry[0].reference, 'MedicationRequest/mr1');
+});
+
+test('buildIpsDocumentBundle puts Composition first, Patient second, and deduplicates resources', function() {
+  const comp = { resourceType: 'Composition', id: 'comp-1', status: 'final' };
+  const patient = { resourceType: 'Patient', id: 'pat-1' };
+  const cond = { resourceType: 'Condition', id: 'cond-1' };
+  const bundle = buildIpsDocumentBundle({
+    composition: comp,
+    patient: patient,
+    compartment: {
+      Patient: patient,
+      Conditions: [cond, cond]
+    }
+  });
+
+  assert.equal(bundle.resourceType, 'Bundle');
+  assert.equal(bundle.type, 'document');
+  assert.equal(bundle.entry.length, 3);
+  assert.equal(bundle.entry[0].resource.resourceType, 'Composition');
+  assert.equal(bundle.entry[1].resource.resourceType, 'Patient');
+  assert.equal(bundle.entry[2].resource.resourceType, 'Condition');
+});

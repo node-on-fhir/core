@@ -45,6 +45,7 @@
     "test:landing-panel": "node --experimental-detect-module --test tests/unit/imports/ui/extensible/landingPanel.test.mjs",
     "test:api-key-checks": "node --experimental-detect-module --test tests/unit/imports/lib/apiKeyChecks.test.mjs",
     "test:byollmk": "node --experimental-detect-module --test tests/unit/npmPackages/byollmk/modelCatalog.test.mjs tests/unit/npmPackages/byollmk/llmEndpoint.test.mjs",
+    "test:ips-narrative": "node --experimental-detect-module --test tests/unit/npmPackages/international-patient-summary/ipsPromptBuilder.test.mjs tests/unit/npmPackages/international-patient-summary/fhirNarrative.test.mjs",
     "test:ambiance-analysis": "node --experimental-detect-module --test tests/unit/imports/ui/theme/ambianceAnalysis.test.mjs",
     "test:ambiance-composition": "node --experimental-detect-module --test tests/unit/imports/ui/theme/ambianceComposition.test.mjs",
     "test:surface-styles": "node --experimental-detect-module --test tests/unit/imports/ui/theme/surfaceStyles.test.mjs",

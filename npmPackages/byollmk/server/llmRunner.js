@@ -273,7 +273,7 @@ async function postJsonNoRedirect(url, headers, body) {
   return response;
 }
 
-export async function runLlmCompletion({
+export async function runLlmCompletionWithMeta({
   provider,
   model,
   apiKey,
@@ -320,7 +320,12 @@ export async function runLlmCompletion({
       const msg = get(data, 'error.message') || (typeof data.error === 'string' ? data.error : '') || (meta.label + ' API error (HTTP ' + result.status + ')');
       throw new Meteor.Error('generation-failed', msg);
     }
-    return get(data, 'choices.0.message.content', '');
+    const finishReason = get(data, 'choices.0.finish_reason', '');
+    return {
+      text: get(data, 'choices.0.message.content', ''),
+      truncated: finishReason === 'length',
+      finishReason: finishReason
+    };
   }
 
   if (provider === 'anthropic') {
@@ -331,7 +336,7 @@ export async function runLlmCompletion({
     const url = base.endsWith('/v1/messages') ? base : base + '/v1/messages';
 
     // NOTE: `temperature` is intentionally omitted: newer Claude models
-    // (Opus 4.7/4.8, Fable 5) reject it with HTTP 400.
+    // (Opus 4.7/4.8, Fable 5, 5.x) reject it with HTTP 400.
     const result = await postJsonNoRedirect(url, {
       'Content-Type': 'application/json',
       'x-api-key': cleanKey,
@@ -350,7 +355,12 @@ export async function runLlmCompletion({
     }
     const blocks = Array.isArray(data.content) ? data.content : [];
     const textBlock = blocks.find(function(b) { return b && b.type === 'text'; });
-    return get(textBlock, 'text', '');
+    const stopReason = get(data, 'stop_reason', '');
+    return {
+      text: get(textBlock, 'text', ''),
+      truncated: stopReason === 'max_tokens',
+      finishReason: stopReason
+    };
   }
 
   if (provider === 'google') {
@@ -382,7 +392,12 @@ export async function runLlmCompletion({
       throw new Meteor.Error('generation-failed', msg);
     }
     const parts = get(data, 'candidates.0.content.parts', []);
-    return parts.map(function(part) { return get(part, 'text', ''); }).join('');
+    const finishReason = get(data, 'candidates.0.finishReason', '');
+    return {
+      text: parts.map(function(part) { return get(part, 'text', ''); }).join(''),
+      truncated: finishReason === 'MAX_TOKENS',
+      finishReason: finishReason
+    };
   }
 
   if (provider === 'ollama' || provider === 'local-ollama') {
@@ -399,7 +414,12 @@ export async function runLlmCompletion({
     if (!result.ok || data.error) {
       throw new Meteor.Error('generation-failed', typeof data.error === 'string' ? data.error : ('Ollama API error (HTTP ' + result.status + ')'));
     }
-    return get(data, 'response', '');
+    const doneReason = get(data, 'done_reason', '');
+    return {
+      text: get(data, 'response', ''),
+      truncated: doneReason === 'length',
+      finishReason: doneReason
+    };
   }
 
   if (provider === 'azure' || provider === 'azure-openai') {
@@ -421,10 +441,20 @@ export async function runLlmCompletion({
     if (!result.ok || data.error) {
       throw new Meteor.Error('generation-failed', get(data, 'error.message') || ('Azure OpenAI API error (HTTP ' + result.status + ')'));
     }
-    return get(data, 'choices.0.message.content', '');
+    const finishReason = get(data, 'choices.0.finish_reason', '');
+    return {
+      text: get(data, 'choices.0.message.content', ''),
+      truncated: finishReason === 'length',
+      finishReason: finishReason
+    };
   }
 
   throw new Meteor.Error('invalid-params', 'Unsupported LLM provider: ' + provider);
+}
+
+export async function runLlmCompletion(options) {
+  const result = await runLlmCompletionWithMeta(options);
+  return result.text;
 }
 
 export function clearModelCacheForUser(userId) {
