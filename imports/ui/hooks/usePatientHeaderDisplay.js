@@ -38,6 +38,7 @@ export function usePatientHeaderDisplay(){
   const preference = normalizePreference(JSON.parse(preferenceJson));
   const defaultProfileId = get(Meteor, 'settings.public.patientHeader.defaultProfile');
   const defaultRaceProfileId = get(Meteor, 'settings.public.patientHeader.defaultRaceProfile');
+  const defaultAdditionalFields = get(Meteor, 'settings.public.patientHeader.defaultAdditionalFields');
 
   return {
     policy: policy,
@@ -46,12 +47,14 @@ export function usePatientHeaderDisplay(){
     preference: preference,
     defaultProfileId: defaultProfileId,
     defaultRaceProfileId: defaultRaceProfileId,
+    defaultAdditionalFields: Array.isArray(defaultAdditionalFields) ? defaultAdditionalFields : [],
     resolved: resolveHeaderFields({
       profiles: profiles,
       raceProfiles: raceProfiles,
       preference: preference,
       defaultProfileId: defaultProfileId,
       defaultRaceProfileId: defaultRaceProfileId,
+      defaultAdditionalFields: defaultAdditionalFields,
       policy: policy
     })
   };

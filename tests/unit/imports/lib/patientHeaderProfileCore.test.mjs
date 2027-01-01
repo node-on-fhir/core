@@ -26,6 +26,11 @@ const {
   pluckRace,
   pluckEthnicity,
   pluckFitzpatrick,
+  pluckLanguage,
+  pluckMaritalStatus,
+  pluckDeceased,
+  pluckEmail,
+  pluckAddress,
   karyotypeAssumptionBasis
 } = core;
 
@@ -350,4 +355,98 @@ test('pluckFitzpatrick: handles text-only race, Hispanic/Latino fallback, and re
     }]
   };
   assert.equal(pluckFitzpatrick(multiracial, { inferFromRace: true }), null);
+});
+
+// ---------------------------------------------------------------------------
+// Additional Patient demographics (language, marital status, deceased, email, address)
+
+test('pluckLanguage: prefers preferred=true communication, maps BCP-47 codes, tolerates text/display', function() {
+  const patient = {
+    communication: [
+      { language: { coding: [{ code: 'es' }] } },
+      { preferred: true, language: { coding: [{ code: 'en-US' }] } }
+    ]
+  };
+  assert.deepEqual(pluckLanguage(patient), { label: 'English (US)', confirmed: true });
+  assert.deepEqual(
+    pluckLanguage({ communication: [{ language: { text: 'Japanese' } }] }),
+    { label: 'Japanese', confirmed: true }
+  );
+  assert.deepEqual(
+    pluckLanguage({ communication: [{ language: { coding: [{ code: 'es-MX', display: 'Spanish (Mexico)' }] } }] }),
+    { label: 'Spanish (Mexico)', confirmed: true }
+  );
+  assert.equal(pluckLanguage({}), null);
+});
+
+test('pluckMaritalStatus: maps HL7 v3 codes and preserves descriptive text/display', function() {
+  assert.deepEqual(
+    pluckMaritalStatus({ maritalStatus: { coding: [{ code: 'M' }] } }),
+    { label: 'Married', confirmed: true }
+  );
+  assert.deepEqual(
+    pluckMaritalStatus({ maritalStatus: { coding: [{ code: 'S', display: 'Never Married' }] } }),
+    { label: 'Never Married', confirmed: true }
+  );
+  assert.deepEqual(
+    pluckMaritalStatus({ maritalStatus: { text: 'W' } }),
+    { label: 'Widowed', confirmed: true }
+  );
+  assert.equal(pluckMaritalStatus({}), null);
+});
+
+test('pluckDeceased: formats deceasedDateTime, handles deceasedBoolean, and hides living patients', function() {
+  assert.deepEqual(
+    pluckDeceased({ deceasedDateTime: '2024-03-14T10:30:00Z' }),
+    { label: 'Mar 14, 2024', confirmed: true }
+  );
+  assert.deepEqual(
+    pluckDeceased({ deceasedBoolean: true }),
+    { label: 'Yes', confirmed: true }
+  );
+  assert.equal(pluckDeceased({ deceasedBoolean: false }), null);
+  assert.equal(pluckDeceased({}), null);
+});
+
+test('pluckEmail and pluckAddress: extract contact email and compact city/state address', function() {
+  const patient = {
+    telecom: [
+      { system: 'phone', value: '555-0100' },
+      { system: 'email', value: 'wilma@example.org' }
+    ],
+    address: [
+      { use: 'work', city: 'Chicago', state: 'IL' },
+      { use: 'home', city: 'Madison', state: 'WI', postalCode: '53703' }
+    ]
+  };
+  assert.deepEqual(pluckEmail(patient), { label: 'wilma@example.org', confirmed: true });
+  assert.deepEqual(pluckAddress(patient), { label: 'Madison, WI', confirmed: true });
+  assert.equal(pluckEmail({}), null);
+  assert.equal(pluckAddress({}), null);
+});
+
+test('resolve: additionalFields append orthogonally without duplicates and allow explicit empty override', function() {
+  const profiles = listProfiles([
+    { id: 'biohacking', title: 'Biohacking', fields: ['birthDate', 'karyotype', 'gender'] }
+  ], {});
+  const raceProfiles = listRaceProfiles();
+
+  const resolved = resolveHeaderFields({
+    profiles: profiles,
+    raceProfiles: raceProfiles,
+    preference: {
+      profileId: 'biohacking',
+      raceProfileId: 'fitzpatrick-scale',
+      additionalFields: ['language', 'maritalStatus', 'deceased', 'gender'] // duplicate 'gender' dropped
+    }
+  });
+  assert.deepEqual(keys(resolved.fields), ['birthDate', 'karyotype', 'gender', 'fitzpatrick', 'language', 'maritalStatus', 'deceased']);
+
+  // Explicit empty additionalFields overrides deployment defaultAdditionalFields.
+  const cleared = resolveHeaderFields({
+    profiles: profiles,
+    defaultAdditionalFields: ['language', 'deceased'],
+    preference: { profileId: 'biohacking', additionalFields: [] }
+  });
+  assert.deepEqual(keys(cleared.fields), ['birthDate', 'karyotype', 'gender']);
 });

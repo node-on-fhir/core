@@ -20,7 +20,18 @@ import moment from 'moment';
 import { pluckGender, pluckBirthSex, pluckSexForClinicalUse, pluckKaryotype } from '/imports/lib/PatientSexGender';
 import patientHeaderProfileCore from '/imports/lib/patientHeaderProfileCore.js';
 
-const { pluckPronouns, pluckGenderIdentity, pluckRace, pluckEthnicity, pluckFitzpatrick } = patientHeaderProfileCore;
+const {
+  pluckPronouns,
+  pluckGenderIdentity,
+  pluckRace,
+  pluckEthnicity,
+  pluckFitzpatrick,
+  pluckLanguage,
+  pluckMaritalStatus,
+  pluckDeceased,
+  pluckEmail,
+  pluckAddress
+} = patientHeaderProfileCore;
 
 function textInfo(value){
   return value ? { label: value, confirmed: true } : null;
@@ -174,8 +185,18 @@ function resolveCell(field, patient, policy){
       return { label: field.label, info: pluckRace(patient) };
     case 'ethnicity':
       return { label: field.label, info: pluckEthnicity(patient) };
+    case 'language':
+      return { label: field.label, info: pluckLanguage(patient) };
+    case 'maritalStatus':
+      return { label: field.label, info: pluckMaritalStatus(patient) };
+    case 'deceased':
+      return { label: field.label, info: pluckDeceased(patient) };
     case 'phone':
       return { label: field.label, info: textInfo(phoneOf(patient)) };
+    case 'email':
+      return { label: field.label, info: pluckEmail(patient) };
+    case 'address':
+      return { label: field.label, info: pluckAddress(patient) };
     default:
       return { label: field.label, info: null };
   }
