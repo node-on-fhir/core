@@ -21,3 +21,35 @@ export function colorFromBackground(value) {
 export function makeColorBackground(hex) {
   return COLOR_BACKGROUND_PREFIX + hex;
 }
+
+// The inline style that paints a background value over an element: a color
+// for a 'color:' value, a covering image for a path, nothing for anything
+// else. The path is quoted, so it cannot close the url() and add CSS.
+export function backgroundStyleFor(value) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    return {};
+  }
+  if (isColorBackground(value)) {
+    const color = colorFromBackground(value).trim();
+    return color ? { backgroundColor: color } : {};
+  }
+  return {
+    backgroundImage: 'url(' + JSON.stringify(value.trim()) + ')',
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+    backgroundRepeat: 'no-repeat'
+  };
+}
+
+// Which of a light/dark pair applies in a mode. Dark mode uses the dark value
+// when there is one and otherwise the light value; light mode never borrows
+// the dark one. Returns '' when nothing applies.
+export function backgroundForMode(lightValue, darkValue, mode) {
+  function usable(value) {
+    return typeof value === 'string' && value.trim() !== '';
+  }
+  if (mode === 'dark' && usable(darkValue)) {
+    return darkValue;
+  }
+  return usable(lightValue) ? lightValue : '';
+}

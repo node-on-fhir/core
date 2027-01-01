@@ -7,6 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Container, Box } from '@mui/material';
 import { AuthCard } from '../components/AuthCard';
 import { AuthThemeScope } from '/imports/ui/theme/AuthThemeScope.jsx';
+import { useAccountBackdrop } from '/imports/ui/theme/useAccountBackdrop.js';
 import WorkflowNavigation from '/imports/lib/WorkflowNavigation.js';
 const { sanitizeReturnPath, appendReturnTo, resolveFirstRunRoute } = WorkflowNavigation;
 
@@ -23,6 +24,10 @@ export function RegisterPage() {
   const useAppTheme = Meteor.useTheme;
   const appTheme = useAppTheme ? useAppTheme() : { theme: 'light' };
   const isDark = appTheme.theme === 'dark';
+
+  // Optional backdrop, shared with the sign-in page (settings.public.accounts.
+  // backgroundImagePath and backgroundImagePathDark). Empty when neither is set.
+  const backdropSx = useAccountBackdrop();
 
   const handleSuccess = function() {
     // Redirect to the originally requested page after successful
@@ -45,7 +50,7 @@ export function RegisterPage() {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh' }}>
+    <Box id="signupBackdrop" sx={{ minHeight: '100vh', ...backdropSx }}>
       <Container maxWidth="sm">
         <Box sx={{ pt: 8, pb: 4 }}>
           <AuthThemeScope>

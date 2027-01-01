@@ -546,6 +546,9 @@ jobs:
           name: Ambiance background-value helpers
           command: npm run test:background-value
       - run:
+          name: Landing page panel views and security notice
+          command: npm run test:landing-panel
+      - run:
           name: Ambiance image analysis (focus/ink/scrim/palette)
           command: npm run test:ambiance-analysis
       - run:
