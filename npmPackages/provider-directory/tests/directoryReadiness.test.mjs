@@ -268,6 +268,11 @@ test('isTerminologyId accepts FHIR ids and OIDs and nothing else', function() {
 function lanternFacts() {
   const facts = readyFacts();
   facts.lantern = { loaded: true, endpointCount: 89000 };
+  facts.vendor = {
+    epic: { total: 446, probed: 446, patientLaunchable: 421 },
+    cerner: { total: 1320, probed: 1320, patientLaunchable: 1320 },
+    sweeping: false
+  };
   facts.linkage = { running: false, linked: 4200, lastRunAt: '2026-11-28T12:00:00Z' };
   return facts;
 }
@@ -284,11 +289,65 @@ test('without Lantern there are exactly four steps and no endpoint work', functi
   }
 });
 
-test('with Lantern there are six steps, and all six must be ready', function() {
+test('with Lantern there are seven steps, and all seven must be ready', function() {
   const result = evaluateReadiness(lanternFacts());
   assert.deepEqual(result.items.map(function(entry) { return entry.key; }),
-    ['enabled', 'terminology', 'recordSets', 'searchIndex', 'lanternEndpoints', 'endpointLinkage']);
+    ['enabled', 'terminology', 'recordSets', 'searchIndex', 'lanternEndpoints', 'vendorEndpoints', 'endpointLinkage']);
   assert.equal(result.ready, true);
+  assert.match(item(result, 'vendorEndpoints').detail, /446 Epic and 1,320 Oracle Health endpoints are loaded; 1,741 accept patient sign-in\./);
+  assert.equal(item(result, 'vendorEndpoints').action, null);
+});
+
+test('a vendor list that is not downloaded offers the download and holds linkage back', function() {
+  const facts = lanternFacts();
+  facts.vendor.cerner = { total: 0, probed: 0, patientLaunchable: 0 };
+  facts.linkage = { running: false, linked: 0, lastRunAt: null };
+  const result = evaluateReadiness(facts);
+  assert.equal(result.ready, false);
+  assert.equal(item(result, 'vendorEndpoints').state, 'missing');
+  assert.equal(item(result, 'vendorEndpoints').action, 'syncVendorEndpoints');
+  assert.match(item(result, 'vendorEndpoints').detail, /Not downloaded yet: Oracle Health\./);
+  assert.equal(item(result, 'endpointLinkage').blocked, true);
+});
+
+test('vendor lists that were downloaded but never checked offer the check', function() {
+  const facts = lanternFacts();
+  facts.vendor.epic = { total: 446, probed: 0, patientLaunchable: 0 };
+  const result = evaluateReadiness(facts);
+  assert.equal(result.ready, false);
+  assert.equal(item(result, 'vendorEndpoints').state, 'missing');
+  assert.equal(item(result, 'vendorEndpoints').action, 'sweepVendorEndpoints');
+});
+
+test('a running vendor check shows in progress with no action', function() {
+  const facts = lanternFacts();
+  facts.vendor.epic = { total: 446, probed: 200, patientLaunchable: 190 };
+  facts.vendor.sweeping = true;
+  const result = evaluateReadiness(facts);
+  assert.equal(item(result, 'vendorEndpoints').state, 'inProgress');
+  assert.equal(item(result, 'vendorEndpoints').action, null);
+  assert.match(item(result, 'vendorEndpoints').detail, /1,520 of 1,766 checked/);
+});
+
+test('endpoints added by a later refresh do not close the directory, and can still be checked', function() {
+  const facts = lanternFacts();
+  facts.vendor.epic = { total: 450, probed: 446, patientLaunchable: 421 };
+  const result = evaluateReadiness(facts);
+  assert.equal(result.ready, true);
+  assert.equal(item(result, 'vendorEndpoints').state, 'ready');
+  assert.equal(item(result, 'vendorEndpoints').action, 'sweepVendorEndpoints');
+  assert.match(item(result, 'vendorEndpoints').detail, /4 have not been checked yet/);
+});
+
+test('vendor counts that could not be read are reported as unreadable', function() {
+  for (const vendor of [undefined, { epic: { total: -1, probed: -1 }, cerner: { total: 1320, probed: 1320 }, sweeping: false }]) {
+    const facts = lanternFacts();
+    facts.vendor = vendor;
+    const entry = item(evaluateReadiness(facts), 'vendorEndpoints');
+    assert.equal(entry.state, 'missing');
+    assert.equal(entry.action, null);
+    assert.match(entry.detail, /could not be read/);
+  }
 });
 
 test('with Lantern and no endpoint list, the download is offered and linkage waits on it', function() {
@@ -349,7 +408,7 @@ test('a disabled import blocks the endpoint steps as well', function() {
   const facts = lanternFacts();
   facts.enabled = false;
   const result = evaluateReadiness(facts);
-  for (const key of ['lanternEndpoints', 'endpointLinkage']) {
+  for (const key of ['lanternEndpoints', 'vendorEndpoints', 'endpointLinkage']) {
     assert.equal(item(result, key).blocked, true, key);
     assert.equal(item(result, key).action, null, key);
   }

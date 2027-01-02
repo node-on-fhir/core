@@ -68,8 +68,65 @@ async function readLanternFacts() {
   return { loaded: true, endpointCount: endpointCount };
 }
 
+// The vendor lists (Epic, Oracle Health) are fetched and checked by Lantern.
+// As above, nothing is imported from it: the endpoints are counted by the tag
+// Lantern gave them, and a running check is read from the progress Lantern
+// writes to ServerConfiguration after every batch.
+const VENDOR_COHORT_TAGS = { epic: 'epic-open', cerner: 'cerner-ignite' };
+// A check that stopped without saying so (a restart mid-run) leaves
+// `sweeping: true` behind. Progress older than this is taken as stopped.
+const SWEEP_PROGRESS_STALE_MS = 10 * 60 * 1000;
+
+async function countVendorCohort(tag) {
+  const raw = CoreEndpoints.rawCollection();
+  const selector = { 'meta.tag.code': tag };
+  function count(extra) {
+    return raw.countDocuments(Object.assign({}, selector, extra), { maxTimeMS: 5000 }).catch(function (error) {
+      log.warn('could not count vendor endpoints', { tag: tag, error: error.message });
+      return -1;
+    });
+  }
+  const [total, probed, patientLaunchable] = await Promise.all([
+    count({}),
+    count({ 'conformance.lastProbedAt': { $exists: true } }),
+    count({ 'conformance.patientLaunchable': true })
+  ]);
+  return { total: total, probed: probed, patientLaunchable: patientLaunchable };
+}
+
+async function readVendorSweeping() {
+  const ServerConfiguration = get(global, 'Collections.ServerConfiguration');
+  if (!ServerConfiguration) {
+    return false;
+  }
+  const doc = await ServerConfiguration.findOneAsync({ configType: 'lanternConformance' });
+  const progress = get(doc, 'data.progress', null);
+  if (get(progress, 'sweeping') !== true) {
+    return false;
+  }
+  const tags = get(progress, 'tags', []);
+  const vendorTags = Object.values(VENDOR_COHORT_TAGS);
+  if (!Array.isArray(tags) || !tags.some(function (tag) { return vendorTags.includes(tag); })) {
+    return false;
+  }
+  const updatedAt = get(doc, 'updatedAt') ? new Date(get(doc, 'updatedAt')).getTime() : 0;
+  return (Date.now() - updatedAt) < SWEEP_PROGRESS_STALE_MS;
+}
+
+async function readVendorFacts() {
+  if (!lanternIsLoaded()) {
+    return null;
+  }
+  const [epic, cerner, sweeping] = await Promise.all([
+    countVendorCohort(VENDOR_COHORT_TAGS.epic),
+    countVendorCohort(VENDOR_COHORT_TAGS.cerner),
+    readVendorSweeping()
+  ]);
+  return { epic: epic, cerner: cerner, sweeping: sweeping };
+}
+
 Meteor.ServerMethods.define('providerDirectory.readiness', {
-  description: 'Whether the Provider Directory is ready to use, as a checklist (four items, six when the Lantern package is installed) plus what the caller may fix.',
+  description: 'Whether the Provider Directory is ready to use, as a checklist (four items, seven when the Lantern package is installed) plus what the caller may fix.',
   requireAuth: true,
   positionalParams: [],
   schemaObject: { type: 'object', properties: {} }
@@ -80,8 +137,9 @@ Meteor.ServerMethods.define('providerDirectory.readiness', {
   const lanternLoaded = lanternIsLoaded();
   // Side by side: these are independent reads, and in sequence they added up
   // to a long blank wait before the setup page appeared.
-  const [lantern, counts, searchIndex, pickerSets, linkage] = await Promise.all([
+  const [lantern, vendor, counts, searchIndex, pickerSets, linkage] = await Promise.all([
     readLanternFacts(),
+    readVendorFacts(),
     readDirectoryCounts(),
     readSearchIndexStatus(),
     readPickerSets(),
@@ -101,6 +159,7 @@ Meteor.ServerMethods.define('providerDirectory.readiness', {
     disk: { freeBytes: tempFacts.freeBytes, totalBytes: tempFacts.totalBytes, neededBytes: null },
     releaseDate: tempFacts.releaseDate,
     lantern: lantern,
+    vendor: vendor,
     linkage: lantern ? linkage : null
   });
 

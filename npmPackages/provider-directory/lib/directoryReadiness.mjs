@@ -146,7 +146,7 @@ function terminologyItem(facts) {
   return { key: 'terminology', state: 'missing', detail: detail, action: 'loadTerminology', blocked: false };
 }
 
-// The two endpoint steps exist only when the Lantern package is installed.
+// The three endpoint steps exist only when the Lantern package is installed.
 // The Provider Directory by itself is the NPPES enumeration (practitioners,
 // organizations, locations) and is complete without them; resolving which
 // FHIR endpoint an organization answers on is Lantern's job.
@@ -162,6 +162,75 @@ function lanternEndpointsItem(facts) {
     action: 'syncLanternEndpoints',
     blocked: false
   };
+}
+
+function formatCount(value) {
+  return Number(value).toLocaleString('en-US');
+}
+
+// The Epic and Oracle Health lists are published by the vendors themselves and
+// are separate from the Lantern list. They are the strongest evidence the
+// linker has, and it prefers an endpoint that accepts patient sign-in, which
+// is only known once the endpoint has been checked. So this step is both:
+// the two lists downloaded, and each checked at least once.
+//
+// Endpoints that arrive in a later refresh of a list do not close the
+// directory again: the step stays ready and offers the check as a button.
+function vendorEndpointsItem(facts) {
+  const vendor = facts.vendor || {};
+  const cohorts = [
+    { label: 'Epic', facts: vendor.epic || {} },
+    { label: 'Oracle Health', facts: vendor.cerner || {} }
+  ];
+  const key = 'vendorEndpoints';
+
+  const unreadable = cohorts.some(function(cohort) {
+    return typeof cohort.facts.total !== 'number' || cohort.facts.total < 0 ||
+      typeof cohort.facts.probed !== 'number' || cohort.facts.probed < 0;
+  });
+  if (vendor.sweeping === true) {
+    const probed = cohorts.reduce(function(sum, cohort) { return sum + Math.max(0, cohort.facts.probed || 0); }, 0);
+    const total = cohorts.reduce(function(sum, cohort) { return sum + Math.max(0, cohort.facts.total || 0); }, 0);
+    return { key: key, state: 'inProgress', detail: 'Checking the vendor endpoints: ' + formatCount(probed) + ' of ' + formatCount(total) + ' checked.', action: null, blocked: false };
+  }
+  if (unreadable) {
+    return { key: key, state: 'missing', detail: 'The vendor endpoint counts could not be read. Check again in a moment.', action: null, blocked: false };
+  }
+
+  const absent = cohorts.filter(function(cohort) { return cohort.facts.total === 0; });
+  if (absent.length > 0) {
+    return {
+      key: key,
+      state: 'missing',
+      detail: 'Not downloaded yet: ' + absent.map(function(cohort) { return cohort.label; }).join(' and ') + '.',
+      action: 'syncVendorEndpoints',
+      blocked: false
+    };
+  }
+
+  const loaded = cohorts.map(function(cohort) {
+    return formatCount(cohort.facts.total) + ' ' + cohort.label;
+  }).join(' and ') + ' endpoints are loaded';
+  const neverChecked = cohorts.filter(function(cohort) { return cohort.facts.probed === 0; });
+  if (neverChecked.length > 0) {
+    return {
+      key: key,
+      state: 'missing',
+      detail: loaded + '. Not checked yet: ' + neverChecked.map(function(cohort) { return cohort.label; }).join(' and ') + '.',
+      action: 'sweepVendorEndpoints',
+      blocked: false
+    };
+  }
+
+  const unchecked = cohorts.reduce(function(sum, cohort) { return sum + Math.max(0, cohort.facts.total - cohort.facts.probed); }, 0);
+  const launchable = cohorts.reduce(function(sum, cohort) {
+    return sum + (isPositiveNumber(cohort.facts.patientLaunchable) ? cohort.facts.patientLaunchable : 0);
+  }, 0);
+  let detail = loaded + '; ' + formatCount(launchable) + ' accept patient sign-in.';
+  if (unchecked > 0) {
+    detail += ' ' + formatCount(unchecked) + ' have not been checked yet.';
+  }
+  return { key: key, state: 'ready', detail: detail, action: unchecked > 0 ? 'sweepVendorEndpoints' : null, blocked: false };
 }
 
 // How many organizations are linked: the live count when it answered, else
@@ -187,7 +256,7 @@ function endpointLinkageItem(facts, prerequisitesReady) {
     return { key: 'endpointLinkage', state: 'ready', detail: Number(linkage.linked).toLocaleString('en-US') + ' organizations are linked to an endpoint.', action: null, blocked: false };
   }
   if (!prerequisitesReady) {
-    return { key: 'endpointLinkage', state: 'missing', detail: 'Needs the record sets and the Lantern endpoint list first.', action: null, blocked: true };
+    return { key: 'endpointLinkage', state: 'missing', detail: 'Needs the record sets and the endpoint lists first.', action: null, blocked: true };
   }
   let detail = 'Organizations have not been linked to their endpoints yet.';
   if (typeof linkage.linked === 'number' && linkage.linked < 0) {
@@ -208,8 +277,11 @@ export function evaluateReadiness(facts) {
 
   if (input.lantern && input.lantern.loaded === true) {
     const lanternEndpoints = lanternEndpointsItem(input);
+    const vendorEndpoints = vendorEndpointsItem(input);
     others.push(lanternEndpoints);
-    others.push(endpointLinkageItem(input, recordSets.state === 'ready' && lanternEndpoints.state === 'ready'));
+    others.push(vendorEndpoints);
+    others.push(endpointLinkageItem(input, recordSets.state === 'ready' &&
+      lanternEndpoints.state === 'ready' && vendorEndpoints.state === 'ready'));
   }
 
   if (enabled.state !== 'ready') {
