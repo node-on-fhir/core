@@ -753,6 +753,7 @@ function MyProfilePage(props) {
     return (
       <EmptyPatientCard
         email={get(currentUser, 'emails[0].address', '')}
+        hasSelectedPatient={Boolean(selectedPatientId || get(selectedPatient, '_id'))}
         onCreate={function() {
           Session.set('selectedPatientId', '');
           navigate('/patients/new');
