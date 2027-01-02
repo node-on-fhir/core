@@ -1,7 +1,7 @@
 // npmPackages/provider-directory/client/DirectorySetupPage.jsx
 //
 // Shown instead of the Provider Directory until it is ready to use. Lists the
-// requirements from providerDirectory.readiness (four, or six when the Lantern
+// requirements from providerDirectory.readiness (four, or seven when the Lantern
 // package is installed) with what is missing and,
 // for a sysadmin, the button that fixes each one. Other signed-in users see
 // the same list without buttons.
@@ -46,6 +46,7 @@ const ITEM_LABELS = {
   searchIndex: 'Search index is built',
   terminology: 'Value Sets and Code Systems are loaded',
   lanternEndpoints: 'Lantern endpoint list is downloaded',
+  vendorEndpoints: 'Epic and Oracle Health endpoint lists are downloaded and checked',
   endpointLinkage: 'Organizations are linked to their endpoints'
 };
 
@@ -55,13 +56,16 @@ const ACTION_LABELS = {
   backfillSearchIndex: 'Build search index',
   loadTerminology: 'Load value sets',
   syncLanternEndpoints: 'Download endpoints',
+  syncVendorEndpoints: 'Download and check',
+  sweepVendorEndpoints: 'Check endpoints',
   linkEndpoints: 'Link endpoints'
 };
 
 // Shown on a button while its call is in flight. The Lantern download is one
 // long call (tens of seconds), not a background job.
 const BUSY_LABELS = {
-  syncLanternEndpoints: 'Downloading…'
+  syncLanternEndpoints: 'Downloading…',
+  syncVendorEndpoints: 'Downloading…'
 };
 
 function errorText(error) {
@@ -252,6 +256,14 @@ export function DirectorySetupPage(props) {
       } else if (action === 'syncLanternEndpoints') {
         // Provided by the Lantern package; this step only appears when it is installed.
         await Meteor.rpc('lantern.syncAllEndpoints', {});
+      } else if (action === 'syncVendorEndpoints') {
+        // Both lists are small (a few seconds each). The check that follows
+        // is a background job; the item shows its progress.
+        await Meteor.rpc('lantern.syncEpicEndpoints', {});
+        await Meteor.rpc('lantern.syncCernerEndpoints', {});
+        await Meteor.rpc('lantern.sweepConformance', { vendor: 'vendors' });
+      } else if (action === 'sweepVendorEndpoints') {
+        await Meteor.rpc('lantern.sweepConformance', { vendor: 'vendors' });
       } else if (action === 'linkEndpoints') {
         await Meteor.rpc('providerDirectory.linkEndpoints', { dryRun: false, prune: false });
       }

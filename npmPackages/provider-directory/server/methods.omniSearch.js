@@ -42,6 +42,12 @@ const COUNT_CAP = 1000;
 const PRIMARY_TIMEOUT_MS = 5000;
 const WIDEBAND_TIMEOUT_MS = 3000;
 const WIDEBAND_MIN_QUERY = 4;
+// The core Endpoints collection (Lantern + the vendor lists, ~95K rows) is
+// small enough to search mid-name on every query, so "sandbox" finds "Epic
+// Sandbox" even when plenty of names start with the word. These are the
+// shorter query it accepts and how many such matches may ride past the limit.
+const ALWAYS_WIDE_MIN_QUERY = 3;
+const ALWAYS_WIDE_EXTRA = 5;
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -85,6 +91,7 @@ function endpointSourceLabel(hit, originIsCore) {
   if (code === 'epic-open') { return 'epic'; }
   if (code === 'cerner-ignite') { return 'cerner'; }
   if (code === 'lantern') { return 'lantern'; }
+  if (code === 'epic-sandbox') { return 'sandbox'; }
   return originIsCore ? 'other' : 'nppes';
 }
 
@@ -209,7 +216,8 @@ function buildFacetSelector(params) {
   return extra;
 }
 
-async function searchOneType(target, q, facets, limit, rawOverride, cacheKey, skip) {
+async function searchOneType(target, q, facets, limit, rawOverride, cacheKey, skip, options) {
+  const alwaysWide = get(options, 'alwaysWide') === true;
   const raw = rawOverride || getDirectoryCollection(target.resourceName).rawCollection();
   const useShadow = await isShadowReady(raw, target.resourceName, cacheKey || target.resourceName);
   const prefixSelector = buildModeSelector(target, q, facets, { useShadow: useShadow, anchored: true });
@@ -232,20 +240,36 @@ async function searchOneType(target, q, facets, limit, rawOverride, cacheKey, sk
   // times cheaper than $options:'i' over the raw name fields.) First page
   // only — LOAD MORE pages walk the stable prefix selector, and the client
   // dedupes by _id anyway.
-  if (offset === 0 && hits.length < 3 && q.length >= WIDEBAND_MIN_QUERY) {
+  //
+  // A small collection (options.alwaysWide) takes this pass on every first
+  // page: names that start with the query stay first, and up to
+  // ALWAYS_WIDE_EXTRA names that only contain it follow, past the limit if
+  // the prefix matches already filled it.
+  const thinPrefix = hits.length < 3 && q.length >= WIDEBAND_MIN_QUERY;
+  const wideAnyway = alwaysWide && q.length >= ALWAYS_WIDE_MIN_QUERY;
+  let extraCount = 0;
+  if (offset === 0 && (thinPrefix || wideAnyway)) {
     const wideSelector = buildModeSelector(target, q, facets, { useShadow: useShadow, anchored: false });
+    const prefixCount = hits.length;
+    const ceiling = wideAnyway ? Math.max(limit, prefixCount + ALWAYS_WIDE_EXTRA) : limit;
+    // The scan meets the prefix matches again, so ask for enough to get past them.
     const wideHits = await raw.find(wideSelector, { projection: target.projection })
-      .limit(limit)
+      .limit(wideAnyway ? limit + prefixCount + ALWAYS_WIDE_EXTRA : limit)
       .maxTimeMS(WIDEBAND_TIMEOUT_MS)
       .toArray()
       .catch(function() { return []; });
     const seen = new Set(hits.map(function(hit) { return String(hit._id); }));
     for (const hit of wideHits) {
-      if (!seen.has(String(hit._id)) && hits.length < limit) {
+      if (!seen.has(String(hit._id)) && hits.length < ceiling) {
+        seen.add(String(hit._id));
         hits.push(hit);
       }
     }
-    if (wideHits.length > matchCount) {
+    extraCount = Math.max(0, hits.length - limit);
+    if (wideAnyway) {
+      // Prefix matches were counted above; add the mid-name ones shown.
+      matchCount = Math.max(matchCount + (hits.length - prefixCount), hits.length);
+    } else if (wideHits.length > matchCount) {
       matchCount = wideHits.length;
     }
   }
@@ -254,6 +278,7 @@ async function searchOneType(target, q, facets, limit, rawOverride, cacheKey, sk
     resourceName: target.resourceName,
     matchCount: matchCount,
     countCapped: matchCount >= COUNT_CAP,
+    extraCount: extraCount,
     hits: hits
   };
 }
@@ -270,7 +295,7 @@ async function searchEndpointsUnified(q, facets, limit, skip) {
   // to 2×limit candidates before the merge trims to limit — approximate but
   // stable for console browsing, and the client dedupes appended pages by _id.
   const [core, directory] = await Promise.all([
-    searchOneType(ENDPOINT_TARGET, q, facets, limit, coreRaw, 'Endpoint.core', skip),
+    searchOneType(ENDPOINT_TARGET, q, facets, limit, coreRaw, 'Endpoint.core', skip, { alwaysWide: true }),
     searchOneType(ENDPOINT_TARGET, q, facets, limit, directoryRaw, 'Endpoint.directory', skip)
   ]);
 
@@ -295,7 +320,8 @@ async function searchEndpointsUnified(q, facets, limit, skip) {
     resourceName: 'Endpoint',
     matchCount: core.matchCount + directory.matchCount,
     countCapped: core.countCapped || directory.countCapped,
-    hits: merged.slice(0, limit)
+    // Mid-name matches from the core collection ride past the limit.
+    hits: merged.slice(0, limit + (core.extraCount || 0))
   };
 }
 

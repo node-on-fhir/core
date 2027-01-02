@@ -8,11 +8,14 @@ import React from 'react';
 import { Box, Typography, Button } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import SearchIcon from '@mui/icons-material/Search';
+import LinkIcon from '@mui/icons-material/Link';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import CakeIcon from '@mui/icons-material/Cake';
 import ProfileBarcode from './ProfileBarcode.jsx';
 
-export default function EmptyPatientCard({ email, onCreate, onFind }) {
+// `hasSelectedPatient` says which of the two things onFind will do: link the
+// patient already selected in the app, or go and find one first.
+export default function EmptyPatientCard({ email, onCreate, onFind, hasSelectedPatient }) {
   return (
     <Box
       className="pf-card--patient"
@@ -60,11 +63,11 @@ export default function EmptyPatientCard({ email, onCreate, onFind }) {
             id="findExistingRecordButton"
             variant="outlined"
             size="small"
-            startIcon={<SearchIcon />}
+            startIcon={hasSelectedPatient ? <LinkIcon /> : <SearchIcon />}
             onClick={onFind}
             sx={{ fontSize: 12, borderRadius: '8px', color: 'var(--pf-ink-mid)', borderColor: 'var(--pf-line)' }}
           >
-            Find an existing record
+            {hasSelectedPatient ? 'Link the selected patient' : 'Find an existing record'}
           </Button>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, fontSize: 12, color: 'var(--pf-ink-faint)', mt: 0.5 }}>
