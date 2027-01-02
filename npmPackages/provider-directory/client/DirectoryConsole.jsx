@@ -571,6 +571,7 @@ const SOURCE_CHIP = {
   epic:    { label: 'EPIC',    color: 'var(--amber)' },
   cerner:  { label: 'CERNER',  color: 'var(--green)' },
   lantern: { label: 'LANTERN', color: 'var(--stone)' },
+  sandbox: { label: 'SANDBOX', color: 'var(--amber)' },
   nppes:   { label: 'NPPES',   color: 'var(--ink-dim)' },
   other:   { label: 'OTHER',   color: 'var(--ink-dim)' }
 };
